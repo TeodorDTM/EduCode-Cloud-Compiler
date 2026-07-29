@@ -275,9 +275,9 @@ async function runCodeInteractive(userId, projectName, code, lang, socket) {
     let shellCmd;
 
     if (lang === 'cpp') {
-        shellCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.cpp" && cd "${workPath}" && g++ main.cpp -o main_exec 2>&1 && ./main_exec`;
+        shellCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.cpp" && cd "${workPath}" && g++ main.cpp -o main_exec -Wall 2>&1 && ./main_exec`;
     } else if (lang === 'c') {
-        shellCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.c" && cd "${workPath}" && gcc main.c -o main_exec 2>&1 && ./main_exec`;
+        shellCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.c" && cd "${workPath}" && gcc main.c -o main_exec -Wall 2>&1 && ./main_exec`;
     } else {
         shellCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.py" && cd "${workPath}" && python3 -u main.py`;
     }
@@ -305,11 +305,27 @@ async function checkSyntaxInContainer(userId, projectName, code, lang) {
     const b64       = Buffer.from(code).toString('base64');
     let checkCmd;
     if (lang === 'cpp') {
-        checkCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.cpp" && g++ -fsyntax-only "${workPath}/main.cpp" 2>&1`;
+        checkCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.cpp" && g++ -fsyntax-only -Wall -fmax-errors=0 "${workPath}/main.cpp" 2>&1`;
     } else if (lang === 'c') {
-        checkCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.c" && gcc -fsyntax-only "${workPath}/main.c" 2>&1`;
+        checkCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.c" && gcc -fsyntax-only -Wall -fmax-errors=0 "${workPath}/main.c" 2>&1`;
     } else {
-        checkCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.py" && python3 -m py_compile "${workPath}/main.py" 2>&1`;
+        // AST-based Python check — gives consistent filename:LINE:COL: error: MSG
+        // format parseable by Monaco editor for inline error highlighting.
+        // More reliable than py_compile which has inconsistent output.
+        const checkScriptB64 = Buffer.from([
+            'import ast, sys',
+            "try:",
+            "    with open('main.py') as _f: _src = _f.read()",
+            "    ast.parse(_src, filename='main.py')",
+            "except SyntaxError as e:",
+            "    col = e.offset or 1",
+            "    print(f'main.py:{e.lineno}:{col}: error: {e.msg}', file=sys.stderr)",
+            "    sys.exit(1)",
+            "except Exception as e:",
+            "    print(f'main.py:1:1: error: {str(e)}', file=sys.stderr)",
+            "    sys.exit(1)",
+        ].join('\n')).toString('base64');
+        checkCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.py" && cd "${workPath}" && printf '%s' "$(echo '${checkScriptB64}' | base64 -d)" > /tmp/_ec_check.py && python3 /tmp/_ec_check.py 2>&1`;
     }
     return await runCmd(container, checkCmd, 15000);
 }

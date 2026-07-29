@@ -1,94 +1,122 @@
-// ─── INIȚIALIZARE SESIUNE ─────────────────────────────────────
+// ─── SESSION ──────────────────────────────────────────────────
 const session = (function() {
     try { return JSON.parse(localStorage.getItem('educode_session')); } catch { return null; }
 })();
-
 if (!session || !session.token) { window.location.href = 'auth.html?action=login'; }
 
-const urlParams    = new URLSearchParams(window.location.search);
-const projectLang  = urlParams.get('lang') || 'python';
-const projectName  = urlParams.get('name') || 'Untitled';
-const userId       = session ? session.userId : 1;
-const userEmail    = session ? (session.email || session.name || 'user') : 'user';
+const urlParams   = new URLSearchParams(window.location.search);
+const projectLang = urlParams.get('lang') || 'python';
+const projectName = urlParams.get('name') || 'Untitled';
+const userId      = session ? session.userId : 1;
+const userEmail   = session ? (session.email || session.name || 'user') : 'user';
 
-// Setări editor din localStorage (salvate de pagina Settings)
 const editorSettings = (function() {
     try { return JSON.parse(localStorage.getItem('educode_editor_settings')) || {}; } catch { return {}; }
 })();
-
 const AUTOSAVE_INTERVAL = editorSettings.autosave_interval || 5000;
 
-// ─── MONACO EDITOR ────────────────────────────────────────────
+// ─── MONACO ───────────────────────────────────────────────────
 require.config({ paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.39.0/min/vs' } });
 
 require(['vs/editor/editor.main'], function () {
     (async function initEditor() {
         let initialCode = '';
-
         try {
-            const res = await fetch('/api/read', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+            const res  = await fetch('/api/read', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ projectName, lang: projectLang, userId })
             });
             const data = await res.json();
-            if (data.success && data.code && !data.code.includes('No such file')) {
-                initialCode = data.code;
-            }
+            if (data.success && data.code && !data.code.includes('No such file')) initialCode = data.code;
         } catch (e) { console.error('[EduCode] Read error:', e); }
 
-        // ── Snippets Python ──
+        // ── Snippets Python ─────────────────────────────────────
         monaco.languages.registerCompletionItemProvider('python', {
             provideCompletionItems(model, position) {
-                const word = model.getWordUntilPosition(position);
+                const word  = model.getWordUntilPosition(position);
                 const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn };
-                return {
-                    suggestions: [
-                        { label: 'def', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'def ${1:func_name}(${2:args}):\n\t${3:pass}', insertTextRules: 4, range },
-                        { label: 'class', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'class ${1:ClassName}:\n\tdef __init__(self, ${2:args}):\n\t\t${3:pass}', insertTextRules: 4, range },
-                        { label: 'ifmain', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'if __name__ == "__main__":\n\t${1:main()}', insertTextRules: 4, range },
-                        { label: 'for', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'for ${1:i} in range(${2:n}):\n\t${3:pass}', insertTextRules: 4, range },
-                        { label: 'while', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'while ${1:condition}:\n\t${2:pass}', insertTextRules: 4, range },
-                        { label: 'print', kind: monaco.languages.CompletionItemKind.Function, insertText: 'print(${1:value})', insertTextRules: 4, range },
-                        { label: 'input', kind: monaco.languages.CompletionItemKind.Function, insertText: 'input("${1:prompt}: ")', insertTextRules: 4, range },
-                        { label: 'append', kind: monaco.languages.CompletionItemKind.Method, insertText: 'append(${1:item})', insertTextRules: 4, range },
-                        { label: 'sort', kind: monaco.languages.CompletionItemKind.Method, insertText: 'sort(reverse=${1:False})', insertTextRules: 4, range },
-                        { label: 'len', kind: monaco.languages.CompletionItemKind.Function, insertText: 'len(${1:obj})', insertTextRules: 4, range },
-                    ]
-                };
+                return { suggestions: [
+                    { label:'def',     kind:15, insertText:'def ${1:func_name}(${2:args}):\n\t${3:pass}',                   insertTextRules:4, range },
+                    { label:'class',   kind:15, insertText:'class ${1:ClassName}:\n\tdef __init__(self, ${2:args}):\n\t\t${3:pass}', insertTextRules:4, range },
+                    { label:'ifmain',  kind:15, insertText:'if __name__ == "__main__":\n\t${1:main()}',                    insertTextRules:4, range },
+                    { label:'for',     kind:15, insertText:'for ${1:i} in range(${2:n}):\n\t${3:pass}',                    insertTextRules:4, range },
+                    { label:'while',   kind:15, insertText:'while ${1:condition}:\n\t${2:pass}',                           insertTextRules:4, range },
+                    { label:'print',   kind:1,  insertText:'print(${1:value})',                                             insertTextRules:4, range },
+                    { label:'input',   kind:1,  insertText:'input("${1:prompt}: ")',                                        insertTextRules:4, range },
+                    { label:'try',     kind:15, insertText:'try:\n\t${1:pass}\nexcept ${2:Exception} as e:\n\t${3:print(e)}', insertTextRules:4, range },
+                    { label:'len',     kind:1,  insertText:'len(${1:obj})',                                                 insertTextRules:4, range },
+                    { label:'sorted',  kind:1,  insertText:'sorted(${1:iterable})',                                         insertTextRules:4, range },
+                    { label:'append',  kind:0,  insertText:'append(${1:item})',                                             insertTextRules:4, range },
+                ] };
             }
         });
 
-        // ── Snippets C++ ──
+        // ── Snippets C++ ─────────────────────────────────────────
         monaco.languages.registerCompletionItemProvider('cpp', {
             provideCompletionItems(model, position) {
-                const word = model.getWordUntilPosition(position);
+                const word  = model.getWordUntilPosition(position);
                 const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn };
-                return {
-                    suggestions: [
-                        { label: 'main', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'int main() {\n\t${1:}\n\treturn 0;\n}', insertTextRules: 4, range },
-                        { label: 'include', kind: monaco.languages.CompletionItemKind.Snippet, insertText: '#include <${1:iostream}>', insertTextRules: 4, range },
-                        { label: 'for', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'for (int i = 0; i < ${1:n}; i++) {\n\t${2:}\n}', insertTextRules: 4, range },
-                        { label: 'forr', detail: 'Range-based for', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'for (auto& ${1:x} : ${2:vec}) {\n\t${3:}\n}', insertTextRules: 4, range },
-                        { label: 'cout', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'cout << ${1:value} << endl;', insertTextRules: 4, range },
-                        { label: 'cin', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'cin >> ${1:variable};', insertTextRules: 4, range },
-                        { label: 'vector', kind: monaco.languages.CompletionItemKind.Class, insertText: 'vector<${1:int}> ${2:v};', insertTextRules: 4, range },
-                        { label: 'sort', kind: monaco.languages.CompletionItemKind.Function, insertText: 'sort(${1:v}.begin(), ${1:v}.end());', insertTextRules: 4, range },
-                        { label: 'push_back', kind: monaco.languages.CompletionItemKind.Method, insertText: 'push_back(${1:value});', insertTextRules: 4, range },
-                    ]
-                };
+                return { suggestions: [
+                    { label:'main',      kind:15, insertText:'int main() {\n\t${1:}\n\treturn 0;\n}',                         insertTextRules:4, range },
+                    { label:'include',   kind:15, insertText:'#include <${1:iostream}>',                                       insertTextRules:4, range },
+                    { label:'for',       kind:15, insertText:'for (int i = 0; i < ${1:n}; i++) {\n\t${2:}\n}',                insertTextRules:4, range },
+                    { label:'forr',      kind:15, insertText:'for (auto& ${1:x} : ${2:vec}) {\n\t${3:}\n}',                   insertTextRules:4, range },
+                    { label:'cout',      kind:15, insertText:'cout << ${1:value} << endl;',                                   insertTextRules:4, range },
+                    { label:'cin',       kind:15, insertText:'cin >> ${1:variable};',                                         insertTextRules:4, range },
+                    { label:'vector',    kind:6,  insertText:'vector<${1:int}> ${2:v};',                                      insertTextRules:4, range },
+                    { label:'sort',      kind:1,  insertText:'sort(${1:v}.begin(), ${1:v}.end());',                           insertTextRules:4, range },
+                    { label:'push_back', kind:0,  insertText:'push_back(${1:value});',                                        insertTextRules:4, range },
+                ] };
             }
         });
 
-        // ── Creare editor ──
+        // ── Custom dark-blue EduCode theme ───────────────────────
+        monaco.editor.defineTheme('educode-dark', {
+            base: 'vs-dark', inherit: true, rules: [
+                { token: 'comment',    foreground: '2d5a8e', fontStyle: 'italic' },
+                { token: 'string',     foreground: '4ade80' },
+                { token: 'keyword',    foreground: '60a5fa', fontStyle: 'bold' },
+                { token: 'number',     foreground: 'fbbf24' },
+                { token: 'delimiter',  foreground: '94a3b8' },
+                { token: 'type',       foreground: 'a78bfa' },
+                { token: 'function',   foreground: '38bdf8' },
+            ],
+            colors: {
+                'editor.background':                  '#0a1628',
+                'editor.foreground':                  '#e2e8f0',
+                'editorGutter.background':            '#081220',
+                'editor.lineHighlightBackground':     '#0f2040',
+                'editor.selectionBackground':         '#1e4d7a60',
+                'editor.inactiveSelectionBackground': '#1a3a5c40',
+                'editorLineNumber.foreground':        '#1e3a5c',
+                'editorLineNumber.activeForeground':  '#38bdf8',
+                'editorCursor.foreground':            '#38bdf8',
+                'editorIndentGuide.background1':      '#0f2040',
+                'editorIndentGuide.activeBackground1':'#1e4d7a',
+                'editorWhitespace.foreground':        '#0f2040',
+                'editor.findMatchBackground':         '#1e4d7a80',
+                'editor.findMatchHighlightBackground':'#1e4d7a40',
+                'scrollbar.shadow':                   '#00000080',
+                'scrollbarSlider.background':         '#1e3a5c60',
+                'scrollbarSlider.hoverBackground':    '#2d5a8e80',
+                'scrollbarSlider.activeBackground':   '#3b6ea880',
+                'editorOverviewRuler.errorForeground':'#ef4444',
+                'editorOverviewRuler.warningForeground':'#f59e0b',
+                'minimap.background':                 '#081220',
+                'minimap.errorHighlight':             '#ef444480',
+                'minimap.warningHighlight':           '#f59e0b80',
+            }
+        });
+
+        // ── Creare editor ────────────────────────────────────────
         window.editor = monaco.editor.create(document.getElementById('monaco-editor'), {
             value: initialCode,
             language: projectLang,
-            theme: editorSettings.editor_theme || 'vs-dark',
+            theme: editorSettings.editor_theme === 'vs-dark' ? 'educode-dark' : (editorSettings.editor_theme || 'educode-dark'),
             automaticLayout: true,
             fontSize: editorSettings.editor_font_size || 15,
-            fontFamily: "'Consolas', 'Courier New', monospace",
-            minimap: { enabled: false },
+            fontFamily: "'JetBrains Mono', 'Consolas', 'Courier New', monospace",
+            minimap: { enabled: true, scale: 1, renderCharacters: true, showSlider: 'mouseover' },
             wordWrap: editorSettings.word_wrap || 'on',
             tabSize: editorSettings.tab_size || 4,
             scrollBeyondLastLine: false,
@@ -96,14 +124,17 @@ require(['vs/editor/editor.main'], function () {
             snippetSuggestions: 'inline',
             formatOnPaste: true,
             autoIndent: 'full',
-            bracketPairColorization: { enabled: true }
+            bracketPairColorization: { enabled: true },
+            renderLineHighlight: 'all',
+            glyphMargin: true,   // needed for glyph margin error icons
+            lineDecorationsWidth: 6,
         });
+        window.monaco = monaco; // expose globally for error markers
 
-        // Actualizăm titlul tab-ului editorului
         const tabLabel = document.getElementById('editor-tab-label');
         if (tabLabel) tabLabel.textContent = `${projectName}.${projectLang === 'python' ? 'py' : projectLang}`;
 
-        // ── Autosave ──
+        // ── Autosave ─────────────────────────────────────────────
         let lastSavedCode = initialCode;
         setInterval(async () => {
             if (!window.editor) return;
@@ -111,8 +142,7 @@ require(['vs/editor/editor.main'], function () {
             if (currentCode === lastSavedCode) return;
             try {
                 await fetch('/api/save', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ code: currentCode, lang: projectLang, projectName, userId })
                 });
                 lastSavedCode = currentCode;
@@ -122,42 +152,117 @@ require(['vs/editor/editor.main'], function () {
     })();
 });
 
+// ─── MONACO ERROR MARKERS ─────────────────────────────────────
+function setEditorMarkers(output) {
+    if (!window.editor || !window.monaco) return;
+    const model    = window.editor.getModel();
+    if (!model) return;
+    const lc       = model.getLineCount();
+    const markers  = [];
+    const decors   = [];
+
+    output.split('\n').forEach(line => {
+        let m = line.match(/^[\w./\\-]+:(\d+):(\d+):\s*(error|warning):\s*(.+)/i);
+        if (!m) m = line.match(/^[\w./\\-]+:(\d+):\s*(error|warning):\s*(.+)/i);
+        if (!m) return;
+        const hasCol = m.length === 5;
+        const ln     = Math.min(parseInt(m[1]), lc);
+        const col    = hasCol ? (parseInt(m[2]) || 1) : 1;
+        const sev    = (hasCol ? m[3] : m[2]).toLowerCase();
+        const msg    = (hasCol ? m[4] : m[3]).trim();
+        if (ln < 1) return;
+
+        const isErr = sev === 'error';
+        markers.push({
+            severity:        isErr ? window.monaco.MarkerSeverity.Error : window.monaco.MarkerSeverity.Warning,
+            startLineNumber: ln, startColumn: col,
+            endLineNumber:   ln, endColumn: model.getLineLength(ln) + 1,
+            message:         msg, source: 'EduCode Debug'
+        });
+
+        // Background highlight decoration
+        decors.push({
+            range:   new window.monaco.Range(ln, 1, ln, model.getLineLength(ln) + 1),
+            options: {
+                isWholeLine:             true,
+                className:               isErr ? 'ws-error-line-highlight' : 'ws-warning-line-highlight',
+                glyphMarginClassName:    isErr ? 'ws-error-glyph'          : 'ws-warning-glyph',
+                glyphMarginHoverMessage: { value: (isErr ? '🔴 Error' : '⚠️ Warning') + ': ' + msg },
+                hoverMessage:            { value: '**' + (isErr ? 'Error' : 'Warning') + ':** ' + msg },
+                overviewRuler:           { color: isErr ? '#ef4444' : '#f59e0b', position: 4 },
+                minimap:                 { color: isErr ? '#ef4444' : '#f59e0b', position: 1 },
+            }
+        });
+    });
+
+    window.monaco.editor.setModelMarkers(model, 'educode', markers);
+    // Replace previous decorations
+    window._editorDecorations = window.editor.deltaDecorations(
+        window._editorDecorations || [], decors
+    );
+}
+
+function clearEditorMarkers() {
+    if (!window.editor || !window.monaco) return;
+    const model = window.editor.getModel();
+    if (model) window.monaco.editor.setModelMarkers(model, 'educode', []);
+    if (window._editorDecorations) {
+        window._editorDecorations = window.editor.deltaDecorations(window._editorDecorations, []);
+    }
+}
+
 // ─── DOM READY ─────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
 
-    // Afișăm userul în terminal header
-    document.getElementById('term-user-name').textContent = userEmail;
+    // term-user-name is hidden in new HTML but kept for compat
+    const termUser = document.getElementById('term-user-name');
+    if (termUser) termUser.textContent = userEmail;
 
-    // Actualizăm avatar
     const initials = ((session?.name || '').charAt(0) + (session?.prenume || '').charAt(0)).toUpperCase() || '?';
     document.querySelectorAll('.nav-avatar-text').forEach(el => el.textContent = initials);
 
-    // ── Terminal xterm.js ──
+    // ── Terminal (first terminal, wt-1) ──────────────────────────
     const term = new Terminal({
         cursorBlink: true,
-        theme: { background: '#1e212b', foreground: '#f8f8f2', cursor: '#f8f8f2', selection: 'rgba(255,255,255,0.3)' },
-        fontFamily: 'Consolas, monospace',
-        fontSize: 14
+        theme: {
+            // SAME background as the panel — eliminates two-tone look
+            background:  '#0d0f14',
+            foreground:  '#e2e8f0',
+            cursor:      '#38bdf8',
+            selection:   'rgba(56,189,248,0.2)',
+            black:       '#1a1c26', red:     '#f87171',
+            green:       '#34d399', yellow:  '#fbbf24',
+            blue:        '#60a5fa', magenta: '#a78bfa',
+            cyan:        '#38bdf8', white:   '#e2e8f0',
+        },
+        fontFamily: "'JetBrains Mono', 'Consolas', monospace",
+        fontSize:   14,
+        lineHeight: 1.25,
+        scrollback: 5000,
     });
     const fitAddon = new FitAddon.FitAddon();
     term.loadAddon(fitAddon);
     term.open(document.getElementById('terminal-container'));
     fitAddon.fit();
-    window.addEventListener('resize', () => fitAddon.fit());
+    // Expose globally so the panel toggle can trigger re-fit
+    window._wsFitAddon = fitAddon;
+    window.addEventListener('resize', () => {
+        fitAddon.fit();
+    });
 
     const socket = io();
-
     socket.on('connect', () => {
         socket.emit('start-terminal-session', { projectName, lang: projectLang, userId });
     });
     term.onData(data => socket.emit('terminal-input', data));
     socket.on('terminal-output', data => term.write(data));
 
-    // ── Output panel helpers ──
+    // ── Output panel ─────────────────────────────────────────────
     const outputContent = document.getElementById('output-content');
     let isProgramRunning = false;
     let currentInputLine = '';
-    let inputSpan = null;
+    let inputSpan        = null;
+    let runStderr        = '';   // collect stderr for Monaco markers
 
     function printToOutput(text, cls = 'normal') {
         const span = document.createElement('span');
@@ -182,9 +287,11 @@ document.addEventListener('DOMContentLoaded', () => {
         return str.replace(/\x1B\[[0-9;]*[mGKHF]/g, '');
     }
 
-    // ── Run ──
+    // ── Run ──────────────────────────────────────────────────────
     document.getElementById('btn-run').addEventListener('click', () => {
         if (!window.editor) return;
+        clearEditorMarkers();
+        runStderr = '';
         outputContent.innerHTML = '';
         printToOutput(`[EduCode] Running ${projectName} (${projectLang})...\n\n`, 'system-msg');
         isProgramRunning = true;
@@ -200,6 +307,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     socket.on('run-output', data => {
+        if (data.type === 'stderr') runStderr += data.text;
         printToOutput(stripAnsiCodes(data.text), data.type === 'stderr' ? 'error' : 'normal');
     });
 
@@ -207,6 +315,11 @@ document.addEventListener('DOMContentLoaded', () => {
         isProgramRunning = false;
         if (inputSpan) { inputSpan.textContent = currentInputLine; inputSpan = null; }
         printToOutput('\n\n>> Execution finished.\n', 'system-msg');
+        // Set Monaco markers from compilation/runtime errors
+        if (runStderr.trim()) {
+            setEditorMarkers(runStderr);
+            runStderr = '';
+        }
     });
 
     outputContent.addEventListener('keydown', e => {
@@ -238,21 +351,25 @@ document.addEventListener('DOMContentLoaded', () => {
         updateInputLine();
     });
 
-    // ── Debug ──
+    // ── Debug (with Monaco error markers) ───────────────────────
     document.getElementById('btn-debug').addEventListener('click', async () => {
         if (!window.editor) return;
         const debugStatus = document.getElementById('debug-status');
         debugStatus.style.display = 'flex';
-        debugStatus.className = 'debug-status checking';
-        debugStatus.innerHTML = '<svg class="spin-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg> Checking...';
+        debugStatus.className     = 'debug-status checking';
+        debugStatus.innerHTML     = '<svg class="spin-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg> Checking...';
+        clearEditorMarkers();
+
+        // Switch to output tab to show errors
+        document.getElementById('ptab-output')?.click();
 
         try {
-            const res = await fetch('/api/debug', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+            const res  = await fetch('/api/debug', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ code: window.editor.getValue(), lang: projectLang, projectName, userId })
             });
             const data = await res.json();
+
             if (data.errorCount === 0) {
                 debugStatus.className = 'debug-status success';
                 debugStatus.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> No errors';
@@ -262,6 +379,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 debugStatus.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> ${data.errorCount} error(s)`;
                 printToOutput(`\n[Debug] ${data.errorCount} syntax error(s) found:\n`, 'system-msg');
                 printToOutput(stripAnsiCodes(data.output) + '\n', 'error');
+                // ── Highlight errors in Monaco editor ──
+                setEditorMarkers(data.output);
             }
         } catch {
             debugStatus.className = 'debug-status error';
@@ -269,12 +388,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // ── Upload File (FUNCȚIONAL) ──
+    // ── Upload File ──────────────────────────────────────────────
     const modalFileUpload = document.getElementById('modal-file-upload');
     const btnCancelUpload = document.getElementById('btn-cancel-upload');
-    const dropZone = document.getElementById('drop-zone');
-    const fileInput = document.getElementById('file-input');
-    const uploadStatus = document.getElementById('upload-status');
+    const dropZone        = document.getElementById('drop-zone');
+    const fileInput       = document.getElementById('file-input');
+    const uploadStatus    = document.getElementById('upload-status');
 
     document.getElementById('btn-add-file').addEventListener('click', () => {
         modalFileUpload.classList.add('active');
@@ -282,11 +401,12 @@ document.addEventListener('DOMContentLoaded', () => {
         uploadStatus.style.color = '';
     });
     btnCancelUpload.addEventListener('click', () => modalFileUpload.classList.remove('active'));
-    modalFileUpload.addEventListener('click', e => { if (e.target === modalFileUpload) modalFileUpload.classList.remove('active'); });
-
-    dropZone.addEventListener('click', () => fileInput.click());
+    modalFileUpload.addEventListener('click', e => {
+        if (e.target === modalFileUpload) modalFileUpload.classList.remove('active');
+    });
+    dropZone.addEventListener('click',    () => fileInput.click());
     dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
-    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('dragleave',() => dropZone.classList.remove('dragover'));
     dropZone.addEventListener('drop', e => {
         e.preventDefault(); dropZone.classList.remove('dragover');
         if (e.dataTransfer.files.length > 0) handleFileUpload(e.dataTransfer.files[0]);
@@ -296,42 +416,36 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     async function handleFileUpload(file) {
-        const MAX_SIZE = 2 * 1024 * 1024; // 2MB
+        // Increased limit from 2MB to 150MB
+        const MAX_SIZE = 150 * 1024 * 1024;
         if (file.size > MAX_SIZE) {
-            uploadStatus.textContent = 'File too large (max 2MB).';
+            uploadStatus.textContent = 'File too large (max 150MB).';
             uploadStatus.style.color = '#ef4444';
             return;
         }
 
-        uploadStatus.textContent = `Uploading "${file.name}"...`;
+        uploadStatus.textContent = `Uploading "${file.name}" (${formatFileSize(file.size)})...`;
         uploadStatus.style.color = '#a1a1aa';
 
         const reader = new FileReader();
         reader.onload = async (e) => {
-            const base64 = e.target.result.split(',')[1]; // rimoviamo "data:...;base64,"
+            const base64     = e.target.result.split(',')[1];
             const targetPath = `/home/student/workspace/${projectName}`;
-
             try {
-                const res = await fetch('/api/fs/upload', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        userId,
-                        targetPath,
-                        fileContentBase64: base64,
-                        fileName: file.name
-                    })
+                const res  = await fetch('/api/fs/upload', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId, targetPath, fileContentBase64: base64, fileName: file.name })
                 });
                 const data = await res.json();
                 if (data.success) {
-                    uploadStatus.textContent = `✓ "${file.name}" uploaded to your project workspace.`;
+                    uploadStatus.textContent = `✓ "${file.name}" uploaded successfully.`;
                     uploadStatus.style.color = '#10b981';
                     setTimeout(() => modalFileUpload.classList.remove('active'), 2000);
                 } else {
                     uploadStatus.textContent = 'Upload failed: ' + (data.error || 'unknown error');
                     uploadStatus.style.color = '#ef4444';
                 }
-            } catch (err) {
+            } catch {
                 uploadStatus.textContent = 'Server connection error.';
                 uploadStatus.style.color = '#ef4444';
             }
@@ -341,5 +455,11 @@ document.addEventListener('DOMContentLoaded', () => {
             uploadStatus.style.color = '#ef4444';
         };
         reader.readAsDataURL(file);
+    }
+
+    function formatFileSize(bytes) {
+        if (bytes < 1024)       return bytes + ' B';
+        if (bytes < 1048576)    return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / 1048576).toFixed(1) + ' MB';
     }
 });

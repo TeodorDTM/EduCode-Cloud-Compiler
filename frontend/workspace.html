@@ -6,92 +6,199 @@
     <title>EduCode | Workspace</title>
     <link rel="stylesheet" href="css/style_home.css">
     <link rel="stylesheet" href="css/style_workspace.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css"/>
+    <style>
+        .ws-tab-lang-icon { width:16px; height:16px; display:inline-block; vertical-align:middle; flex-shrink:0; }
+        .ws-tab-lang-icon-wrap { display:flex; align-items:center; flex-shrink:0; }
+        /* Tab dot hidden when lang icon is present */
+        .ws-tab-lang-icon-wrap:not(:empty) ~ .ws-tab-dot { display:none; }
+    </style>
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.7.0/lib/xterm-addon-fit.js"></script>
 </head>
 <body class="workspace-body">
 
-<header class="top-nav">
-    <div class="logo">
-        <span class="logo-prefix">~$</span><span class="logo-text">Edu<span class="logo-accent">Code</span></span>
+<!-- ═══ TOP BAR ══════════════════════════════════════════════ -->
+<header class="ws-topbar">
+    <div class="ws-topbar-left">
+        <a href="home.html" class="ws-logo" title="Back to Home">
+            <span class="logo-prefix">~$</span>
+            <span class="logo-text">Edu<span class="logo-accent">Code</span></span>
+        </a>
+        <div class="ws-breadcrumb">
+            <a href="home.html" class="ws-bc-home" title="Home">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            </a>
+            <span class="ws-bc-sep">/</span>
+            <span class="ws-bc-project" id="bc-project">project</span>
+            <span class="ws-bc-sep">/</span>
+            <span class="ws-bc-file" id="bc-file">main.py</span>
+        </div>
     </div>
-    <div class="workspace-actions">
+    <div class="ws-topbar-right">
         <div id="debug-status" class="debug-status" style="display:none;"></div>
-        <button class="tool-btn" id="btn-add-file" title="Upload File">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg> Add File
+        <button class="ws-btn ws-btn-upload" id="btn-add-file" title="Upload File to Project">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Upload</span>
         </button>
-        <div class="divider"></div>
-        <button class="tool-btn debug-btn" id="btn-debug" title="Check Syntax">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Debug
+        <div class="ws-divider"></div>
+        <!-- Bug icon for debug -->
+        <button class="ws-btn ws-btn-debug" id="btn-debug" title="Check Syntax">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M9 9c0-1.5 1-3 3-3s3 1.5 3 3v1H9V9z"/>
+                <path d="M6.5 10H4a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1h2.5"/>
+                <path d="M17.5 10H20a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-2.5"/>
+                <path d="M9 10v1a3 3 0 0 0 6 0v-1"/>
+                <rect x="9" y="11" width="6" height="8" rx="2"/>
+                <path d="M9 15H6m12 0h-3"/>
+                <path d="M9 19l-2 2m10-2l2 2"/>
+                <path d="M8 6L6.5 4m9.5 2l1.5-2"/>
+            </svg>
+            <span>Debug</span>
         </button>
-        <button class="tool-btn run-btn" id="btn-run" title="Run & Compile">
-            <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg> Run & Compile
+        <button class="ws-btn ws-btn-run" id="btn-run" title="Run & Compile">
+            <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>Run</span>
         </button>
     </div>
 </header>
 
-<div class="dashboard-layout workspace-layout">
-    <aside class="sidebar glass-panel">
-        <div class="nav-top">
-            <a href="home.html" class="nav-item" title="Home">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
-            </a>
-            <a href="explorer.html" class="nav-item" title="File Explorer">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-            </a>
-            <a href="terminal.html" class="nav-item active" title="Terminal">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
-            </a>
-            <a href="settings.html" class="nav-item" title="Settings">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-            </a>
-        </div>
-        <div class="nav-bottom">
-            <a href="profile.html" class="nav-avatar" title="Profile">
-                <span class="nav-avatar-text">?</span>
-            </a>
-        </div>
-    </aside>
+<!-- ═══ MAIN LAYOUT ══════════════════════════════════════════ -->
+<div class="ws-layout">
 
-    <main class="workspace-main">
-        <div class="ide-panel editor-wrapper">
-            <div class="panel-tab tab-top" id="editor-tab-label">editor</div>
+    <!-- ACTIVITY BAR -->
+    <nav class="ws-activitybar">
+        <div class="ws-activity-top">
+            <a href="home.html" class="ws-activity-btn" title="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></a>
+            <a href="explorer.html" class="ws-activity-btn" title="File Explorer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></a>
+            <a href="terminal.html" class="ws-activity-btn" title="Terminal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></a>
+            <a href="settings.html" class="ws-activity-btn" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a>
+        </div>
+        <div class="ws-activity-bottom">
+            <a href="profile.html" class="nav-avatar" title="Profile"><span class="nav-avatar-text">?</span></a>
+        </div>
+    </nav>
+
+    <!-- CENTER -->
+    <div class="ws-center">
+
+        <!-- EDITOR AREA -->
+        <div class="ws-editor-area" id="ws-editor-area">
+            <div class="ws-tabs-bar">
+                <div class="ws-file-tab active">
+                    <span class="ws-tab-dot" id="ws-tab-dot"></span>
+                    <span id="ws-tab-lang-icon" class="ws-tab-lang-icon-wrap"></span>
+                    <span class="ws-tab-name" id="editor-tab-label">main.py</span>
+                    <span class="ws-tab-modified" id="ws-tab-modified" style="display:none;">●</span>
+                </div>
+            </div>
             <div id="monaco-editor" class="editor-container"></div>
         </div>
-        <div class="right-column">
-            <div class="ide-panel output-wrapper">
-                <div class="panel-tab tab-top">output</div>
-                <div class="output-container" id="output-content" tabindex="0"></div>
-            </div>
-            <div class="ide-panel terminal-wrapper">
-                <div class="terminal-header">
-                    <span class="status-dot"></span> Ubuntu 22.04 | <span class="term-email" id="term-user-name">...</span>
+
+        <!-- RESIZE HANDLE -->
+        <div class="ws-resize-handle" id="ws-resize-handle">
+            <div class="ws-resize-grip"><span></span><span></span><span></span></div>
+        </div>
+
+        <!-- BOTTOM PANEL -->
+        <div class="ws-bottom-panel" id="ws-bottom-panel">
+
+            <!-- Panel tab bar -->
+            <div class="ws-panel-tabbar">
+                <div class="ws-panel-tabs">
+                    <button class="ws-panel-tab active" id="ptab-terminal" data-pane="pane-terminal">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                        TERMINAL
+                    </button>
+                    <button class="ws-panel-tab" id="ptab-output" data-pane="pane-output">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                        OUTPUT
+                    </button>
                 </div>
-                <div id="terminal-container" class="terminal-container"></div>
-                <div class="panel-tab tab-bottom">cli linux</div>
+                <div class="ws-panel-controls">
+                    <!-- Single toggle button: ↓ when visible (click to hide), ↑ when hidden (click to show) -->
+                    <button class="ws-panel-ctrl" id="btn-panel-toggle" title="Toggle panel">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                            <polyline id="toggle-chevron" points="6 9 12 15 18 9"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Panel content -->
+            <div class="ws-panel-content">
+
+                <!-- TERMINAL pane: mini tab bar + panels -->
+                <div class="ws-pane" id="pane-terminal">
+                    <!-- Mini terminal tab bar -->
+                    <div class="ws-mini-tabbar">
+                        <div class="ws-mini-tabs" id="ws-mini-tabs">
+                            <!-- First tab — managed by script_workspace.js, no close btn -->
+                            <div class="ws-mini-tab active" data-wtid="wt-1">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ws-mini-tab-icon"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                                <span>bash</span>
+                            </div>
+                        </div>
+                        <button class="ws-mini-newtab" id="btn-new-ws-term" title="New terminal (Ctrl+Shift+\`)">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        </button>
+                        <!-- Hidden elem kept for JS compat -->
+                        <span id="term-user-name" style="display:none;"></span>
+                    </div>
+                    <!-- Terminal panels -->
+                    <div class="ws-term-panels" id="ws-term-panels">
+                        <div class="ws-term-panel active" id="wt-1">
+                            <div id="terminal-container" class="terminal-container"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- OUTPUT pane -->
+                <div class="ws-pane" id="pane-output" style="display:none;">
+                    <div class="output-container" id="output-content" tabindex="0"></div>
+                </div>
+
             </div>
         </div>
-    </main>
+    </div>
 </div>
 
-<!-- MODAL UPLOAD FILE -->
-<div class="modal-overlay" id="modal-file-upload">
-    <div class="modal-content">
-        <h2 class="modal-title">Upload File to Project</h2>
-        <p style="color:var(--text-muted);text-align:center;margin:-12px 0 20px;font-size:13px;">
-            File will be saved to your container workspace.
-        </p>
+<!-- ═══ STATUS BAR ═══════════════════════════════════════════ -->
+<div class="ws-statusbar">
+    <div class="ws-status-left">
+        <span class="ws-status-item ws-status-lang" id="status-lang">Python 3</span>
+        <span class="ws-status-sep">·</span>
+        <span class="ws-status-item" id="status-pos">Ln 1, Col 1</span>
+        <span class="ws-status-sep">·</span>
+        <span class="ws-status-item">UTF-8</span>
+        <span class="ws-status-sep">·</span>
+        <span class="ws-status-item" id="status-indent">Spaces: 4</span>
+    </div>
+    <div class="ws-status-right">
+        <span class="ws-status-item ws-status-autosave" id="status-autosave">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:10px;height:10px;"><path d="M20 6L9 17l-5-5"/></svg>
+            Autosaved
+        </span>
+    </div>
+</div>
+
+<!-- ═══ UPLOAD MODAL ═════════════════════════════════════════ -->
+<div id="modal-file-upload" class="ws-modal-overlay">
+    <div class="ws-modal-box">
+        <div class="ws-modal-header">
+            <h3>Upload File</h3>
+            <button class="ws-modal-close" id="btn-cancel-upload">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <p class="ws-modal-sub">Saved to project workspace · Max 150MB</p>
         <div class="drop-zone" id="drop-zone">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
-            <span class="drop-text">Drag & drop a file here, or click to browse</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span class="drop-text">Drag & drop a file here, or <u>browse</u></span>
             <input type="file" id="file-input" hidden>
         </div>
-        <div id="upload-status" style="font-size:13px;text-align:center;min-height:20px;margin-top:8px;"></div>
-        <div class="modal-actions" style="margin-top:16px;">
-            <button type="button" class="btn-outline" id="btn-cancel-upload">Cancel</button>
-        </div>
+        <div id="upload-status" class="ws-upload-status"></div>
     </div>
 </div>
 
@@ -99,5 +206,254 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js"></script>
 <script src="js/session.js"></script>
 <script src="js/script_workspace.js"></script>
+
+<script>
+(function() {
+    /* ── URL params ─────────────────────────────── */
+    const params  = new URLSearchParams(window.location.search);
+    const lang    = params.get('lang') || 'python';
+    const project = params.get('name') || 'project';
+    const langInfo = {
+        python: { label:'Python 3',  color:'#3b82f6', ext:'py'  },
+        cpp:    { label:'C++ (GCC)', color:'#8b5cf6', ext:'cpp' },
+        c:      { label:'C (GCC)',   color:'#10b981', ext:'c'   },
+    }[lang] || { label:'Code', color:'#94a3b8', ext:'txt' };
+
+    /* Breadcrumb */
+    const bcP = document.getElementById('bc-project'); if (bcP) bcP.textContent = project;
+    const bcF = document.getElementById('bc-file');    if (bcF) bcF.textContent = `main.${langInfo.ext}`;
+
+    /* Tab dot color */
+    const dot = document.getElementById('ws-tab-dot');
+    if (dot) dot.style.background = langInfo.color;
+
+    /* Language icon in editor file tab */
+    const LANG_ICONS = {
+        python: `<svg viewBox="0 0 32 32" class="ws-tab-lang-icon">
+            <path fill="#3b82f6" d="M16 2C9.4 2 8 5.3 8 8v3h8v1H6.5C3.5 12 1 14.5 1 17.5V22c0 3 2.5 4.5 5.5 5l.5-3.5C5.5 23 5 22.3 5 21.5v-4c0-.8.7-1.5 1.5-1.5H17c2.5 0 4-1.8 4-4V8c0-3.3-2.4-6-5-6zm-3 6.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/>
+            <path fill="#facc15" d="M16 30c6.6 0 8-3.3 8-6v-3h-8v-1h9.5c3 0 5.5-2.5 5.5-5.5V10c0-3-2.5-4.5-5.5-5l-.5 3.5c1.5.5 2 1.2 2 2v4c0 .8-.7 1.5-1.5 1.5H15c-2.5 0-4 1.8-4 4v6c0 3.3 2.4 6 5 6zm3-6.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/>
+        </svg>`,
+        cpp: `<svg viewBox="0 0 32 32" class="ws-tab-lang-icon">
+            <rect x="1" y="1" width="30" height="30" rx="6" fill="#8b5cf6"/>
+            <text x="16" y="21" text-anchor="middle" fill="white" font-size="11" font-weight="bold" font-family="'JetBrains Mono',monospace">C++</text>
+        </svg>`,
+        c: `<svg viewBox="0 0 32 32" class="ws-tab-lang-icon">
+            <rect x="1" y="1" width="30" height="30" rx="6" fill="#10b981"/>
+            <text x="16" y="22" text-anchor="middle" fill="white" font-size="16" font-weight="bold" font-family="'JetBrains Mono',monospace">C</text>
+        </svg>`,
+        /* ── PLACE YOUR CUSTOM ICONS HERE ─────────────────────────
+           To replace with actual PNG/SVG logos, swap the SVG above
+           with an <img> tag, e.g.:
+             python: '<img src="assets/python-logo.svg" class="ws-tab-lang-icon">',
+             cpp:    '<img src="assets/cpp-logo.svg"    class="ws-tab-lang-icon">',
+             c:      '<img src="assets/c-logo.svg"      class="ws-tab-lang-icon">',
+        ─────────────────────────────────────────────────────────── */
+    };
+    const iconWrap = document.getElementById('ws-tab-lang-icon');
+    if (iconWrap && LANG_ICONS[lang]) iconWrap.innerHTML = LANG_ICONS[lang];
+
+    /* Status lang */
+    const sl = document.getElementById('status-lang');
+    if (sl) { sl.textContent = langInfo.label; sl.style.color = langInfo.color; }
+
+    /* Status indent */
+    try {
+        const s = JSON.parse(localStorage.getItem('educode_editor_settings') || '{}');
+        const el = document.getElementById('status-indent');
+        if (el) el.textContent = `Spaces: ${s.tab_size || 4}`;
+    } catch {}
+
+    /* ── PANEL TABS (Terminal / Output) ─────────── */
+    document.querySelectorAll('.ws-panel-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.ws-panel-tab').forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            document.querySelectorAll('.ws-pane').forEach(p => p.style.display = 'none');
+            const pane = document.getElementById(tab.dataset.pane);
+            if (pane) pane.style.display = 'flex';
+            if (tab.dataset.pane === 'pane-terminal') window.dispatchEvent(new Event('resize'));
+        });
+    });
+
+    /* Auto-switch to OUTPUT on run */
+    document.addEventListener('click', e => {
+        if (e.target.closest('#btn-run')) {
+            setTimeout(() => { document.getElementById('ptab-output')?.click(); }, 80);
+        }
+    }, true);
+
+    /* ── SINGLE TOGGLE BUTTON ↓/↑ ──────────────── */
+    const bottomPanel  = document.getElementById('ws-bottom-panel');
+    const center       = document.querySelector('.ws-center');
+    const chevron      = document.getElementById('toggle-chevron');
+    const PANEL_H      = 240;
+    let panelVisible   = true;
+
+    // ↓ = visible (click to hide)
+    // ↑ = hidden  (click to show)
+    function setPanelVisible(vis) {
+        panelVisible = vis;
+        if (vis) {
+            bottomPanel.style.height = PANEL_H + 'px';
+            chevron.setAttribute('points', '6 9 12 15 18 9');   // ↓ visible = click to hide
+            document.getElementById('btn-panel-toggle').title = 'Hide panel';
+            // Fire fit multiple times — xterm.js needs the container to be
+            // fully rendered before it can calculate row/col dimensions
+            [30, 100, 250].forEach(d => setTimeout(() => {
+                if (window._wsFitAddon) window._wsFitAddon.fit();
+                window.dispatchEvent(new Event('resize'));
+            }, d));
+        } else {
+            bottomPanel.style.height = '36px';
+            chevron.setAttribute('points', '18 15 12 9 6 15'); // ↑ hidden = click to show
+            document.getElementById('btn-panel-toggle').title = 'Show panel';
+            // No resize needed when hiding
+        }
+    }
+
+    document.getElementById('btn-panel-toggle').addEventListener('click', () => setPanelVisible(!panelVisible));
+
+    /* ── RESIZE HANDLE ──────────────────────────── */
+    const handle = document.getElementById('ws-resize-handle');
+    let isResizing = false, startY = 0, startH = 0;
+
+    handle.addEventListener('mousedown', e => {
+        isResizing = true; startY = e.clientY; startH = bottomPanel.offsetHeight;
+        document.body.style.cursor = 'row-resize'; document.body.style.userSelect = 'none';
+    });
+    document.addEventListener('mousemove', e => {
+        if (!isResizing) return;
+        const newH = Math.max(80, Math.min(startH + (startY - e.clientY), center.offsetHeight - 120));
+        bottomPanel.style.height = newH + 'px';
+        panelVisible = newH > 50;
+        chevron.setAttribute('points', panelVisible ? '6 9 12 15 18 9' : '18 15 12 9 6 15');
+        if (window._wsFitAddon) window._wsFitAddon.fit();
+        window.dispatchEvent(new Event('resize'));
+    });
+    document.addEventListener('mouseup', () => {
+        if (!isResizing) return;
+        isResizing = false; document.body.style.cursor = ''; document.body.style.userSelect = '';
+    });
+
+    /* ── MULTI-TERMINAL IN WORKSPACE ───────────── */
+    let wtNext = 2;
+    const wtTerms = new Map(); // id → { term, fitAddon, socket }
+
+    function createWsTerminal(id) {
+        // Panel div
+        const panel = document.createElement('div');
+        panel.className = 'ws-term-panel'; panel.id = `wt-${id}`;
+        document.getElementById('ws-term-panels').appendChild(panel);
+
+        // Tab button
+        const tabEl = document.createElement('div');
+        tabEl.className = 'ws-mini-tab'; tabEl.dataset.wtid = `wt-${id}`;
+        tabEl.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ws-mini-tab-icon"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><span>bash ${id}</span><button class="ws-mini-tab-close" title="Close">×</button>`;
+        document.getElementById('ws-mini-tabs').appendChild(tabEl);
+
+        // Terminal
+        const term = new Terminal({
+            cursorBlink: true,
+            theme: { background: '#0d0f14', foreground: '#e2e8f0', cursor: '#38bdf8', selection: 'rgba(56,189,248,0.2)' },
+            fontFamily: "'Consolas', 'JetBrains Mono', monospace", fontSize: 14, lineHeight: 1.25
+        });
+        const fitAddon = new FitAddon.FitAddon();
+        term.loadAddon(fitAddon);
+
+        const socket = io();
+        const urlP   = new URLSearchParams(window.location.search);
+        let sess;
+        try { sess = JSON.parse(localStorage.getItem('educode_session') || '{}'); } catch { sess = {}; }
+
+        socket.on('connect', () => {
+            socket.emit('start-terminal-session', { projectName: urlP.get('name')||'', lang: '', userId: sess.userId||1 });
+        });
+        socket.on('terminal-output', data => term.write(data));
+        socket.on('disconnect', () => term.writeln('\r\n\x1b[31m[EduCode] Connection closed.\x1b[0m'));
+
+        wtTerms.set(id, { term, fitAddon, socket, panel, tabEl });
+
+        // Switch to new tab
+        switchWsTab(`wt-${id}`);
+
+        // Open terminal after panel is visible
+        requestAnimationFrame(() => {
+            setTimeout(() => { term.open(panel); term.onData(d => socket.emit('terminal-input', d)); fitAddon.fit(); term.focus(); }, 40);
+        });
+
+        // Tab click
+        tabEl.addEventListener('click', e => {
+            if (!e.target.classList.contains('ws-mini-tab-close')) switchWsTab(`wt-${id}`);
+        });
+        tabEl.querySelector('.ws-mini-tab-close').addEventListener('click', e => {
+            e.stopPropagation(); closeWsTab(id);
+        });
+    }
+
+    function switchWsTab(wtId) {
+        document.querySelectorAll('.ws-mini-tab').forEach(t => t.classList.toggle('active', t.dataset.wtid === wtId));
+        document.querySelectorAll('.ws-term-panel').forEach(p => p.classList.toggle('active', p.id === wtId));
+        // Fit active terminal
+        const idNum = parseInt(wtId.replace('wt-',''));
+        if (wtTerms.has(idNum)) {
+            setTimeout(() => { wtTerms.get(idNum).fitAddon.fit(); wtTerms.get(idNum).term.focus(); }, 30);
+        } else if (wtId === 'wt-1') {
+            window.dispatchEvent(new Event('resize'));
+        }
+    }
+
+    function closeWsTab(id) {
+        const t = wtTerms.get(id); if (!t) return;
+        try { t.socket.disconnect(); } catch {} try { t.term.dispose(); } catch {}
+        t.panel.remove(); t.tabEl.remove(); wtTerms.delete(id);
+        switchWsTab('wt-1');
+    }
+
+    document.getElementById('ws-mini-tabs').querySelector('[data-wtid="wt-1"]').addEventListener('click', () => switchWsTab('wt-1'));
+    document.getElementById('btn-new-ws-term').addEventListener('click', () => { createWsTerminal(wtNext++); });
+    document.addEventListener('keydown', e => {
+        if ((e.ctrlKey||e.metaKey) && e.shiftKey && (e.key==='`'||e.key==='~')) { e.preventDefault(); createWsTerminal(wtNext++); }
+    });
+
+    /* ── Resize: fit first terminal ─────────────── */
+    window.addEventListener('resize', () => {
+        // wt-1 fitAddon is managed by script_workspace.js
+        // additional terminals:
+        wtTerms.forEach(t => {
+            if (document.getElementById(t.panel.id)?.classList.contains('active')) t.fitAddon.fit();
+        });
+    });
+
+    /* ── Monaco cursor + autosave status ────────── */
+    const pollEditor = setInterval(() => {
+        if (!window.editor || !window.monaco) return;
+        clearInterval(pollEditor);
+        window.editor.onDidChangeCursorPosition(e => {
+            const el = document.getElementById('status-pos');
+            if (el) el.textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
+        });
+        window.editor.onDidChangeModelContent(() => {
+            const m = document.getElementById('ws-tab-modified'); if (m) m.style.display = 'inline';
+            const s = document.getElementById('status-autosave');
+            if (s) s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:10px;height:10px;"><circle cx="12" cy="12" r="3"/></svg> Unsaved`;
+        });
+    }, 300);
+
+    const _origFetch = window.fetch;
+    window.fetch = function(url, ...args) {
+        const p = _origFetch.call(this, url, ...args);
+        if (typeof url === 'string' && url.includes('/api/save')) {
+            p.then(() => {
+                const m = document.getElementById('ws-tab-modified'); if (m) m.style.display = 'none';
+                const s = document.getElementById('status-autosave');
+                if (s) s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:10px;height:10px;"><path d="M20 6L9 17l-5-5"/></svg> Autosaved`;
+            }).catch(() => {});
+        }
+        return p;
+    };
+
+})();
+</script>
+
 </body>
 </html>
