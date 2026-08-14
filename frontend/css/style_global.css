@@ -1,0 +1,251 @@
+/*
+ * ══════════════════════════════════════════════════════════════
+ *  style_global.css — Componente Globale Partajate
+ *
+ *  Conține: variabile CSS, body, top-nav, sidebar vertical,
+ *           layout principal, butoane comune, animații.
+ *
+ *  Inclus în: home, explorer, terminal, workspace,
+ *             profile, settings (NU în auth sau index).
+ *
+ *  Referință culori: pagina terminal (bg mai deschis, border vizibil)
+ * ══════════════════════════════════════════════════════════════
+ */
+
+/* ── CSS Variables ─────────────────────────────────────────── */
+:root {
+    /* Fundaluri */
+    --bg-page:        #0e0f14;        /* body — pagina principală */
+    --bg-topbar:      #121317;        /* bara de navigare orizontală */
+    --bg-sidebar:     #121317;        /* sidebar vertical pill (referinta terminal tab bar) */
+    --bg-card:        #09090b;        /* carduri, suprafețe */
+    --bg-input:       transparent;
+
+    /* Borduri — mai vizibile ca referinta terminal */
+    --glass-border:   rgba(255,255,255,0.20);   /* border sidebar (vizibil) */
+    --border-soft:    rgba(255,255,255,0.08);    /* divider subtil */
+    --border-card:    rgba(255,255,255,0.14);    /* border carduri */
+
+    /* Text */
+    --text-main:      #ffffff;
+    --text-muted:     #a1a1aa;
+    --text-faint:     #52525b;
+
+    /* Accent */
+    --accent-color:   #38bdf8;
+    --accent:         #38bdf8;        /* alias */
+
+    /* Butoane */
+    --btn-bg:         #1e293b;
+
+    /* Alias-uri pentru compatibilitate fișiere existente */
+    --glass-bg:       #0b0d13;        /* = --bg-sidebar */
+    --topbar-bg:      #1e212b;        /* = --bg-topbar */
+}
+
+/* ── Body ──────────────────────────────────────────────────── */
+body {
+    margin: 0; padding: 0;
+    font-family: 'Inter', sans-serif;
+    background-color: var(--bg-page);
+    color: var(--text-main);
+    display: flex; flex-direction: column;
+    height: 100vh; overflow: hidden;
+    box-sizing: border-box;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* ── Decorativ: glow fundal ────────────────────────────────── */
+.bg-glow {
+    position: absolute; top: 0; right: 0;
+    width: 60vw; height: 60vh;
+    background: radial-gradient(circle at top right, rgba(56,189,248,0.07) 0%, transparent 60%);
+    z-index: 0; pointer-events: none;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   TOP NAV — bara orizontală de sus
+   Referință terminal: #1e212b background, 44px înălțime
+══════════════════════════════════════════════════════════════ */
+.top-nav {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 44px;                              /* uniform pe toate paginile */
+    background-color: var(--bg-topbar);        /* #1e212b */
+    border-bottom: 1px solid var(--glass-border);
+    padding: 0 24px;
+    z-index: 10; flex-shrink: 0;
+}
+
+/* Logo */
+.logo {
+    font-weight: 700; font-size: 16px; line-height: 1;
+    display: flex; align-items: center; gap: 4px; /* flex ignores whitespace text nodes */
+}
+.logo-prefix { color: #22c55e; }
+.logo-accent { color: var(--accent-color); }
+.logo-text   { color: var(--text-main); }
+
+/* Dreapta top-nav */
+.topnav-right {
+    display: flex; align-items: center; gap: 14px; margin-left: auto;
+}
+.topnav-greeting { font-size: 13px; color: var(--text-muted); }
+.topnav-greeting strong { color: var(--text-main); }
+
+/* Buton logout */
+.btn-logout {
+    background: transparent;
+    border: 1px solid var(--glass-border);
+    color: var(--text-muted); padding: 5px 14px;
+    border-radius: 8px; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: all 0.18s; font-family: inherit;
+}
+.btn-logout:hover { border-color: #ef4444; color: #ef4444; }
+
+/* ══════════════════════════════════════════════════════════════
+   LAYOUT — container principal sub top-nav
+══════════════════════════════════════════════════════════════ */
+.dashboard-layout {
+    display: flex; flex: 1; overflow: hidden;
+    position: relative; z-index: 1;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   SIDEBAR VERTICAL — pill rotunjit
+   Dimensiuni: ultimele aprobate de utilizator (mai mici, mai compacte)
+   Culoare referință: terminal tab bar (#0b0d13) — mai deschis decât page bg
+   Border: mai vizibil (rgba 0.20) față de versiunile anterioare
+══════════════════════════════════════════════════════════════ */
+/* ─────────────────────────────────────────────────────────────
+   SIDEBAR — stiluri cu prioritate maximă
+   !important pe proprietățile care pot fi suprascrise de CSS-uri
+   vechi de pagină (ex: style_home.css cu transparent background)
+───────────────────────────────────────────────────────────── */
+.sidebar,
+.sidebar.glass-panel {
+    /* Dimensiuni — aprobate de utilizator, mai compacte */
+    width: 58px !important;
+    margin: 14px !important;
+    padding: 20px 0 !important;
+    border-radius: 26px !important;
+
+    /* Culoare referință terminal tab bar (#0b0d13) */
+    background-color: #121317 !important;
+
+    /* Border vizibil — rgba(255,255,255,0.22) */
+    border: 1.5px solid rgba(255,255,255,0.22) !important;
+
+    /* Layout */
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    flex-shrink: 0 !important;
+
+    /* Visual */
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.04);
+    transition: border-color 0.2s;
+}
+.sidebar:hover,
+.sidebar.glass-panel:hover {
+    border-color: rgba(255,255,255,0.30) !important;
+}
+
+/* Grupuri nav */
+.nav-top, .nav-bottom {
+    display: flex !important; flex-direction: column !important;
+    gap: 6px !important; align-items: center !important;
+}
+
+/* Item navigare */
+.nav-item {
+    color: var(--text-muted);
+    transition: color 0.18s, background 0.18s;
+    display: flex; justify-content: center; align-items: center;
+    width: 36px; height: 36px;                /* de la 40px */
+    border-radius: 10px;                       /* de la 12px */
+    text-decoration: none;
+}
+.nav-item svg { width: 18px; height: 18px; }  /* de la 22px */
+.nav-item:hover  { color: var(--text-main); background: rgba(255,255,255,0.07); }
+.nav-item.active { color: var(--text-main); background: rgba(255,255,255,0.10); }
+
+/* Avatar utilizator (colț stânga-jos) */
+.nav-avatar {
+    width: 32px; height: 32px; border-radius: 50%;
+    background: linear-gradient(135deg, #2a3a52, #38bdf8);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: white;
+    cursor: pointer; text-decoration: none;
+    border: 2px solid rgba(255,255,255,0.15);
+    transition: border-color 0.18s, transform 0.18s;
+}
+.nav-avatar:hover { border-color: var(--accent-color); transform: scale(1.06); }
+.nav-avatar-text  { line-height: 1; user-select: none; }
+
+/* ══════════════════════════════════════════════════════════════
+   MAIN CONTENT AREA
+══════════════════════════════════════════════════════════════ */
+.main-content {
+    flex: 1;
+    padding: 30px 44px 30px 18px;
+    overflow-y: auto;
+}
+.main-content::-webkit-scrollbar { width: 5px; }
+.main-content::-webkit-scrollbar-thumb { background: #2a3a52; border-radius: 3px; }
+
+/* Titlu pagină (greeting) */
+.greeting {
+    font-size: 32px; font-weight: 700;
+    margin: 0 0 28px; line-height: 1.2;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   BUTOANE COMUNE
+══════════════════════════════════════════════════════════════ */
+.btn-primary {
+    background-color: var(--btn-bg);
+    border: 1px solid var(--glass-border);
+    color: var(--text-main); padding: 10px 20px;
+    border-radius: 10px; font-weight: 500; font-size: 13.5px;
+    cursor: pointer; transition: background-color 0.18s, opacity 0.18s;
+    display: flex; align-items: center; justify-content: center;
+    white-space: nowrap; font-family: inherit;
+}
+.btn-primary:hover:not(:disabled) { background-color: #2a3a52; }
+.btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.btn-outline {
+    background: transparent; color: var(--text-main);
+    border: 1px solid var(--glass-border);
+    padding: 10px 20px; border-radius: 10px;
+    font-weight: 500; font-size: 13.5px;
+    cursor: pointer; transition: all 0.18s; font-family: inherit;
+}
+.btn-outline:hover { background: rgba(255,255,255,0.06); }
+
+/* ══════════════════════════════════════════════════════════════
+   ANIMAȚII COMUNE
+══════════════════════════════════════════════════════════════ */
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeInScale {
+    from { opacity: 0; transform: scale(0.97) translateY(8px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes spin {
+    100% { transform: rotate(360deg); }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   SCROLLBAR GLOBAL
+══════════════════════════════════════════════════════════════ */
+::-webkit-scrollbar       { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a3a52; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #3b4d6b; }

@@ -126,7 +126,6 @@ function createTab() {
     // La conectare: arată mesajul de bun-venit și pornește sesiunea
     socket.on('connect', () => {
         if (!tabs.has(id)) return;
-        showWelcome(term, id);
         socket.emit('start-terminal-session', {
             projectName: '',
             lang:        '',
@@ -137,24 +136,6 @@ function createTab() {
     return id;
 }
 
-// ══════════════════════════════════════════════════
-//  MESAJ DE BUN-VENIT (simplu, rapid, nu blochează)
-// ══════════════════════════════════════════════════
-function showWelcome(term, id) {
-    const displayName = session.name || 'Student';
-    const tabNum      = id;
-
-    term.writeln('');
-    term.writeln('\x1b[36m  ╔══════════════════════════════════════════╗\x1b[0m');
-    term.writeln('\x1b[36m  ║\x1b[0m  \x1b[1m        EduCode Cloud Compiler\x1b[0m        \x1b[90m\x1b[0m  \x1b[36m║\x1b[0m');
-    term.writeln('\x1b[36m  ╚══════════════════════════════════════════╝\x1b[0m');
-    term.writeln('');
-    term.writeln(`\x1b[32m  ✓\x1b[0m  \x1b[90mUbuntu 22.04 LTS container ready\x1b[0m`);
-    term.writeln(`\x1b[32m  ✓\x1b[0m  \x1b[90mWorkspace:\x1b[0m \x1b[37m/home/student/workspace\x1b[0m`);
-    term.writeln('');
-    term.writeln('\x1b[90m  ' + '─'.repeat(42) + '\x1b[0m');
-    term.writeln('');
-}
 
 // ══════════════════════════════════════════════════
 //  SWITCH / CLOSE / CYCLE TABS

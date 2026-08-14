@@ -1,158 +1,128 @@
-/* ══════════════════════════════════════════════
-   TERMINAL PAGE LAYOUT
-══════════════════════════════════════════════ */
+/* ─── Global shared styles (sidebar, topnav, variables) ─── */
+@import url("style_global.css");
+
+/*
+ * style_terminal.css — Pagina Terminal
+ * Necesită: style_global.css (sau style_home.css care o importă automat)
+ * NU conține: :root, body, sidebar, top-nav (toate în style_global.css)
+ */
+
+/* Page overflow */
 .terminal-body { overflow: hidden; }
 
+/* Main layout area */
 .terminal-main {
     display: flex; flex-direction: column;
-    height: 100%; padding: 24px 36px 24px 16px; box-sizing: border-box;
+    height: 100%;
+    padding: 20px 30px 20px 14px;
+    box-sizing: border-box;
 }
 
-/* ── Header row ─────────────────────────────── */
+/* ── Header row ──────────────────────────────── */
 .terminal-header-top {
     display: flex; justify-content: space-between; align-items: center;
-    margin-bottom: 16px; flex-shrink: 0;
+    margin-bottom: 14px; flex-shrink: 0;
 }
 
-/* Badge top-right: Ubuntu 22.04 LTS · user@email */
+/* Badge sistem (dreapta sus) */
 .terminal-badge {
-    background: rgba(13,15,20,0.8);
-    border: 1px solid rgba(255,255,255,0.1);
-    padding: 7px 16px; border-radius: 10px;
+    background: rgba(11,13,19,0.85);
+    border: 1px solid rgba(255,255,255,0.18);
+    padding: 6px 16px; border-radius: 10px;
     font-size: 12.5px; color: #9ca3af;
     display: flex; align-items: center; gap: 8px;
     font-weight: 500; font-family: 'Consolas', monospace;
-    backdrop-filter: blur(4px);
 }
 .status-dot {
     width: 7px; height: 7px; background: #10b981;
-    border-radius: 50%; box-shadow: 0 0 7px rgba(16,185,129,0.7);
+    border-radius: 50%; box-shadow: 0 0 6px rgba(16,185,129,0.65);
     flex-shrink: 0;
 }
 .badge-distro { color: #cbd5e1; }
-.badge-sep    { color: #374151; font-size: 14px; }
-.badge-user   { color: #38bdf8; }
+.badge-sep    { color: #374151; }
+.badge-user   { color: var(--accent-color, #38bdf8); }
 
-/* ══════════════════════════════════════════════
-   TERMINAL WINDOW (outer frame)
-══════════════════════════════════════════════ */
+/* ── Terminal window ─────────────────────────── */
 .terminal-window {
     flex: 1; min-height: 0;
     display: flex; flex-direction: column;
-    background: #0a0c12;
-    border: 1px solid rgba(255,255,255,0.09);
-    border-radius: 14px;
-    overflow: hidden;
-    box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 0 24px rgba(0,0,0,0.4);
+    background: #0b0d13;
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 14px; overflow: hidden;
+    box-shadow: 0 6px 28px #31365233, inset 0 0 20px rgba(0,0,0,0.35);
 }
 
-/* ══════════════════════════════════════════════
-   TAB BAR
-══════════════════════════════════════════════ */
+/* ── Tab bar ─────────────────────────────────── */
 .term-tab-bar {
     display: flex; align-items: center;
-    background: #0b0d13;
-    border-bottom: 1px solid rgba(255,255,255,0.07);
-    flex-shrink: 0; height: 42px;           /* un pic mai inalt */
-    padding: 0 4px;
+    background: var(--bg-topbar);
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    flex-shrink: 0; height: 40px; padding: 0 4px;
 }
 
 .term-tabs-scroll {
     flex: 1; overflow-x: auto; overflow-y: hidden;
-    display: flex; align-items: stretch;
-    scrollbar-width: none;
+    display: flex; align-items: stretch; scrollbar-width: none;
 }
 .term-tabs-scroll::-webkit-scrollbar { display: none; }
+.term-tabs { display: flex; align-items: stretch; gap: 3px; padding: 5px 0; }
 
-.term-tabs { display: flex; align-items: stretch; gap: 4px; padding: 6px 0; }
-
-/* ── Tab individual ─────────────────────────── */
+/* Tab individual */
 .term-tab {
-    display: flex; align-items: center;
-    gap: 10px;                              /* mai mult spatiu intre icon, text, x */
-    padding: 0 12px 0 14px;
-    min-width: 140px; max-width: 200px;    /* mai lat */
-    border-radius: 8px;                    /* rotunjit, nu dreptunghiular */
-    border: 1px solid transparent;
-    cursor: pointer; position: relative;
-    font-size: 12px; color: #52525b; font-weight: 500;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
-    user-select: none; white-space: nowrap;
-    font-family: 'Consolas', monospace;
-    height: 30px;                          /* inaltime fixa in interiorul barei */
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 12px 0 13px;
+    min-width: 120px; max-width: 170px;
+    border-radius: 7px; border: 1px solid transparent;
+    cursor: pointer;
+    font-size: 12px; color: #4b5563; font-weight: 500;
+    transition: all .14s; user-select: none; white-space: nowrap;
+    font-family: 'Consolas', monospace; height: 28px;
 }
-.term-tab:hover {
-    background: rgba(255,255,255,0.05);
-    color: #9ca3af;
-    border-color: rgba(255,255,255,0.07);
-}
-.term-tab.active {
-    background: rgba(56,189,248,0.09);
-    border-color: rgba(56,189,248,0.3);
-    color: #e2e8f0;
-}
+.term-tab:hover  { background: rgba(255,255,255,0.05); color: #9ca3af; border-color: rgba(255,255,255,0.07); }
+.term-tab.active { background: rgba(56,189,248,0.08); border-color: rgba(56,189,248,0.25); color: #e2e8f0; }
 
-.term-tab-icon {
-    width: 13px; height: 13px; flex-shrink: 0; color: #3f3f46;
-    transition: color 0.15s;
-}
-.term-tab:hover .term-tab-icon { color: #6b7280; }
-.term-tab.active .term-tab-icon { color: #38bdf8; }
+.term-tab-icon { width: 12px; height: 12px; flex-shrink: 0; color: #2d3748; transition: color .14s; }
+.term-tab:hover .term-tab-icon  { color: #4b5563; }
+.term-tab.active .term-tab-icon { color: var(--accent-color, #38bdf8); }
+.term-tab-name { flex: 1; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
 
-.term-tab-name {
-    flex: 1; overflow: hidden; text-overflow: ellipsis;
-    letter-spacing: 0.1px;
-}
-
-/* Buton X — mai mare si mai usor de apassat */
 .term-tab-close {
-    width: 20px; height: 20px; border-radius: 5px;
-    background: none; border: none; color: #3f3f46;
+    width: 18px; height: 18px; border-radius: 4px;
+    background: none; border: none; color: #2d3748;
     cursor: pointer; display: flex; align-items: center; justify-content: center;
-    font-size: 15px; line-height: 1; padding: 0; flex-shrink: 0;
-    transition: background 0.12s, color 0.12s;
-    opacity: 0;                             /* ascuns pana la hover */
-    margin-left: 2px;                       /* putina distanta fata de text */
+    font-size: 14px; line-height: 1; padding: 0; flex-shrink: 0;
+    transition: all .12s; opacity: 0; margin-left: 2px;
 }
-.term-tab:hover .term-tab-close { opacity: 0.6; }
-.term-tab-close:hover { background: rgba(239,68,68,0.18); color: #ef4444; opacity: 1 !important; }
-.term-tab.active .term-tab-close { opacity: 0.45; }
-.term-tab.active .term-tab-close:hover { opacity: 1; background: rgba(239,68,68,0.18); color: #ef4444; }
+.term-tab:hover .term-tab-close { opacity: 0.55; }
+.term-tab-close:hover { background: rgba(239,68,68,0.15); color: #ef4444; opacity: 1 !important; }
+.term-tab.active .term-tab-close { opacity: 0.4; }
+.term-tab.active .term-tab-close:hover { opacity: 1; }
 
-/* ── Buton + tab nou ────────────────────────── */
+/* + New tab */
 .term-new-tab-btn {
-    width: 30px; height: 30px; border-radius: 7px;
+    width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0;
     background: none; border: 1px solid transparent;
-    color: #3f3f46; cursor: pointer; flex-shrink: 0;
+    color: #2d3748; cursor: pointer;
     display: flex; align-items: center; justify-content: center;
-    transition: all 0.15s; margin: 0 4px;
+    transition: all .14s; margin: 0 3px;
 }
-.term-new-tab-btn svg { width: 13px; height: 13px; }
-.term-new-tab-btn:hover {
-    background: rgba(255,255,255,0.06);
-    border-color: rgba(255,255,255,0.08);
-    color: #9ca3af;
-}
+.term-new-tab-btn svg { width: 12px; height: 12px; }
+.term-new-tab-btn:hover { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.08); color: #9ca3af; }
 
-/* ══════════════════════════════════════════════
-   TERMINAL PANELS
-══════════════════════════════════════════════ */
+/* ── Terminal panels ─────────────────────────── */
 .term-panels-wrap {
     flex: 1; min-height: 0; position: relative;
-    background: #0d0f14;
+    background: #0e0f14;
 }
-
 .term-panel {
-    position: absolute; inset: 0;
-    display: none;        /* hidden by default */
-    padding: 10px 10px 6px;
-    box-sizing: border-box;
+    position: absolute; inset: 0; display: none;
+    padding: 8px 10px 5px; box-sizing: border-box;
 }
 .term-panel.active { display: flex; }
 
-/* ── xterm.js overrides ─────────────────────── */
+/* ── xterm overrides ─────────────────────────── */
 .xterm { height: 100%; }
-.xterm-viewport::-webkit-scrollbar { width: 8px; }
+.xterm-viewport::-webkit-scrollbar       { width: 6px; }
 .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
-.xterm-viewport::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
+.xterm-viewport::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
 .xterm-viewport::-webkit-scrollbar-thumb:hover { background: #2a3a52; }

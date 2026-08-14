@@ -70,49 +70,11 @@ require(['vs/editor/editor.main'], function () {
             }
         });
 
-        // ── Custom dark-blue EduCode theme ───────────────────────
-        monaco.editor.defineTheme('educode-dark', {
-            base: 'vs-dark', inherit: true, rules: [
-                { token: 'comment',    foreground: '2d5a8e', fontStyle: 'italic' },
-                { token: 'string',     foreground: '4ade80' },
-                { token: 'keyword',    foreground: '60a5fa', fontStyle: 'bold' },
-                { token: 'number',     foreground: 'fbbf24' },
-                { token: 'delimiter',  foreground: '94a3b8' },
-                { token: 'type',       foreground: 'a78bfa' },
-                { token: 'function',   foreground: '38bdf8' },
-            ],
-            colors: {
-                'editor.background':                  '#0a1628',
-                'editor.foreground':                  '#e2e8f0',
-                'editorGutter.background':            '#081220',
-                'editor.lineHighlightBackground':     '#0f2040',
-                'editor.selectionBackground':         '#1e4d7a60',
-                'editor.inactiveSelectionBackground': '#1a3a5c40',
-                'editorLineNumber.foreground':        '#1e3a5c',
-                'editorLineNumber.activeForeground':  '#38bdf8',
-                'editorCursor.foreground':            '#38bdf8',
-                'editorIndentGuide.background1':      '#0f2040',
-                'editorIndentGuide.activeBackground1':'#1e4d7a',
-                'editorWhitespace.foreground':        '#0f2040',
-                'editor.findMatchBackground':         '#1e4d7a80',
-                'editor.findMatchHighlightBackground':'#1e4d7a40',
-                'scrollbar.shadow':                   '#00000080',
-                'scrollbarSlider.background':         '#1e3a5c60',
-                'scrollbarSlider.hoverBackground':    '#2d5a8e80',
-                'scrollbarSlider.activeBackground':   '#3b6ea880',
-                'editorOverviewRuler.errorForeground':'#ef4444',
-                'editorOverviewRuler.warningForeground':'#f59e0b',
-                'minimap.background':                 '#081220',
-                'minimap.errorHighlight':             '#ef444480',
-                'minimap.warningHighlight':           '#f59e0b80',
-            }
-        });
-
         // ── Creare editor ────────────────────────────────────────
         window.editor = monaco.editor.create(document.getElementById('monaco-editor'), {
             value: initialCode,
             language: projectLang,
-            theme: editorSettings.editor_theme === 'vs-dark' ? 'educode-dark' : (editorSettings.editor_theme || 'educode-dark'),
+            theme: editorSettings.editor_theme || 'vs-dark',
             automaticLayout: true,
             fontSize: editorSettings.editor_font_size || 15,
             fontFamily: "'JetBrains Mono', 'Consolas', 'Courier New', monospace",
