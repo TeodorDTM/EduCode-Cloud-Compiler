@@ -17,6 +17,7 @@
         window.__preSettings = s;
         // Apply active classes immediately via a style tag so user sees correct state on first paint
         const style = document.createElement('style');
+        style.id = 'settings-preload-style';
         const themeVal    = s.editor_theme;
         const tabVal      = String(s.tab_size);
         const wrapVal     = s.word_wrap;

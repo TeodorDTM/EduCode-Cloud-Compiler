@@ -65,8 +65,8 @@
 }
 
 .term-tabs-scroll {
-    flex: 1; overflow-x: auto; overflow-y: hidden;
-    display: flex; align-items: center; scrollbar-width: none; height: 100%; overflow-x: auto; overflow-y: hidden;
+    flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden;
+    display: flex; align-items: center; scrollbar-width: none; height: 100%;
 }
 .term-tabs-scroll::-webkit-scrollbar { display: none; }
 .term-tabs { display: flex; align-items: center; gap: 4px; padding: 0 2px; height: 100%; }

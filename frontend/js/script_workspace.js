@@ -4,9 +4,6 @@ const session = (function() {
 })();
 if (!session || !session.token) { window.location.href = 'auth.html?action=login'; }
 
-const urlParams   = new URLSearchParams(window.location.search);
-const projectLang = urlParams.get('lang') || 'python';
-const projectName = urlParams.get('name') || 'Untitled';
 const userId      = session ? session.userId : 1;
 const userEmail   = session ? (session.email || session.name || 'user') : 'user';
 
@@ -20,16 +17,6 @@ require.config({ paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-e
 
 require(['vs/editor/editor.main'], function () {
     (async function initEditor() {
-        let initialCode = '';
-        try {
-            const res  = await fetch('/api/read', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ projectName, lang: projectLang, userId })
-            });
-            const data = await res.json();
-            if (data.success && data.code && !data.code.includes('No such file')) initialCode = data.code;
-        } catch (e) { console.error('[EduCode] Read error:', e); }
-
         // ── Snippets Python ─────────────────────────────────────
         monaco.languages.registerCompletionItemProvider('python', {
             provideCompletionItems(model, position) {
@@ -193,8 +180,7 @@ require(['vs/editor/editor.main'], function () {
 
         // ── Creare editor ────────────────────────────────────────
         window.editor = monaco.editor.create(document.getElementById('monaco-editor'), {
-            value: initialCode,
-            language: projectLang,
+            model: null,
             theme: editorSettings.editor_theme || 'vs-dark',
             automaticLayout: true,
             fontSize: editorSettings.editor_font_size || 15,
@@ -214,45 +200,28 @@ require(['vs/editor/editor.main'], function () {
         });
         window.monaco = monaco; // expose globally for error markers
 
-        const tabLabel = document.getElementById('editor-tab-label');
-        if (tabLabel) tabLabel.textContent = `${projectName}.${projectLang === 'python' ? 'py' : projectLang}`;
-
-        // ── Autosave ─────────────────────────────────────────────
-        let lastSavedCode = initialCode;
-        setInterval(async () => {
-            if (!window.editor) return;
-            const currentCode = window.editor.getValue();
-            if (currentCode === lastSavedCode) return;
-            try {
-                await fetch('/api/save', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ code: currentCode, lang: projectLang, projectName, userId })
-                });
-                lastSavedCode = currentCode;
-            } catch (err) { console.error('[EduCode] Autosave error:', err); }
-        }, AUTOSAVE_INTERVAL);
+        await initWorkspace();
 
     })();
 });
 
 // ─── MONACO ERROR MARKERS ─────────────────────────────────────
-function setEditorMarkers(output) {
+function setEditorMarkers(output, tab = activeWorkspaceTab()) {
     if (!window.editor || !window.monaco) return;
-    const model    = window.editor.getModel();
-    if (!model) return;
+    const model    = tab?.model;
+    if (!model || model.isDisposed()) return;
     const lc       = model.getLineCount();
     const markers  = [];
     const decors   = [];
 
     output.split('\n').forEach(line => {
-        let m = line.match(/^[\w./\\-]+:(\d+):(\d+):\s*(error|warning):\s*(.+)/i);
-        if (!m) m = line.match(/^[\w./\\-]+:(\d+):\s*(error|warning):\s*(.+)/i);
+        const m = line.match(/^(.+?):(\d+):(?:(\d+):)?\s*(error|warning):\s*(.+)/i);
         if (!m) return;
-        const hasCol = m.length === 5;
-        const ln     = Math.min(parseInt(m[1]), lc);
-        const col    = hasCol ? (parseInt(m[2]) || 1) : 1;
-        const sev    = (hasCol ? m[3] : m[2]).toLowerCase();
-        const msg    = (hasCol ? m[4] : m[3]).trim();
+        if (m[1] !== tab.filePath && m[1] !== tab.fileName) return;
+        const ln     = Math.min(parseInt(m[2]), lc);
+        const col    = parseInt(m[3]) || 1;
+        const sev    = m[4].toLowerCase();
+        const msg    = m[5].trim();
         if (ln < 1) return;
 
         const isErr = sev === 'error';
@@ -280,18 +249,14 @@ function setEditorMarkers(output) {
 
     window.monaco.editor.setModelMarkers(model, 'educode', markers);
     // Replace previous decorations
-    window._editorDecorations = window.editor.deltaDecorations(
-        window._editorDecorations || [], decors
-    );
+    tab.decorations = model.deltaDecorations(tab.decorations || [], decors);
 }
 
-function clearEditorMarkers() {
+function clearEditorMarkers(tab = activeWorkspaceTab()) {
     if (!window.editor || !window.monaco) return;
-    const model = window.editor.getModel();
+    const model = tab?.model;
     if (model) window.monaco.editor.setModelMarkers(model, 'educode', []);
-    if (window._editorDecorations) {
-        window._editorDecorations = window.editor.deltaDecorations(window._editorDecorations, []);
-    }
+    if (tab) tab.decorations = tab.model.deltaDecorations(tab.decorations || [], []);
 }
 
 // ─── DOM READY ─────────────────────────────────────────────────
@@ -334,9 +299,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     const socket = io();
-    socket.on('connect', () => {
-        socket.emit('start-terminal-session', { projectName, lang: projectLang, userId });
-    });
+    function startShell() {
+        if (!workspace?.ready || !socket.connected) return;
+        socket.emit('start-terminal-session', { projectName: activeWorkspaceTab()?.projectName || '', userId });
+    }
+    socket.on('connect', startShell);
+    window.addEventListener('workspace-ready', startShell, {once:true});
     term.onData(data => socket.emit('terminal-input', data));
     socket.on('terminal-output', data => term.write(data));
 
@@ -345,6 +313,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let isProgramRunning = false;
     let currentInputLine = '';
     let inputSpan        = null;
+    let runTab = null;
     let runStderr        = '';   // collect stderr for Monaco markers
 
     function printToOutput(text, cls = 'normal') {
@@ -371,9 +340,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ── Run ──────────────────────────────────────────────────────
-    document.getElementById('btn-run').addEventListener('click', () => {
-        if (!window.editor) return;
-        clearEditorMarkers();
+    document.getElementById('btn-run').addEventListener('click', async () => {
+        const tab = activeWorkspaceTab();
+        if (!tab || isProgramRunning) return;
+        if (!await workspace.save(tab) || tab.dirty) return;
+        runTab = tab;
+        const {projectName, language:projectLang, filePath} = tab;
+        clearEditorMarkers(tab);
         runStderr = '';
         outputContent.innerHTML = '';
         printToOutput(`[EduCode] Running ${projectName} (${projectLang})...\n\n`, 'system-msg');
@@ -382,7 +355,9 @@ document.addEventListener('DOMContentLoaded', () => {
         updateInputLine();
         outputContent.focus();
         socket.emit('run-code-interactive', {
-            code: window.editor.getValue(),
+            code: tab.model.getValue(),
+            filePath,
+            token: session.token,
             lang: projectLang,
             projectName,
             userId
@@ -400,7 +375,7 @@ document.addEventListener('DOMContentLoaded', () => {
         printToOutput('\n\n>> Execution finished.\n', 'system-msg');
         // Set Monaco markers from compilation/runtime errors
         if (runStderr.trim()) {
-            setEditorMarkers(runStderr);
+            setEditorMarkers(runStderr, runTab);
             runStderr = '';
         }
     });
@@ -436,23 +411,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── Debug (with Monaco error markers) ───────────────────────
     document.getElementById('btn-debug').addEventListener('click', async () => {
-        if (!window.editor) return;
+        const tab = activeWorkspaceTab();
+        if (!tab || !await workspace.save(tab) || tab.dirty) return;
+        const {projectName, language:projectLang, filePath} = tab;
         const debugStatus = document.getElementById('debug-status');
         debugStatus.style.display = 'flex';
         debugStatus.className     = 'debug-status checking';
         debugStatus.innerHTML     = '<svg class="spin-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg> Checking...';
-        clearEditorMarkers();
+        clearEditorMarkers(tab);
 
         // Switch to output tab to show errors
         document.getElementById('ptab-output')?.click();
 
         try {
             const res  = await fetch('/api/debug', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ code: window.editor.getValue(), lang: projectLang, projectName, userId })
+                method: 'POST', headers: getAuthHeaders(),
+                body: JSON.stringify({ filePath, lang: projectLang, projectName })
             });
             const data = await res.json();
 
+            if (!res.ok || !data.success) throw new Error(data.error || 'Debug failed');
             if (data.errorCount === 0) {
                 debugStatus.className = 'debug-status success';
                 debugStatus.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> No errors';
@@ -463,7 +441,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 printToOutput(`\n[Debug] ${data.errorCount} syntax error(s) found:\n`, 'system-msg');
                 printToOutput(stripAnsiCodes(data.output) + '\n', 'error');
                 // ── Highlight errors in Monaco editor ──
-                setEditorMarkers(data.output);
+                setEditorMarkers(data.output, tab);
             }
         } catch {
             debugStatus.className = 'debug-status error';
@@ -499,6 +477,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     async function handleFileUpload(file) {
+        const tab = activeWorkspaceTab();
+        if (!tab) return;
+        const targetPath = tab.filePath.slice(0, tab.filePath.lastIndexOf('/'));
         // Increased limit from 2MB to 150MB
         const MAX_SIZE = 150 * 1024 * 1024;
         if (file.size > MAX_SIZE) {
@@ -513,7 +494,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const reader = new FileReader();
         reader.onload = async (e) => {
             const base64     = e.target.result.split(',')[1];
-            const targetPath = `/home/student/workspace/${projectName}`;
             try {
                 const res  = await fetch('/api/fs/upload', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },

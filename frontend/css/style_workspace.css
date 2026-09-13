@@ -407,3 +407,16 @@
 .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
 .xterm-viewport::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
 .xterm-viewport::-webkit-scrollbar-thumb:hover { background: #2a3a52; }
+
+/* Dynamic files share the existing tab geometry and colors. */
+.ws-activity-btn.active { color: var(--text-main); background: rgba(255,255,255,0.10); }
+.ws-center { min-width: 0; }
+.ws-tabs-bar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.ws-file-tab { flex-shrink: 0; white-space: nowrap; }
+.ws-file-close { border: 0; background: transparent; color: #6b7280; cursor: pointer; border-radius: 4px; }
+.ws-file-close:hover { color: #ef4444; background: rgba(239,68,68,0.15); }
+.ws-btn:disabled { opacity: .4; cursor: default; }
+.ws-empty { flex: 1; overflow: auto; padding: 32px; color: #9ca3af; text-align: center; }
+.ws-empty[hidden] { display: none; }
+.ws-empty h2 { color: #e2e8f0; }
+.ws-empty a { display: block; margin: 12px auto; color: #38bdf8; text-decoration: none; }

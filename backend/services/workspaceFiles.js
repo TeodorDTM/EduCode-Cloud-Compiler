@@ -1,0 +1,81 @@
+const path = require('node:path').posix;
+
+const ROOT = '/home/student/workspace';
+function validateFilePath(value) {
+    if (typeof value !== 'string' || /[\x00-\x1f\\]/.test(value) ||
+        !value.startsWith(ROOT + '/') || value.split('/').includes('..')) {
+        throw new Error('Invalid workspace file path');
+    }
+    const normalized = path.normalize(value);
+    if (!normalized.startsWith(ROOT + '/') || normalized.endsWith('/')) throw new Error('Invalid workspace file path');
+    return normalized;
+}
+
+function mainFile(project, lang) {
+    if (typeof project !== 'string' || !project || /[/\\]/.test(project)) throw new Error('Invalid project');
+    const ext = { python: 'py', cpp: 'cpp', c: 'c' }[lang];
+    if (!ext) throw new Error('Unsupported source language');
+    return validateFilePath(`${ROOT}/${project}/main.${ext}`);
+}
+
+// Traverse using directory descriptors and O_NOFOLLOW, including the root.
+// A symlink or a concurrent directory rename cannot redirect an open to /etc.
+const FILE_SCRIPT = `
+import os, sys, json, stat
+request = json.loads(sys.stdin.readline())
+try:
+    parts = request['filePath'].split('/')[1:]
+    fd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        flags = os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_RDWR if request['operation'] == 'write' else os.O_RDONLY)
+        target = os.open(parts[-1], flags, dir_fd=fd)
+        with os.fdopen(target, 'r+b' if request['operation'] == 'write' else 'rb') as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise ValueError('Only regular files are editable')
+            if request['operation'] == 'write':
+                data = request['content'].encode('utf-8')
+                f.write(data)
+                f.truncate()
+                f.flush()
+                os.fsync(f.fileno())
+                result = {'success': True}
+            else:
+                result = {'success': True, 'content': f.read().decode('utf-8')}
+    finally:
+        os.close(fd)
+    print(json.dumps(result))
+except Exception as e:
+    print(json.dumps({'success': False, 'error': str(e)}))
+    sys.exit(1)
+`;
+
+async function accessFile(container, filePath, operation, content) {
+    filePath = validateFilePath(filePath);
+    if (operation === 'write' && typeof content !== 'string') throw new Error('Content must be text');
+    const exec = await container.exec({
+        Cmd: ['python3', '-c', FILE_SCRIPT], AttachStdin: true,
+        AttachStdout: true, AttachStderr: true, Tty: false
+    });
+    const stream = await exec.start({ stdin: true, hijack: true });
+    const result = new Promise((resolve, reject) => {
+        const stdout = [], stderr = [];
+        container.modem.demuxStream(stream, { write: d => stdout.push(Buffer.from(d)) }, { write: d => stderr.push(Buffer.from(d)) });
+        stream.on('error', reject);
+        stream.on('end', () => {
+            stream.destroy();
+            try {
+                const data = JSON.parse(Buffer.concat(stdout).toString('utf8'));
+                if (!data.success) throw new Error(data.error);
+                resolve(data.content);
+            } catch (e) { reject(new Error(Buffer.concat(stderr).toString('utf8') || e.message)); }
+        });
+    });
+    stream.write(JSON.stringify({ filePath, operation, content }) + '\n');
+    return result;
+}
+
+module.exports = { ROOT, validateFilePath, mainFile, accessFile, FILE_SCRIPT };

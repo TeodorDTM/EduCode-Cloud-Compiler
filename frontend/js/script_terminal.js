@@ -6,8 +6,8 @@ let activeId = null;
 let nextId   = 1;
 let session  = null;
 
-const STORAGE_KEY  = 'educode_terminal_tabs';
-const BUFFER_KEY   = 'educode_term_buf_';   // + tabId
+let STORAGE_KEY  = 'educode_terminal_tabs';
+let BUFFER_KEY   = 'educode_term_buf_';   // + tabId
 
 const THEME = {
     background:'#0d0f14', foreground:'#e2e8f0',
@@ -25,28 +25,31 @@ const THEME = {
 // ══════════════════════════════════════════════════
 function saveBuffer(id) {
     const tab = tabs.get(id);
-    if (!tab || !tab.term.buffer) return;
+    if (!tab || tab.restoring || !tab.term.buffer) return;
     try {
-        const buf   = tab.term.buffer.active;
-        const lines = [];
-        for (let i = 0; i < buf.length; i++) {
-            const line = buf.getLine(i);
-            if (line) lines.push(line.translateToString(true));
-        }
-        // Keep last 600 lines; trim trailing blank lines
-        const content = lines.slice(-600).join('\n').trimEnd();
-        sessionStorage.setItem(BUFFER_KEY + id, content);
+        sessionStorage.setItem(BUFFER_KEY + id, JSON.stringify({version:2,
+            ansi:tab.serializeAddon.serialize({scrollback:600}), cols:tab.term.cols, rows:tab.term.rows,
+            seq:tab.seq
+        }));
     } catch(e) { /* ignore quota errors */ }
 }
 
-function restoreBuffer(term, id) {
-    try {
-        const saved = sessionStorage.getItem(BUFFER_KEY + id);
-        if (!saved || !saved.trim()) return false;
-        // Restore previous output silently — no separator, no message
-        saved.split('\n').forEach(line => term.writeln(line));
-        return true;
-    } catch { return false; }
+function restoreBuffer(tab) {
+    return new Promise(resolve => {
+        try {
+            const raw = sessionStorage.getItem(BUFFER_KEY + tab.id);
+            if (!raw) { resolve(); return; }
+            let saved;
+            try { saved = JSON.parse(raw); } catch { saved = null; }
+            if (saved?.version === 2) {
+                tab.term.resize(saved.cols, saved.rows);
+                tab.term.write(saved.ansi, () => { tab.seq = saved.seq || 0; resolve(); });
+            } else {
+                // One-time legacy migration. Colors already discarded by the old version cannot be recovered.
+                tab.term.write(raw.replace(/\n/g, '\r\n'), resolve);
+            }
+        } catch { resolve(); }
+    });
 }
 
 // Save ALL tab buffers before page unload / navigation
@@ -64,7 +67,7 @@ document.addEventListener('visibilitychange', () => {
 function saveTabState() {
     try {
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
-            tabs: [...tabs.values()].map(t => ({ id: t.id, label: t.label })),
+            tabs: [...tabs.values()].map(t => ({ id: t.id, label: t.label, sessionId:t.sessionId })),
             activeId, nextId
         }));
     } catch(e) {}
@@ -81,6 +84,22 @@ function loadTabState() {
 document.addEventListener('DOMContentLoaded', () => {
     session = requireAuth();
     if (!session) return;
+    STORAGE_KEY += '_' + session.userId;
+    BUFFER_KEY += session.userId + '_';
+    // Migrate the previous unscoped session once.
+    if (!sessionStorage.getItem(STORAGE_KEY)) {
+        const legacy = sessionStorage.getItem('educode_terminal_tabs');
+        if (legacy) {
+            sessionStorage.setItem(STORAGE_KEY, legacy);
+            try { for (const t of JSON.parse(legacy).tabs || []) {
+                const key = 'educode_term_buf_' + t.id;
+                const buffer = sessionStorage.getItem(key);
+                if (buffer) sessionStorage.setItem(BUFFER_KEY + t.id, buffer);
+                sessionStorage.removeItem(key);
+            } } catch {}
+            sessionStorage.removeItem('educode_terminal_tabs');
+        }
+    }
 
     document.getElementById('badge-user').textContent = session.name || 'Student';
 
@@ -101,7 +120,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const saved = loadTabState();
     if (saved && saved.tabs && saved.tabs.length > 0) {
         nextId = saved.nextId || 1;
-        saved.tabs.forEach(t => createTab(t.label, t.id));
+        saved.tabs.forEach(t => createTab(t.label, t.id, t.sessionId));
         if (saved.activeId && tabs.has(saved.activeId)) switchTab(saved.activeId);
     } else {
         createTab();
@@ -111,7 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // ══════════════════════════════════════════════════
 //  CREATE TAB
 // ══════════════════════════════════════════════════
-function createTab(forcedLabel, forcedId) {
+function createTab(forcedLabel, forcedId, savedSessionId) {
     const id    = (forcedId !== undefined) ? forcedId : nextId++;
     if (id >= nextId) nextId = id + 1;
     const label = forcedLabel || `Terminal ${id}`;
@@ -146,20 +165,33 @@ function createTab(forcedLabel, forcedId) {
     const fitAddon = new FitAddon.FitAddon();
     term.loadAddon(fitAddon);
 
-    const socket = io();
-    tabs.set(id, { id, term, fitAddon, socket, panelEl, tabEl, label });
+    const serializeAddon = new SerializeAddon.SerializeAddon();
+    term.loadAddon(serializeAddon);
+    const socket = io({autoConnect:false});
+    const tab = { id, term, fitAddon, serializeAddon, socket, panelEl, tabEl, label,
+        sessionId:savedSessionId || crypto.randomUUID(), seq:0, restoring:true };
+    tabs.set(id, tab);
 
     switchTab(id);
 
     // Socket listeners (registered immediately — never after await)
     term.onData(data => socket.emit('terminal-input', data));
 
-    socket.on('terminal-output', data => { if (tabs.has(id)) term.write(data); });
+    socket.on('terminal-data', packet => {
+        if (tabs.has(id)) term.write(packet.data, () => { tab.seq = packet.seq; saveBuffer(id); });
+    });
+    socket.on('terminal-resume', ({gap, fresh}) => {
+        if (gap) term.write('\r\n\x1b[33m[EduCode] Some detached output expired.\x1b[0m\r\n');
+        if (fresh && tab.seq) { tab.seq = 0; term.write('\r\n'); }
+    });
+    socket.on('terminal-ended', () => term.writeln('\r\n[EduCode] Shell ended. Close this tab or refresh to start a new shell.'));
+    socket.on('terminal-detached', () => socket.disconnect());
+    socket.on('terminal-output', data => term.write(data));
 
     socket.on('disconnect', () => {
         if (!tabs.has(id)) return;
         saveBuffer(id);
-        term.writeln('\r\n\x1b[31m[EduCode] Connection closed.\x1b[0m');
+
         tabEl.style.opacity = '0.55';
     });
 
@@ -170,11 +202,18 @@ function createTab(forcedLabel, forcedId) {
     socket.on('connect', () => {
         if (!tabs.has(id)) return;
         tabEl.style.opacity = '1';
-        // Restore previous buffer content first
-        restoreBuffer(term, id);
-        socket.emit('start-terminal-session', { projectName:'', lang:'', userId: session.userId });
+        // Restore once per xterm instance, never again on socket reconnect.
+        term.write('', () => {
+            if (tabs.has(id) && socket.connected) socket.emit('start-terminal-session', { terminalId:tab.sessionId, after:tab.seq, token:session.token });
+        });
     });
 
+    restoreBuffer(tab).then(() => {
+        if (!tabs.has(id)) return;
+        tab.restoring = false;
+        if (activeId === id) fitAddon.fit();
+        socket.connect();
+    });
     saveTabState();
     return id;
 }
@@ -201,12 +240,17 @@ function switchTab(id) {
     // Multiple fit calls: panel must be visible before fit calculates size
     requestAnimationFrame(() => {
         setTimeout(() => {
+            if (!tabs.has(id) || activeId !== id || tab.restoring) return;
             tab.fitAddon.fit(); tab.term.focus();
-            setTimeout(() => tab.fitAddon.fit(), 120);
+            setTimeout(() => { if (tabs.has(id) && activeId === id) tab.fitAddon.fit(); }, 120);
         }, 30);
     });
 
-    tab.tabEl.scrollIntoView({ inline:'nearest', behavior:'smooth' });
+    // Scroll only the owning horizontal viewport; never scroll ancestors/block axis.
+    const viewport = document.querySelector('.term-tabs-scroll');
+    const bounds = tab.tabEl.getBoundingClientRect(), visible = viewport.getBoundingClientRect();
+    const delta = bounds.left < visible.left ? bounds.left - visible.left : Math.max(0, bounds.right - visible.right);
+    if (delta) viewport.scrollTo({left:viewport.scrollLeft + delta, behavior:'smooth'});
     saveTabState();
 }
 
@@ -217,12 +261,12 @@ function closeTab(id) {
         return;
     }
     const tab = tabs.get(id);
-    saveBuffer(id);
+    tab.socket.emit('close-terminal-session', {terminalId:tab.sessionId, token:session.token});
+    tabs.delete(id);
     try { tab.socket.disconnect(); } catch {}
     try { tab.term.dispose();      } catch {}
     tab.panelEl.remove();
     tab.tabEl.remove();
-    tabs.delete(id);
     sessionStorage.removeItem(BUFFER_KEY + id);
 
     if (activeId === id) {

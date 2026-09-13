@@ -9,7 +9,9 @@ const DEFAULTS = {
 };
 
 let currentSettings = { ...DEFAULTS };
-let saveTimer = null;
+let settingsRevision = 0;
+let saveQueue = Promise.resolve();
+let badgeTimer = null;
 
 window.addEventListener('DOMContentLoaded', async () => {
     session = requireAuth();
@@ -29,10 +31,11 @@ window.addEventListener('DOMContentLoaded', async () => {
 });
 
 async function syncFromServer() {
+    const revision = settingsRevision;
     try {
         const res  = await fetch(`/api/settings/${session.userId}`, { headers: getAuthHeaders() });
         const data = await res.json();
-        if (data.success && data.settings) {
+        if (data.success && data.settings && revision === settingsRevision) {
             currentSettings = { ...DEFAULTS, ...data.settings };
             localStorage.setItem('educode_editor_settings', JSON.stringify(currentSettings));
             applyToUI(currentSettings);
@@ -58,6 +61,7 @@ function applyToUI(s) {
     setActive('tab-group', String(s.tab_size));
     setActive('wrap-group', String(s.word_wrap));
     setActive('autosave-group', String(s.autosave_interval));
+    document.getElementById('settings-preload-style')?.remove();
 }
 
 function setActive(groupId, value) {
@@ -91,7 +95,7 @@ function initControls() {
     slider.addEventListener('input', () => {
         document.getElementById('font-size-display').textContent = `${slider.value}px`;
         currentSettings.editor_font_size = parseInt(slider.value);
-        scheduleSave();
+        saveSettings();
     });
 
     // All theme buttons (both #theme-group and data-group="theme-group")
@@ -101,7 +105,7 @@ function initControls() {
         document.querySelectorAll('[data-group="theme-group"]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         currentSettings.editor_theme = btn.dataset.value;
-        scheduleSave();
+        saveSettings();
     }
 
     document.getElementById('theme-group').querySelectorAll('.btn-option').forEach(btn =>
@@ -123,7 +127,7 @@ function initControls() {
                 group.querySelectorAll('.btn-option').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
                 currentSettings[key] = isNum ? parseInt(btn.dataset.value) : btn.dataset.value;
-                scheduleSave();
+                saveSettings();
             });
         });
     });
@@ -132,37 +136,51 @@ function initControls() {
     document.getElementById('btn-reset').addEventListener('click', () => {
         currentSettings = { ...DEFAULTS };
         applyToUI(currentSettings);
-        scheduleSave();
-        showStatus('⟳ Reset to defaults', 'success');
+        saveSettings();
     });
 }
 
 // ─── AUTO-SAVE ─────────────────────────────────────
-function scheduleSave() {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => doSave(), 800); // save 800ms after last change
+function saveSettings() {
+    const revision = ++settingsRevision;
+    const snapshot = JSON.stringify(currentSettings);
+    localStorage.setItem('educode_editor_settings', snapshot);
+    clearTimeout(badgeTimer);
+    document.getElementById('autosave-badge')?.classList.remove('visible');
+    showStatus('Saving…', '');
+    // Start without a debounce; serialize requests so rapid changes keep their order.
+    saveQueue = saveQueue.then(() => doSave(snapshot, revision));
 }
 
-async function doSave() {
-    localStorage.setItem('educode_editor_settings', JSON.stringify(currentSettings));
-    const badge = document.getElementById('autosave-badge');
-    if (badge) { badge.classList.add('visible'); setTimeout(() => badge.classList.remove('visible'), 2000); }
-
+async function doSave(snapshot, revision) {
     try {
         const res = await fetch(`/api/settings/${session.userId}`, {
             method: 'PUT', headers: getAuthHeaders(),
-            body: JSON.stringify(currentSettings)
+            body: snapshot,
+            keepalive: true
         });
         const data = await res.json();
-        if (!data.success) console.warn('[Settings] Server sync failed:', data.error);
-    } catch(e) { console.warn('[Settings] No server connection:', e.message); }
+        if (!res.ok || !data.success) throw new Error(data.error || 'Save failed');
+        if (revision !== settingsRevision) return;
+        showStatus('', '');
+        const badge = document.getElementById('autosave-badge');
+        if (badge) {
+            badge.classList.add('visible');
+            badgeTimer = setTimeout(() => badge.classList.remove('visible'), 2000);
+        }
+    } catch(e) {
+        console.warn('[Settings] Server sync failed:', e.message);
+        if (revision === settingsRevision) showStatus('Saved locally; server sync failed.', 'warning');
+    }
 }
 
+let statusTimer = null;
 function showStatus(msg, type) {
     const el = document.getElementById('save-status');
     if (!el) return;
     el.textContent = msg; el.className = `save-status ${type}`;
-    setTimeout(() => { el.textContent = ''; el.className = 'save-status'; }, 3000);
+    clearTimeout(statusTimer);
+    if (type === 'success') statusTimer = setTimeout(() => { el.textContent = ''; el.className = 'save-status'; }, 3000);
 }
 
 function saveSession(data) { localStorage.setItem('educode_session', JSON.stringify(data)); }

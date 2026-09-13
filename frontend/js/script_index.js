@@ -169,8 +169,10 @@
 
     if (finePointer) {
       var root = document.documentElement;
-      var setX = gsap.quickTo(root, "--mx", { duration: 1.2, ease: "power3.out", unit: "px" });
-      var setY = gsap.quickTo(root, "--my", { duration: 1.2, ease: "power3.out", unit: "px" });
+      root.style.setProperty("--mx", window.innerWidth * 0.5 + "px");
+      root.style.setProperty("--my", window.innerHeight * 0.4 + "px");
+      var setX = gsap.quickTo(root, "--mx", { duration: 1.2, ease: "power3.out" });
+      var setY = gsap.quickTo(root, "--my", { duration: 1.2, ease: "power3.out" });
       window.addEventListener(
         "pointermove",
         function (e) {

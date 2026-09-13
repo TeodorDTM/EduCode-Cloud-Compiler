@@ -34,7 +34,7 @@ USER student
 
 # Copiem .bashrc și setăm prompt-ul personalizat
 RUN cp /etc/skel/.bashrc /home/student/.bashrc 2>/dev/null || true && \
-    echo 'export PS1="\[\033[01;32m\]student@educode\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ "' >> /home/student/.bashrc && \
+    echo 'export PS1="\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ "' >> /home/student/.bashrc && \
     echo 'cd /home/student/workspace' >> /home/student/.bashrc
 
 WORKDIR /home/student/workspace

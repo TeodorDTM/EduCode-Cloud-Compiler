@@ -1,0 +1,64 @@
+// Detached shells survive page navigation; snapshots live in sessionStorage.
+// Numbered output lets a restored snapshot replay only output it has not parsed.
+const { StringDecoder } = require('node:string_decoder');
+class TerminalSessions {
+    constructor(start) { this.start = start; this.sessions = new Map(); }
+    async attach(userId, id, after, socket) {
+        if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)) throw new Error('Invalid terminal session');
+        const key = `${userId}:${id}`;
+        let entry = this.sessions.get(key);
+        const fresh = !entry;
+        if (!entry) {
+            if ([...this.sessions.keys()].filter(k => k.startsWith(`${userId}:`)).length >= 30) throw new Error('Close an existing terminal before opening another');
+            entry = { seq:0, chunks:[], size:0, sockets:new Set(), timer:null, stream:null };
+            this.sessions.set(key, entry);
+            entry.ready = (async () => {
+                const stream = await this.start(userId, '');
+                if (!stream) throw new Error('Could not start terminal');
+                if (this.sessions.get(key) !== entry) { stream.end(); throw new Error('Terminal closed'); }
+                entry.stream = stream;
+                const decoder = new StringDecoder('utf8');
+                stream.on('data', chunk => {
+                    const data = decoder.write(chunk);
+                    if (!data) return;
+                    const packet = {seq:++entry.seq, data};
+                    entry.chunks.push(packet); entry.size += data.length;
+                    while (entry.size > 2 * 1024 * 1024 && entry.chunks.length > 1) entry.size -= entry.chunks.shift().data.length;
+                    for (const client of entry.sockets) client.emit('terminal-data', packet);
+                });
+                const ended = () => { if (this.sessions.get(key) === entry) this.close(key); };
+                stream.on('error', ended);
+                stream.on('end', ended);
+            })();
+        }
+        try { await entry.ready; } catch (e) { this.close(key); throw e; }
+        clearTimeout(entry.timer);
+        // Replacing the old page's subscription avoids concurrent duplicate input.
+        for (const client of entry.sockets) if (client !== socket) client.emit('terminal-detached');
+        entry.sockets.clear(); entry.sockets.add(socket);
+        const first = entry.chunks[0]?.seq || entry.seq + 1;
+        if (fresh) after = 0;
+        const gap = after < first - 1 || after > entry.seq;
+        socket.emit('terminal-resume', {gap, fresh});
+        for (const packet of entry.chunks) if (gap || packet.seq > after) socket.emit('terminal-data', packet);
+        return { key, entry };
+    }
+    detach(handle, socket) {
+        if (!handle) return;
+        const {entry, key} = handle;
+        entry.sockets.delete(socket);
+        if (!entry.sockets.size) {
+            clearTimeout(entry.timer);
+            entry.timer = setTimeout(() => this.close(key), 12 * 60 * 60 * 1000);
+            entry.timer.unref?.();
+        }
+    }
+    close(key) {
+        const entry = this.sessions.get(key);
+        if (!entry) return;
+        this.sessions.delete(key); clearTimeout(entry.timer);
+        for (const client of entry.sockets) client.emit('terminal-ended');
+        entry.sockets.clear(); entry.stream?.end(); entry.stream?.destroy();
+    }
+}
+module.exports = TerminalSessions;

@@ -1,5 +1,7 @@
 const Docker = require('dockerode');
 const docker = new Docker();
+const { accessFile, validateFilePath, mainFile } = require('./workspaceFiles');
+const posix = require('node:path').posix;
 
 // ═══════════════════════════════════════════════════════════════
 //  HELPERS
@@ -27,7 +29,7 @@ async function waitUntilRunning(container, maxMs = 10000) {
 }
 
 /**
- * Creaza directorul in container (fire-and-forget).
+ * Creaza directorul in container si asteapta finalizarea comenzii.
  * Reincerca de 3 ori daca containerul nu e gata inca (409).
  */
 async function ensureDir(container, dirPath) {
@@ -38,9 +40,13 @@ async function ensureDir(container, dirPath) {
                 AttachStdout: false,
                 AttachStderr: false
             });
-            await exec.start({ detach: true });
-            // Mic delay ca mkdir sa fie finalizat
-            await new Promise(r => setTimeout(r, 200));
+            const stream = await exec.start({ Detach: false });
+            await new Promise((resolve, reject) => {
+                stream.on('error', reject);
+                stream.on('end', () => { stream.destroy(); resolve(); });
+                stream.resume();
+            });
+            if ((await exec.inspect()).ExitCode !== 0) throw new Error('Could not create directory');
             return; // succes
         } catch (err) {
             const is409 = err.statusCode === 409;
@@ -187,27 +193,37 @@ async function getContainerStream(userId, projectName) {
     const containerName = `eccc-user-${userId}`;
     const container     = docker.getContainer(containerName);
     const workPath      = projectName
-        ? `/home/student/workspace/${projectName}`
+        ? posix.dirname(mainFile(projectName, 'python'))
         : `/home/student/workspace`;
 
     await ensureDir(container, workPath);
 
+    // Read the user's interactive configuration in the actual shell, not in a
+    // parent whose non-exported PS1/aliases disappear when it execs another Bash.
+    // Apply cwd after .bashrc (older images unconditionally cd to workspace).
+    const bashrc = String.raw`
+force_color_prompt=yes
+if [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi
+cd -- "$EDUCODE_START_DIR" || exit
+unset EDUCODE_START_DIR
+PS1='\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
+`;
+    const shellOptions = {
+        Cmd: ['/bin/bash', '-c', 'exec /bin/bash --rcfile <(printf "%s\\n" "$1") -i', 'educode', bashrc],
+        Env: ['TERM=xterm-256color', `EDUCODE_START_DIR=${workPath}`],
+        AttachStdin: true, AttachStdout: true, AttachStderr: true,
+        Tty: true
+    };
+
     try {
         const exec = await container.exec({
-            Cmd: ['/bin/bash', '-il'],
-            WorkingDir: workPath,
-            AttachStdin: true, AttachStdout: true, AttachStderr: true,
-            Tty: true
+            ...shellOptions, WorkingDir: workPath
         });
         return await exec.start({ stdin: true, hijack: true, Tty: true });
     } catch (err) {
         console.error('[Docker] getContainerStream error:', err.message);
         try {
-            const exec = await container.exec({
-                Cmd: ['/bin/bash', '-c', `cd "${workPath}" && exec bash -il`],
-                AttachStdin: true, AttachStdout: true, AttachStderr: true,
-                Tty: true
-            });
+            const exec = await container.exec(shellOptions);
             return await exec.start({ stdin: true, hijack: true, Tty: true });
         } catch (fe) {
             console.error('[Docker] fallback stream error:', fe.message);
@@ -239,58 +255,48 @@ async function setupProjectInContainer(userId, projectName, lang) {
 // ═══════════════════════════════════════════════════════════════
 //  SAVE / READ
 // ═══════════════════════════════════════════════════════════════
-async function saveFileInContainer(userId, projectName, code, lang) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    const ext       = lang === 'python' ? 'py' : (lang === 'cpp' ? 'cpp' : 'c');
-    const filePath  = `/home/student/workspace/${projectName}/main.${ext}`;
-    const b64       = Buffer.from(code).toString('base64');
-    await runCmd(container,
-        `mkdir -p "/home/student/workspace/${projectName}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${filePath}"`
-    );
+async function readWorkspaceFile(userId, filePath) {
+    return accessFile(docker.getContainer(`eccc-user-${userId}`), filePath, 'read');
 }
-
+async function writeWorkspaceFile(userId, filePath, content) {
+    return accessFile(docker.getContainer(`eccc-user-${userId}`), filePath, 'write', content);
+}
+async function saveFileInContainer(userId, projectName, code, lang) {
+    return writeWorkspaceFile(userId, mainFile(projectName, lang), code);
+}
 async function readFileFromContainer(userId, projectName, lang) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    const ext       = lang === 'python' ? 'py' : (lang === 'cpp' ? 'cpp' : 'c');
-    const filePath  = `/home/student/workspace/${projectName}/main.${ext}`;
-    try {
-        const exec   = await container.exec({ Cmd: ['cat', filePath], AttachStdout: true, AttachStderr: true, Tty: false });
-        const stream = await exec.start({ detach: false });
-        return new Promise((resolve) => {
-            let output = '';
-            container.modem.demuxStream(stream, { write: (d) => { output += d.toString('utf8'); } }, { write: () => {} });
-            const done = () => resolve(output);
-            stream.on('end', done); stream.on('close', done); stream.on('finish', done);
-        });
-    } catch (err) { console.error('[Docker] readFile error:', err.message); return ''; }
+    return readWorkspaceFile(userId, mainFile(projectName, lang));
 }
 
 // ═══════════════════════════════════════════════════════════════
 //  RUN / SYNTAX CHECK
 // ═══════════════════════════════════════════════════════════════
-async function runCodeInteractive(userId, projectName, code, lang, socket) {
+async function runCodeInteractive(userId, projectName, code, lang, socket, requestedPath) {
     const container = docker.getContainer(`eccc-user-${userId}`);
-    const workPath  = `/home/student/workspace/${projectName}`;
-    const b64       = Buffer.from(code).toString('base64');
-    let shellCmd;
-
-    if (lang === 'cpp') {
-        shellCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.cpp" && cd "${workPath}" && g++ main.cpp -o main_exec -Wall 2>&1 && ./main_exec`;
-    } else if (lang === 'c') {
-        shellCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.c" && cd "${workPath}" && gcc main.c -o main_exec -Wall 2>&1 && ./main_exec`;
-    } else {
-        shellCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.py" && cd "${workPath}" && python3 -u main.py`;
-    }
+    const filePath = requestedPath ? validateFilePath(requestedPath) : mainFile(projectName, lang);
+    const expected = {python:'.py', cpp:'.cpp', c:'.c'}[lang];
+    if (!expected || posix.extname(filePath) !== expected) throw new Error('Unsupported executable file');
+    if (!requestedPath) await writeWorkspaceFile(userId, filePath, code);
+    else await readWorkspaceFile(userId, filePath); // reject symlinks/non-text/non-files
+    const workPath = posix.dirname(filePath);
+    // Shell program is constant. Paths are separate positional arguments.
+    const shellCmd = lang === 'python' ? 'exec python3 -u "$1"' :
+        `out=$(mktemp /tmp/educode-run-XXXXXX) || exit; trap 'rm -f -- "$out"' EXIT; "$2" "$1" -o "$out" -Wall && "$out"`;
 
     try {
-        const exec   = await container.exec({ Cmd: ['/bin/bash', '-c', shellCmd], AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false });
+        const exec   = await container.exec({ Cmd: ['/bin/bash', '-c', shellCmd, 'educode', filePath, lang === 'cpp' ? 'g++' : 'gcc'], WorkingDir: workPath, AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false });
         const stream = await exec.start({ stdin: true, hijack: true, Tty: false });
         container.modem.demuxStream(stream,
             { write: (d) => socket.emit('run-output', { type: 'stdout', text: d.toString('utf8') }) },
             { write: (d) => socket.emit('run-output', { type: 'stderr', text: d.toString('utf8') }) }
         );
-        stream.on('end',   () => socket.emit('run-finished'));
-        stream.on('close', () => socket.emit('run-finished'));
+        let finished = false;
+        const finish = () => {
+            if (!finished) { finished = true; socket.emit('run-finished'); }
+            stream.destroy();
+        };
+        stream.on('end', finish);
+        stream.on('close', finish);
         return stream;
     } catch (err) {
         socket.emit('run-output', { type: 'stderr', text: '[EduCode Error] ' + err.message + '\n' });
@@ -299,35 +305,38 @@ async function runCodeInteractive(userId, projectName, code, lang, socket) {
     }
 }
 
-async function checkSyntaxInContainer(userId, projectName, code, lang) {
+async function checkSyntaxInContainer(userId, projectName, code, lang, requestedPath) {
+    const filePath = requestedPath ? validateFilePath(requestedPath) : mainFile(projectName, lang);
+    if (!{python:'.py', cpp:'.cpp', c:'.c'}[lang] || posix.extname(filePath) !== {python:'.py', cpp:'.cpp', c:'.c'}[lang]) throw new Error('Unsupported source file');
+    if (!requestedPath) await writeWorkspaceFile(userId, filePath, code);
+    else await readWorkspaceFile(userId, filePath);
     const container = docker.getContainer(`eccc-user-${userId}`);
-    const workPath  = `/home/student/workspace/${projectName}`;
-    const b64       = Buffer.from(code).toString('base64');
-    let checkCmd;
-    if (lang === 'cpp') {
-        checkCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.cpp" && g++ -fsyntax-only -Wall -fmax-errors=0 "${workPath}/main.cpp" 2>&1`;
-    } else if (lang === 'c') {
-        checkCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.c" && gcc -fsyntax-only -Wall -fmax-errors=0 "${workPath}/main.c" 2>&1`;
-    } else {
-        // AST-based Python check — gives consistent filename:LINE:COL: error: MSG
-        // format parseable by Monaco editor for inline error highlighting.
-        // More reliable than py_compile which has inconsistent output.
-        const checkScriptB64 = Buffer.from([
-            'import ast, sys',
-            "try:",
-            "    with open('main.py') as _f: _src = _f.read()",
-            "    ast.parse(_src, filename='main.py')",
-            "except SyntaxError as e:",
-            "    col = e.offset or 1",
-            "    print(f'main.py:{e.lineno}:{col}: error: {e.msg}', file=sys.stderr)",
-            "    sys.exit(1)",
-            "except Exception as e:",
-            "    print(f'main.py:1:1: error: {str(e)}', file=sys.stderr)",
-            "    sys.exit(1)",
-        ].join('\n')).toString('base64');
-        checkCmd = `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.py" && cd "${workPath}" && printf '%s' "$(echo '${checkScriptB64}' | base64 -d)" > /tmp/_ec_check.py && python3 /tmp/_ec_check.py 2>&1`;
-    }
-    return await runCmd(container, checkCmd, 15000);
+    const script = `import ast,sys
+try:
+    with open(sys.argv[1], encoding='utf-8') as f: ast.parse(f.read(), filename=sys.argv[1])
+except SyntaxError as e:
+    print(f"{sys.argv[1]}:{e.lineno}:{e.offset or 1}: error: {e.msg}")
+    sys.exit(1)
+`;
+    const Cmd = lang === 'python' ? ['python3', '-c', script, filePath] :
+        [lang === 'cpp' ? 'g++' : 'gcc', '-fsyntax-only', '-Wall', '-fmax-errors=0', filePath];
+    const exec = await container.exec({Cmd, WorkingDir:posix.dirname(filePath), AttachStdout:true, AttachStderr:true, Tty:false});
+    const stream = await exec.start({detach:false});
+    return new Promise((resolve, reject) => {
+        const chunks = [];
+        const sink = {write:d => chunks.push(Buffer.from(d))};
+        container.modem.demuxStream(stream, sink, sink);
+        stream.on('error', reject);
+        stream.on('end', async () => {
+            stream.destroy();
+            try {
+                const output = Buffer.concat(chunks).toString('utf8');
+                const result = await exec.inspect();
+                if (result.ExitCode && !output) throw new Error('Syntax check failed');
+                resolve(output);
+            } catch (e) { reject(e); }
+        });
+    });
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -394,7 +403,7 @@ module.exports = {
     createContainerForUser, removeContainerForUser,
     getContainerStream, setupProjectInContainer,
     runCodeInteractive, checkSyntaxInContainer,
-    saveFileInContainer, readFileFromContainer,
+    saveFileInContainer, readFileFromContainer, readWorkspaceFile, writeWorkspaceFile,
     listFilesInContainer, readFilePreviewFromContainer,
     createFileInContainer, deleteInContainer,
     renameInContainer, copyInContainer, mkdirInContainer

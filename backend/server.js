@@ -15,7 +15,7 @@ const {
     createContainerForUser, removeContainerForUser,
     getContainerStream, setupProjectInContainer,
     runCodeInteractive, checkSyntaxInContainer,
-    saveFileInContainer, readFileFromContainer,
+    saveFileInContainer, readFileFromContainer, readWorkspaceFile, writeWorkspaceFile,
     listFilesInContainer, readFilePreviewFromContainer,
     createFileInContainer, deleteInContainer,
     renameInContainer, copyInContainer, mkdirInContainer,
@@ -214,10 +214,10 @@ app.post('/api/read', async (req, res) => {
     catch { res.status(500).json({ success: false }); }
 });
 
-app.post('/api/debug', async (req, res) => {
+app.post('/api/debug', authMiddleware, async (req, res) => {
     const { code, lang, userId, projectName } = req.body;
     try {
-        const output = await checkSyntaxInContainer(userId, projectName || 'Test', code, lang);
+        const output = await checkSyntaxInContainer(req.user.userId, projectName, code, lang, req.body.filePath);
         if (!output || !output.trim()) {
             res.json({ success: true, errorCount: 0, output: '' });
         } else {
@@ -235,6 +235,20 @@ app.get('/api/fs/list', async (req, res) => {
         const files = await listFilesInContainer(req.query.userId, req.query.path);
         res.json({ success: true, files });
     } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
+// Full editor files: identity comes from the verified token, never the body.
+app.post('/api/fs/read', authMiddleware, async (req, res) => {
+    try {
+        const content = await readWorkspaceFile(req.user.userId, req.body.filePath);
+        res.json({success:true, content});
+    } catch (err) { res.status(400).json({success:false, error:err.message}); }
+});
+app.post('/api/fs/write', authMiddleware, async (req, res) => {
+    try {
+        await writeWorkspaceFile(req.user.userId, req.body.filePath, req.body.content);
+        res.json({success:true});
+    } catch (err) { res.status(400).json({success:false, error:err.message}); }
 });
 
 app.post('/api/fs/preview', async (req, res) => {
@@ -302,13 +316,25 @@ app.post('/api/fs/upload', async (req, res) => {
 // ═══════════════════════════════════════════════════════════════
 //  SOCKET.IO
 // ═══════════════════════════════════════════════════════════════
+const terminalSessions = new (require('./services/terminalSessions'))(getContainerStream);
 io.on('connection', (socket) => {
+    let terminalHandle = null;
     let activeDockerStream = null;
     let activeRunStream    = null;
 
     socket.on('start-terminal-session', async (data) => {
+        if (data.terminalId) {
+            try {
+                const identity = require('jsonwebtoken').verify(data.token, process.env.JWT_SECRET);
+                terminalSessions.detach(terminalHandle, socket);
+                terminalHandle = await terminalSessions.attach(identity.userId, data.terminalId, Number(data.after) || 0, socket);
+                if (!socket.connected) terminalSessions.detach(terminalHandle, socket);
+            } catch (e) { socket.emit('terminal-output', '\r\n[EduCode] ' + e.message + '\r\n'); }
+            return;
+        }
         const userId = data.userId || 1;
-        activeDockerStream = await getContainerStream(userId, data.projectName);
+        try { activeDockerStream = await getContainerStream(userId, data.projectName); }
+        catch (e) { socket.emit('terminal-output', '\r\n[EduCode] ' + e.message + '\r\n'); return; }
         if (activeDockerStream) {
             activeDockerStream.on('data', (chunk) =>
                 socket.emit('terminal-output', chunk.toString('utf8'))
@@ -318,14 +344,27 @@ io.on('connection', (socket) => {
         }
     });
 
+    socket.on('close-terminal-session', (data) => {
+        try {
+            const identity = require('jsonwebtoken').verify(data?.token, process.env.JWT_SECRET);
+            if (typeof data.terminalId === 'string') terminalSessions.close(`${identity.userId}:${data.terminalId}`);
+        } catch { return; }
+        terminalHandle = null;
+    });
     socket.on('terminal-input', (data) => {
-        if (activeDockerStream) activeDockerStream.write(data);
+        if (terminalHandle?.entry.sockets.has(socket)) terminalHandle.entry.stream.write(data);
+        else if (activeDockerStream) activeDockerStream.write(data);
     });
 
     socket.on('run-code-interactive', async (data) => {
         if (activeRunStream) { try { activeRunStream.end(); } catch {} }
-        const userId    = data.userId || 1;
-        activeRunStream = await runCodeInteractive(userId, data.projectName, data.code, data.lang, socket);
+        try {
+            const identity = require('jsonwebtoken').verify(data.token, process.env.JWT_SECRET);
+            activeRunStream = await runCodeInteractive(identity.userId, data.projectName, data.code, data.lang, socket, data.filePath);
+        } catch (err) {
+            socket.emit('run-output', {type:'stderr', text:err.message + '\n'});
+            socket.emit('run-finished');
+        }
     });
 
     socket.on('run-input', (input) => {
@@ -333,6 +372,7 @@ io.on('connection', (socket) => {
     });
 
     socket.on('disconnect', () => {
+        terminalSessions.detach(terminalHandle, socket);
         try { if (activeDockerStream) activeDockerStream.end(); } catch {}
         try { if (activeRunStream)    activeRunStream.end();    } catch {}
     });

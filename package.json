@@ -4,7 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test tests/workspace-state.test.js tests/terminal-sessions.test.js",
+    "test:docker": "node --test tests/docker-files.test.js",
+    "test:browser": "node tests/browser-server.js"
   },
   "keywords": [],
   "author": "",

@@ -31,9 +31,9 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
             </a>
             <span class="ws-bc-sep">/</span>
-            <span class="ws-bc-project" id="bc-project">project</span>
+            <span class="ws-bc-project" id="bc-project">Workspace</span>
             <span class="ws-bc-sep">/</span>
-            <span class="ws-bc-file" id="bc-file">main.py</span>
+            <span class="ws-bc-file" id="bc-file"></span>
         </div>
     </div>
     <div class="ws-topbar-right">
@@ -86,13 +86,12 @@
 
         <!-- EDITOR AREA -->
         <div class="ws-editor-area" id="ws-editor-area">
-            <div class="ws-tabs-bar">
-                <div class="ws-file-tab active">
-                    <span class="ws-tab-dot" id="ws-tab-dot"></span>
-                    <span id="ws-tab-lang-icon" class="ws-tab-lang-icon-wrap"></span>
-                    <span class="ws-tab-name" id="editor-tab-label">main.py</span>
-                    <span class="ws-tab-modified" id="ws-tab-modified" style="display:none;">●</span>
-                </div>
+            <div class="ws-tabs-bar" id="ws-editor-tabs" role="tablist" aria-label="Open files"></div>
+            <div id="ws-empty" class="ws-empty">
+                <h2>Open a Project</h2>
+                <p>Select a project or open a file from Explorer.</p>
+                <div id="ws-project-list"></div>
+                <a href="home.html">+ New Project</a>
             </div>
             <div id="monaco-editor" class="editor-container"></div>
         </div>
@@ -168,7 +167,7 @@
 <!-- ═══ STATUS BAR ═══════════════════════════════════════════ -->
 <div class="ws-statusbar">
     <div class="ws-status-left">
-        <span class="ws-status-item ws-status-lang" id="status-lang">Python 3</span>
+        <span class="ws-status-item ws-status-lang" id="status-lang"></span>
         <span class="ws-status-sep">·</span>
         <span class="ws-status-item" id="status-pos">Ln 1, Col 1</span>
         <span class="ws-status-sep">·</span>
@@ -206,342 +205,10 @@
 <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js"></script>
 <script src="js/session.js"></script>
+<script src="js/workspace-state.js"></script>
+<script src="js/workspace-tabs.js"></script>
 <script src="js/script_workspace.js"></script>
 
-<script>
-(function() {
-    /* ── URL params ─────────────────────────────── */
-    const params  = new URLSearchParams(window.location.search);
-    const lang    = params.get('lang') || 'python';
-    const project = params.get('name') || 'project';
-    const langInfo = {
-        python: { label:'Python 3',  color:'#3b82f6', ext:'py'  },
-        cpp:    { label:'C++ (GCC)', color:'#8b5cf6', ext:'cpp' },
-        c:      { label:'C (GCC)',   color:'#10b981', ext:'c'   },
-    }[lang] || { label:'Code', color:'#94a3b8', ext:'txt' };
-
-    /* Breadcrumb */
-    const bcP = document.getElementById('bc-project'); if (bcP) bcP.textContent = project;
-
-    /* If no project in URL → show project selector instead of empty editor */
-    if (!lang || !project) {
-        showProjectSelector();
-    }
-    const bcF = document.getElementById('bc-file');    if (bcF) bcF.textContent = `main.${langInfo.ext}`;
-
-    /* Tab dot color */
-    const dot = document.getElementById('ws-tab-dot');
-    if (dot) dot.style.background = langInfo.color;
-
-    /* Language icon in editor file tab */
-    const LANG_ICONS = {
-        python: `<svg viewBox="0 0 32 32" class="ws-tab-lang-icon">
-            <path fill="#3b82f6" d="M16 2C9.4 2 8 5.3 8 8v3h8v1H6.5C3.5 12 1 14.5 1 17.5V22c0 3 2.5 4.5 5.5 5l.5-3.5C5.5 23 5 22.3 5 21.5v-4c0-.8.7-1.5 1.5-1.5H17c2.5 0 4-1.8 4-4V8c0-3.3-2.4-6-5-6zm-3 6.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/>
-            <path fill="#facc15" d="M16 30c6.6 0 8-3.3 8-6v-3h-8v-1h9.5c3 0 5.5-2.5 5.5-5.5V10c0-3-2.5-4.5-5.5-5l-.5 3.5c1.5.5 2 1.2 2 2v4c0 .8-.7 1.5-1.5 1.5H15c-2.5 0-4 1.8-4 4v6c0 3.3 2.4 6 5 6zm3-6.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/>
-        </svg>`,
-        cpp: `<svg viewBox="0 0 32 32" class="ws-tab-lang-icon">
-            <rect x="1" y="1" width="30" height="30" rx="6" fill="#8b5cf6"/>
-            <text x="16" y="21" text-anchor="middle" fill="white" font-size="11" font-weight="bold" font-family="'JetBrains Mono',monospace">C++</text>
-        </svg>`,
-        c: `<svg viewBox="0 0 32 32" class="ws-tab-lang-icon">
-            <rect x="1" y="1" width="30" height="30" rx="6" fill="#10b981"/>
-            <text x="16" y="22" text-anchor="middle" fill="white" font-size="16" font-weight="bold" font-family="'JetBrains Mono',monospace">C</text>
-        </svg>`,
-        /* ── PLACE YOUR CUSTOM ICONS HERE ─────────────────────────
-           To replace with actual PNG/SVG logos, swap the SVG above
-           with an <img> tag, e.g.:
-             python: '<img src="assets/python-logo.svg" class="ws-tab-lang-icon">',
-             cpp:    '<img src="assets/cpp-logo.svg"    class="ws-tab-lang-icon">',
-             c:      '<img src="assets/c-logo.svg"      class="ws-tab-lang-icon">',
-        ─────────────────────────────────────────────────────────── */
-    };
-    const iconWrap = document.getElementById('ws-tab-lang-icon');
-    if (iconWrap && LANG_ICONS[lang]) iconWrap.innerHTML = LANG_ICONS[lang];
-
-    /* Status lang */
-    const sl = document.getElementById('status-lang');
-    if (sl) { sl.textContent = langInfo.label; sl.style.color = langInfo.color; }
-
-    /* Status indent */
-    try {
-        const s = JSON.parse(localStorage.getItem('educode_editor_settings') || '{}');
-        const el = document.getElementById('status-indent');
-        if (el) el.textContent = `Spaces: ${s.tab_size || 4}`;
-    } catch {}
-
-    /* ── PANEL TABS (Terminal / Output) ─────────── */
-    document.querySelectorAll('.ws-panel-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-            document.querySelectorAll('.ws-panel-tab').forEach(t => t.classList.remove('active'));
-            tab.classList.add('active');
-            document.querySelectorAll('.ws-pane').forEach(p => p.style.display = 'none');
-            const pane = document.getElementById(tab.dataset.pane);
-            if (pane) pane.style.display = 'flex';
-            if (tab.dataset.pane === 'pane-terminal') window.dispatchEvent(new Event('resize'));
-        });
-    });
-
-    /* Auto-switch to OUTPUT on run */
-    document.addEventListener('click', e => {
-        if (e.target.closest('#btn-run')) {
-            setTimeout(() => { document.getElementById('ptab-output')?.click(); }, 80);
-        }
-    }, true);
-
-    /* ── SINGLE TOGGLE BUTTON ↓/↑ ──────────────── */
-    const bottomPanel  = document.getElementById('ws-bottom-panel');
-    const center       = document.querySelector('.ws-center');
-    const chevron      = document.getElementById('toggle-chevron');
-    const PANEL_H      = 240;
-    let panelVisible   = true;
-
-    // ↓ = visible (click to hide)
-    // ↑ = hidden  (click to show)
-    function setPanelVisible(vis) {
-        panelVisible = vis;
-        if (vis) {
-            bottomPanel.style.height = PANEL_H + 'px';
-            chevron.setAttribute('points', '6 9 12 15 18 9');   // ↓ visible = click to hide
-            document.getElementById('btn-panel-toggle').title = 'Hide panel';
-            // Fire fit multiple times — xterm.js needs the container to be
-            // fully rendered before it can calculate row/col dimensions
-            [30, 100, 250].forEach(d => setTimeout(() => {
-                if (window._wsFitAddon) window._wsFitAddon.fit();
-                window.dispatchEvent(new Event('resize'));
-            }, d));
-        } else {
-            bottomPanel.style.height = '36px';
-            chevron.setAttribute('points', '18 15 12 9 6 15'); // ↑ hidden = click to show
-            document.getElementById('btn-panel-toggle').title = 'Show panel';
-            // No resize needed when hiding
-        }
-    }
-
-    document.getElementById('btn-panel-toggle').addEventListener('click', () => setPanelVisible(!panelVisible));
-
-    /* ── RESIZE HANDLE ──────────────────────────── */
-    const handle = document.getElementById('ws-resize-handle');
-    let isResizing = false, startY = 0, startH = 0;
-
-    handle.addEventListener('mousedown', e => {
-        isResizing = true; startY = e.clientY; startH = bottomPanel.offsetHeight;
-        document.body.style.cursor = 'row-resize'; document.body.style.userSelect = 'none';
-    });
-    document.addEventListener('mousemove', e => {
-        if (!isResizing) return;
-        const newH = Math.max(80, Math.min(startH + (startY - e.clientY), center.offsetHeight - 120));
-        bottomPanel.style.height = newH + 'px';
-        panelVisible = newH > 50;
-        chevron.setAttribute('points', panelVisible ? '6 9 12 15 18 9' : '18 15 12 9 6 15');
-        if (window._wsFitAddon) window._wsFitAddon.fit();
-        window.dispatchEvent(new Event('resize'));
-    });
-    document.addEventListener('mouseup', () => {
-        if (!isResizing) return;
-        isResizing = false; document.body.style.cursor = ''; document.body.style.userSelect = '';
-    });
-
-    /* ── MULTI-TERMINAL IN WORKSPACE ───────────── */
-    let wtNext = 2;
-    const wtTerms = new Map(); // id → { term, fitAddon, socket }
-
-    function createWsTerminal(id) {
-        // Panel div
-        const panel = document.createElement('div');
-        panel.className = 'ws-term-panel'; panel.id = `wt-${id}`;
-        document.getElementById('ws-term-panels').appendChild(panel);
-
-        // Tab button
-        const tabEl = document.createElement('div');
-        tabEl.className = 'ws-mini-tab'; tabEl.dataset.wtid = `wt-${id}`;
-        tabEl.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ws-mini-tab-icon"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><span>bash ${id}</span><button class="ws-mini-tab-close" title="Close">×</button>`;
-        document.getElementById('ws-mini-tabs').appendChild(tabEl);
-
-        // Terminal
-        const term = new Terminal({
-            cursorBlink: true,
-            theme: { background: '#0d0f14', foreground: '#e2e8f0', cursor: '#38bdf8', selection: 'rgba(56,189,248,0.2)' },
-            fontFamily: "'Consolas', 'JetBrains Mono', monospace", fontSize: 14, lineHeight: 1.25
-        });
-        const fitAddon = new FitAddon.FitAddon();
-        term.loadAddon(fitAddon);
-
-        const socket = io();
-        const urlP   = new URLSearchParams(window.location.search);
-        let sess;
-        try { sess = JSON.parse(localStorage.getItem('educode_session') || '{}'); } catch { sess = {}; }
-
-        socket.on('connect', () => {
-            socket.emit('start-terminal-session', { projectName: urlP.get('name')||'', lang: '', userId: sess.userId||1 });
-        });
-        socket.on('terminal-output', data => term.write(data));
-        socket.on('disconnect', () => term.writeln('\r\n\x1b[31m[EduCode] Connection closed.\x1b[0m'));
-
-        wtTerms.set(id, { term, fitAddon, socket, panel, tabEl });
-
-        // Switch to new tab
-        switchWsTab(`wt-${id}`);
-
-        // Open terminal after panel is visible
-        requestAnimationFrame(() => {
-            setTimeout(() => { term.open(panel); term.onData(d => socket.emit('terminal-input', d)); fitAddon.fit(); term.focus(); }, 40);
-        });
-
-        // Tab click
-        tabEl.addEventListener('click', e => {
-            if (!e.target.classList.contains('ws-mini-tab-close')) switchWsTab(`wt-${id}`);
-        });
-        tabEl.querySelector('.ws-mini-tab-close').addEventListener('click', e => {
-            e.stopPropagation(); closeWsTab(id);
-        });
-    }
-
-    function switchWsTab(wtId) {
-        document.querySelectorAll('.ws-mini-tab').forEach(t => t.classList.toggle('active', t.dataset.wtid === wtId));
-        document.querySelectorAll('.ws-term-panel').forEach(p => p.classList.toggle('active', p.id === wtId));
-        // Fit active terminal
-        const idNum = parseInt(wtId.replace('wt-',''));
-        if (wtTerms.has(idNum)) {
-            setTimeout(() => { wtTerms.get(idNum).fitAddon.fit(); wtTerms.get(idNum).term.focus(); }, 30);
-        } else if (wtId === 'wt-1') {
-            window.dispatchEvent(new Event('resize'));
-        }
-    }
-
-    function closeWsTab(id) {
-        const t = wtTerms.get(id); if (!t) return;
-        try { t.socket.disconnect(); } catch {} try { t.term.dispose(); } catch {}
-        t.panel.remove(); t.tabEl.remove(); wtTerms.delete(id);
-        switchWsTab('wt-1');
-    }
-
-    document.getElementById('ws-mini-tabs').querySelector('[data-wtid="wt-1"]').addEventListener('click', () => switchWsTab('wt-1'));
-    document.getElementById('btn-new-ws-term').addEventListener('click', () => { createWsTerminal(wtNext++); });
-    document.addEventListener('keydown', e => {
-        if ((e.ctrlKey||e.metaKey) && e.shiftKey && (e.key==='`'||e.key==='~')) { e.preventDefault(); createWsTerminal(wtNext++); }
-    });
-
-    /* ── Resize: fit first terminal ─────────────── */
-    window.addEventListener('resize', () => {
-        // wt-1 fitAddon is managed by script_workspace.js
-        // additional terminals:
-        wtTerms.forEach(t => {
-            if (document.getElementById(t.panel.id)?.classList.contains('active')) t.fitAddon.fit();
-        });
-    });
-
-    /* ── Monaco cursor + autosave status ────────── */
-    const pollEditor = setInterval(() => {
-        if (!window.editor || !window.monaco) return;
-        clearInterval(pollEditor);
-        window.editor.onDidChangeCursorPosition(e => {
-            const el = document.getElementById('status-pos');
-            if (el) el.textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
-        });
-        window.editor.onDidChangeModelContent(() => {
-            const m = document.getElementById('ws-tab-modified'); if (m) m.style.display = 'inline';
-            const s = document.getElementById('status-autosave');
-            if (s) s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:10px;height:10px;"><circle cx="12" cy="12" r="3"/></svg> Unsaved`;
-        });
-    }, 300);
-
-    const _origFetch = window.fetch;
-    window.fetch = function(url, ...args) {
-        const p = _origFetch.call(this, url, ...args);
-        if (typeof url === 'string' && url.includes('/api/save')) {
-            p.then(() => {
-                const m = document.getElementById('ws-tab-modified'); if (m) m.style.display = 'none';
-                const s = document.getElementById('status-autosave');
-                if (s) s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:10px;height:10px;"><path d="M20 6L9 17l-5-5"/></svg> Autosaved`;
-            }).catch(() => {});
-        }
-        return p;
-    };
-
-
-    /* ── Project Selector (shown when workspace opened without a project) ── */
-    function showProjectSelector() {
-        // Hide editor content until project chosen
-        const layout = document.querySelector('.ws-layout');
-        if (layout) layout.style.display = 'none';
-        const statusbar = document.querySelector('.ws-statusbar');
-        if (statusbar) statusbar.style.display = 'none';
-        document.querySelector('.ws-topbar')?.style.setProperty('border-bottom','none');
-
-        // Create overlay
-        const ov = document.createElement('div');
-        ov.id = 'ws-project-selector';
-        ov.style.cssText = `
-            position:fixed;inset:0;background:#0e0f14;
-            display:flex;flex-direction:column;align-items:center;justify-content:center;
-            z-index:9999;font-family:Inter,sans-serif;color:#e2e8f0;
-        `;
-        ov.innerHTML = `
-            <div style="width:460px;max-width:90vw;">
-                <div style="text-align:center;margin-bottom:32px;">
-                    <div style="font-size:15px;color:#38bdf8;font-weight:700;margin-bottom:6px;">~$ EduCode</div>
-                    <h2 style="margin:0 0 8px;font-size:24px;font-weight:700;">Open a Project</h2>
-                    <p style="margin:0;color:#6b7280;font-size:14px;">Select an existing project or create a new one to start coding.</p>
-                </div>
-                <div id="wsp-list" style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;margin-bottom:20px;"></div>
-                <div style="display:flex;gap:10px;justify-content:center;">
-                    <a href="home.html" style="background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.3);color:#38bdf8;padding:10px 24px;border-radius:10px;font-size:13.5px;font-weight:600;text-decoration:none;transition:background 0.15s;">
-                        + New Project
-                    </a>
-                    <a href="home.html" style="background:transparent;border:1px solid rgba(255,255,255,0.12);color:#9ca3af;padding:10px 24px;border-radius:10px;font-size:13.5px;text-decoration:none;">
-                        Go to Home
-                    </a>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-
-        // Load projects
-        try {
-            const sess = JSON.parse(localStorage.getItem('educode_session') || '{}');
-            if (!sess.userId) { window.location.href = 'auth.html?action=login'; return; }
-
-            const langColors = { python:'#3b82f6', cpp:'#8b5cf6', c:'#10b981' };
-            const langLabels = { python:'Python', cpp:'C++', c:'C' };
-
-            fetch(`/api/projects/${sess.userId}`)
-                .then(r => r.json())
-                .then(data => {
-                    const list = document.getElementById('wsp-list');
-                    if (!data.success || !data.projects?.length) {
-                        list.innerHTML = `<div style="text-align:center;color:#374151;padding:24px;font-size:13px;">
-                            No projects yet. Create your first project on the home page.</div>`;
-                        return;
-                    }
-                    data.projects.forEach(p => {
-                        const c = langColors[p.lang] || '#6b7280';
-                        const el = document.createElement('a');
-                        el.href = `workspace.html?lang=${p.lang}&name=${encodeURIComponent(p.title)}`;
-                        el.style.cssText = `
-                            display:flex;align-items:center;gap:14px;padding:13px 16px;
-                            background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);
-                            border-radius:12px;text-decoration:none;color:#e2e8f0;
-                            transition:background 0.15s,border-color 0.15s;cursor:pointer;`;
-                        el.onmouseenter = () => { el.style.background='rgba(255,255,255,0.07)'; el.style.borderColor=c+'60'; };
-                        el.onmouseleave = () => { el.style.background='rgba(255,255,255,0.03)'; el.style.borderColor='rgba(255,255,255,0.08)'; };
-                        el.innerHTML = `
-                            <div style="width:8px;height:32px;border-radius:4px;background:${c};flex-shrink:0;"></div>
-                            <div style="flex:1;min-width:0;">
-                                <div style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.title}</div>
-                                <div style="font-size:11.5px;color:#6b7280;margin-top:2px;">${langLabels[p.lang]||p.lang}</div>
-                            </div>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>`;
-                        list.appendChild(el);
-                    });
-                })
-                .catch(() => {
-                    document.getElementById('wsp-list').innerHTML =
-                        '<div style="text-align:center;color:#ef4444;padding:16px;font-size:13px;">Could not load projects.</div>';
-                });
-        } catch(e) { console.error(e); }
-    }
-
-})();
-</script>
-
+<script src="js/workspace-panels.js"></script>
 </body>
 </html>

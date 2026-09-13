@@ -276,10 +276,8 @@ function hideDetails(){document.getElementById('details-pane').style.display='no
 function openItem(f){
     if(f.isDir){navigate(`${currentPath}/${f.name}`);return;}
     const ext=f.name.split('.').pop().toLowerCase();
-    const lang=ext==='py'?'python':(ext==='cpp'?'cpp':(ext==='c'?'c':null));
-    const proj=currentPath.replace(BASE_PATH+'/','').split('/')[0]||'';
-    if(lang&&proj) window.location.href=`workspace.html?lang=${lang}&name=${encodeURIComponent(proj)}`;
-    else showToast('Open supported from project source files only.','error');
+    if(CODE_EXTS.has('.'+ext)) window.location.href=`workspace.html?file=${encodeURIComponent(currentPath+'/'+f.name)}`;
+    else showToast('This file type cannot be edited as text.','error');
 }
 
 // ═══════════════════════════════════════════════
