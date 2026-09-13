@@ -1,120 +1,409 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EduCode Cloud Compiler</title>
-    <link rel="stylesheet" href="css/style_index.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-</head>
-<body>
+<!doctype html>
+<html lang="en" data-scene="intro">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EduCode Cloud Compiler — Your Code, Powered by the Cloud</title>
+    <meta
+      name="description"
+      content="Write, compile, and run C++ and Python instantly in a dedicated, isolated Ubuntu 22.04 LTS environment right from your browser. Boots in under 2 seconds."
+    />
+    <meta name="author" content="EduCode" />
+    <meta name="theme-color" content="#000000" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="EduCode Cloud Compiler — Your Code, Powered by the Cloud" />
+    <meta
+      property="og:description"
+      content="Write, compile, and run C++ and Python instantly in a dedicated, isolated Ubuntu 22.04 LTS environment right from your browser."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="assets/favicon.ico" type="image/x-icon" />
 
-    <div class="container">
-        
-        <nav class="glass-pill navbar">
-            <div class="logo">
-                <span class="logo-prefix">~$</span><span class="logo-text">Edu<span class="logo-accent">Code</span></span>
-            </div>
-            <div class="nav-links">
-                <a href="auth.html?action=login" class="nav-link">SIGN IN</a>
-                <a href="auth.html?action=register" class="nav-link btn-nav-register">REGISTER FREE</a>
-            </div>
-        </nav>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+    <link rel="stylesheet" href="css/style_index.css" />
+  </head>
 
-        <div class="card-wrapper">
-            <img src="assets/effect1.png" alt="" class="bg-glow glow-hero">
-            
-            <section class="glass-card hero-section">
-                <div class="hero-content">
-                    <div class="logo hero-logo">
-                        <span class="logo-prefix">~$</span><span class="logo-text">Edu<span class="logo-accent">Code</span></span>
-                    </div>
-                    <h1 class="hero-title">Your Code.<br>Powered by the Cloud.</h1>
-                    <p class="hero-description">Leave hardware limitations behind. Write, compile, and run complex algorithms instantly in a dedicated Linux environment, right from your browser.</p>
-                    <div class="hero-buttons">
-                        <a href="auth.html?action=register" class="btn btn-primary">Start Coding Now</a>
-                        <a href="#features" class="btn btn-outline">Explore Features</a>
-                    </div>
-                </div>
-                <div class="hero-graphics">
-                    <img src="assets/pycpp.png" alt="Python and C++" class="floating-img">
-                </div>
-            </section>
-        </div>
+  <body>
+    <a class="skip-link" href="#intro">Skip to content</a>
 
-        <div class="card-wrapper">
-            <img src="assets/effect2.png" alt="" class="bg-glow glow-ubuntu">
-            
-            <section class="glass-card feature-section">
-                <div class="feature-graphics">
-                    <img src="assets/ubuntulinux.png" alt="Ubuntu Linux Terminal" class="floating-img">
-                </div>
-                <div class="feature-content">
-                    <h2 class="feature-title">Ubuntu 22.04 LTS</h2>
-                    <h3 class="feature-subtitle">A native Linux experience, zero setup required.</h3>
-                    <p class="feature-text">
-                        Stop fighting with local installations. Experience a raw, high-performance Ubuntu environment directly in your browser with <span class="text-accent">no emulation</span>.
-                    </p>
-                </div>
-            </section>
-        </div>
-
-        <section id="features" class="glass-card extra-info-section">
-            <h2 class="section-title">Built for Performance and Scale</h2>
-            <div class="grid-features">
-                <div class="feature-item">
-                    <h4>⚡ Lightning Fast</h4>
-                    <p>Powered by highly optimized Docker containers, your workspace boots up in under 2 seconds. No waiting.</p>
-                </div>
-                <div class="feature-item">
-                    <h4>💾 Persistent Storage</h4>
-                    <p>Close your browser, turn off your PC. Your code, files, and terminal history are safely saved in the cloud.</p>
-                </div>
-                <div class="feature-item">
-                    <h4>🔒 Enterprise Security</h4>
-                    <p>Every user gets a strictly isolated container environment. Your data and processes are 100% private.</p>
-                </div>
-                <div class="feature-item">
-                    <h4>💻 True Cross-Platform</h4>
-                    <p>Code comfortably from your Windows desktop, your MacBook, a tablet, or even your smartphone.</p>
-                </div>
-                <div class="feature-item">
-                    <h4>🛠️ Pre-configured Tools</h4>
-                    <p>GCC, Python3 everything you need is pre-installed. Just log in and start building.</p>
-                </div>
-                <div class="feature-item">
-                    <h4>🎓 Perfect for Education</h4>
-                    <p>Standardized environments mean "it works on my machine" is a thing of the past for students and teachers.</p>
-                </div>
-            </div>
-        </section>
-
-        <footer class="glass-pill footer-section">
-            <div class="footer-content">
-                <div class="footer-logo">
-                    <span class="logo-prefix">~$</span><span class="logo-text">Edu<span class="logo-accent">Code</span></span>
-                </div>
-                <div class="footer-socials">
-                    <a href="#" class="social-icon">
-                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
-                    </a>
-                    <a href="#" class="social-icon">
-                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
-                    </a>
-                    <a href="#" class="social-icon">
-                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4s1.791-4 4-4 4 1.79 4 4-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-                    </a>
-                    <a href="mailto:contact@educode.com" class="social-icon">
-                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M0 3v18h24v-18h-24zm21.518 2l-9.518 7.713-9.518-7.713h19.036zm-19.518 14v-11.817l10 8.104 10-8.104v11.817h-20z"/></svg>
-                    </a>
-                </div>
-            </div>
-            <div class="footer-bottom">
-                <p>&copy; 2026 EduCode Cloud. All rights reserved.</p>
-            </div>
-        </footer>
-
+    <!-- ============ Fixed backdrop ============ -->
+    <div class="backdrop" aria-hidden="true">
+      <div class="backdrop-base"></div>
+      <div class="illum-layer"></div>
+      <div class="grid-layer"></div>
+      <div class="noise-layer"></div>
+      <div class="backdrop-fade"></div>
     </div>
 
-</body>
+    <!-- ============ Navigation ============ -->
+    <header class="site-header">
+      <nav class="site-nav glass" aria-label="Primary" id="site-nav">
+        <a href="#intro" class="nav-brand" aria-label="EduCode home">
+          <span class="wordmark"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
+        </a>
+        <div class="nav-actions">
+          <a class="nav-link" href="auth.html?action=login">SIGN IN</a>
+          <a class="nav-cta" href="auth.html?action=register">REGISTER<span class="hide-xs">&nbsp;FREE</span></a>
+        </div>
+      </nav>
+    </header>
+
+    <!-- ============ Story rail (desktop) ============ -->
+    <nav class="rail" aria-label="Story chapters">
+      <div class="rail-inner">
+        <div class="rail-track"><div class="rail-progress" id="rail-progress"></div></div>
+        <ol class="rail-list" id="rail-list">
+          <li><button type="button" data-goto="intro"><span class="rail-index">01</span><span class="rail-label">Intro</span></button></li>
+          <li><button type="button" data-goto="cloud"><span class="rail-index">02</span><span class="rail-label">Cloud</span></button></li>
+          <li><button type="button" data-goto="environment"><span class="rail-index">03</span><span class="rail-label">Environment</span></button></li>
+          <li><button type="button" data-goto="built"><span class="rail-index">04</span><span class="rail-label">Built to run</span></button></li>
+          <li><button type="button" data-goto="begin"><span class="rail-index">05</span><span class="rail-label">Begin</span></button></li>
+        </ol>
+      </div>
+      <p class="rail-percent" id="rail-percent">000%</p>
+    </nav>
+
+    <!-- ============ Story rail (mobile) ============ -->
+    <nav class="rail-mobile" aria-label="Story chapters">
+      <div class="rail-mobile-pill glass">
+        <span class="rail-mobile-index" id="m-index">01</span>
+        <span class="rail-mobile-label" id="m-label">Intro</span>
+        <ol class="rail-dots" id="rail-dots">
+          <li><button type="button" data-goto="intro" aria-label="01 Intro"><span></span></button></li>
+          <li><button type="button" data-goto="cloud" aria-label="02 Cloud"><span></span></button></li>
+          <li><button type="button" data-goto="environment" aria-label="03 Environment"><span></span></button></li>
+          <li><button type="button" data-goto="built" aria-label="04 Built to run"><span></span></button></li>
+          <li><button type="button" data-goto="begin" aria-label="05 Begin"><span></span></button></li>
+        </ol>
+      </div>
+      <div class="rail-mobile-bar"><div id="rail-mobile-progress"></div></div>
+    </nav>
+
+    <main>
+      <!-- ============ 01/02 — Hero → Cloud (pinned) ============ -->
+      <section id="intro" class="hero-track" aria-labelledby="hero-title">
+        <div id="cloud" class="chapter-anchor" aria-hidden="true"></div>
+
+        <div class="hero-stage" id="hero-stage">
+          <div class="cloud-ring" data-cloud-ring aria-hidden="true">
+            <div class="cloud-ring-2"></div>
+            <div class="cloud-ring-3"></div>
+          </div>
+
+          <div class="stage-inner">
+            <!-- Hero state -->
+            <div class="hero-copy" data-hero-copy data-depth="0.15">
+              <p data-hero-wordmark class="hero-wordmark">
+                <span class="wordmark wordmark-lg"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span><span class="caret" aria-hidden="true"></span></span>
+              </p>
+              <h1 id="hero-title" class="hero-title display-tight">
+                <span class="reveal-mask"><span class="reveal-line" data-hero-line>Your</span></span>
+                <span class="reveal-mask"><span class="reveal-line" data-hero-line>Code<span class="accent-sky">.</span></span></span>
+              </h1>
+              <p class="hero-desc" data-hero-desc>
+                Leave hardware limitations behind. Write, compile, and run complex algorithms instantly in a
+                dedicated Linux environment, right from your browser.
+              </p>
+              <div class="btn-row">
+                <span data-hero-cta>
+                  <a class="btn btn-primary magnetic" href="auth.html?action=register">
+                    <span class="btn-label">Start Coding Now <span aria-hidden="true" class="mono">→</span></span>
+                  </a>
+                </span>
+                <span data-hero-cta>
+                  <a class="btn btn-outline magnetic" href="#features"><span class="btn-label">Explore Features</span></a>
+                </span>
+              </div>
+            </div>
+
+            <!-- Floating Python / C++ asset -->
+            <div class="hero-asset-wrap" data-depth="0.6">
+              <div class="hero-asset" data-hero-asset>
+                <div class="hero-asset-glow" data-hero-asset-glow aria-hidden="true"></div>
+                <img
+                  src="assets/pycpp.png"
+                  alt="Python and C++ logos"
+                  width="1024"
+                  height="1024"
+                  fetchpriority="high"
+                  class="drift"
+                />
+              </div>
+            </div>
+
+            <!-- Cloud state -->
+            <div class="cloud-copy" aria-hidden="true">
+              <p class="eyebrow eyebrow-sky" data-cloud-meta>02 — CLOUD</p>
+              <p class="cloud-title display-tight">
+                <span class="reveal-mask cloud-word-mask"><span data-cloud-word>Powered</span></span>
+                <span class="reveal-mask cloud-word-mask"><span data-cloud-word>by</span></span>
+                <span class="reveal-mask cloud-word-mask"><span data-cloud-word>the</span></span>
+                <span class="reveal-mask cloud-word-mask"><span data-cloud-word class="accent-sky">Cloud.</span></span>
+              </p>
+              <dl class="cloud-meta">
+                <div data-cloud-meta><dt>RUNTIME</dt><dd>Dedicated Linux environment</dd></div>
+                <div data-cloud-meta><dt>ACCESS</dt><dd>Right from your browser</dd></div>
+                <div data-cloud-meta><dt>WORKLOAD</dt><dd>Complex algorithms, instantly</dd></div>
+              </dl>
+            </div>
+
+            <div class="scroll-hint" data-hero-hint><span class="hint-line"></span>SCROLL</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 03 — Environment (pinned) ============ -->
+      <section id="environment" class="env-track scene-edge" aria-labelledby="env-title">
+        <div class="env-stage" id="env-stage">
+          <p class="env-watermark" aria-hidden="true">22.04</p>
+
+          <div class="env-grid">
+            <!-- Copy -->
+            <div class="env-copy-col">
+              <p class="eyebrow eyebrow-ember">03 — ENVIRONMENT</p>
+              <div class="env-headings" id="env-headings">
+                <h2 id="env-title" class="env-heading display-tight" data-env-heading>
+                  <span>Ubuntu</span><span class="accent-ember">22.04 LTS</span>
+                </h2>
+                <h2 class="env-heading display-tight" data-env-heading>
+                  <span>GCC. Python3.</span><span class="muted-60">Pre-installed.</span>
+                </h2>
+                <h2 class="env-heading display-tight" data-env-heading>
+                  <span>No emulation.</span><span class="muted-60">Zero setup.</span>
+                </h2>
+              </div>
+              <p class="env-subtitle">A native Linux experience, zero setup required.</p>
+              <p class="env-text" data-env-copy>
+                Stop fighting with local installations. Experience a raw, high-performance Ubuntu environment
+                directly in your browser with <span class="accent-sky">no emulation</span>.
+              </p>
+
+              <ol class="env-dots" aria-label="Scene progress">
+                <li><span data-env-dot></span></li>
+                <li><span data-env-dot></span></li>
+                <li><span data-env-dot></span></li>
+              </ol>
+            </div>
+
+            <!-- Terminal window -->
+            <div class="env-window-col">
+              <div class="env-window glass" data-env-window>
+                <div class="env-window-bar">
+                  <span class="dot dot-ember"></span><span class="dot dot-grey"></span><span class="dot dot-mint"></span>
+                  <span class="env-window-title">you@educode — ubuntu 22.04 LTS</span>
+                </div>
+                <div class="env-window-body" id="env-states">
+                  <div data-env-state>
+                    <p class="env-state-eyebrow">STATE 1 / BOOT</p>
+                    <p data-env-line><span class="accent-mint">~$ </span><span>educode up</span></p>
+                    <p data-env-line><span class="muted-60">› allocating isolated container</span></p>
+                    <p data-env-line><span class="muted-60">› mounting persistent storage  /home/you</span></p>
+                    <p data-env-line><span class="accent-sky">› ubuntu 22.04 LTS  ready in &lt;2s</span></p>
+                  </div>
+                  <div data-env-state>
+                    <p class="env-state-eyebrow">STATE 2 / TOOLCHAIN</p>
+                    <p data-env-line><span class="accent-mint">~$ </span><span>gcc main.cpp -o main &amp;&amp; ./main</span></p>
+                    <p data-env-line><span class="muted-60">Hello from a real Linux kernel</span></p>
+                    <p data-env-line><span class="accent-mint">~$ </span><span>python3 solve.py</span></p>
+                    <p data-env-line><span class="accent-sky">42 ✓  (0.03s)</span></p>
+                  </div>
+                  <div data-env-state>
+                    <p class="env-state-eyebrow">STATE 3 / NATIVE</p>
+                    <p data-env-line><span class="accent-mint">~$ </span><span>uname -a</span></p>
+                    <p data-env-line><span class="muted-60">Linux educode 5.15 x86_64 GNU/Linux</span></p>
+                    <p data-env-line><span class="accent-mint">~$ </span><span>cat /etc/os-release | head -1</span></p>
+                    <p data-env-line><span class="accent-sky">PRETTY_NAME="Ubuntu 22.04 LTS"</span></p>
+                    <p><span class="accent-mint">~$ </span><span class="caret" aria-hidden="true"></span></p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="env-asset" data-env-asset>
+                <div class="env-asset-glow" aria-hidden="true"></div>
+                <img
+                  src="assets/ubuntulinux.png"
+                  alt="Tux the Linux penguin with the Ubuntu logo"
+                  width="1024"
+                  height="1024"
+                  loading="lazy"
+                  class="drift"
+                />
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ============ 04 — Built to run ============ -->
+      <section id="built" class="built" aria-labelledby="built-title">
+        <span id="features" class="section-alias-anchor" aria-hidden="true"></span>
+        <div class="built-inner">
+          <div class="built-head">
+            <div class="built-title-col" data-title>
+              <p class="eyebrow eyebrow-mint">04 — BUILT TO RUN</p>
+              <h2 id="built-title" class="built-title display-tight">
+                <span class="reveal-mask"><span class="reveal-line" data-title-line>Built for Performance</span></span>
+                <span class="reveal-mask"><span class="reveal-line" data-title-line><span class="muted-40">and</span> Scale</span></span>
+              </h2>
+            </div>
+            <aside class="big-stat" data-big-stat aria-label="Boot time">
+              <div class="big-stat-card glass">
+                <div class="big-stat-glow" aria-hidden="true"></div>
+                <p class="big-stat-eyebrow">DOCKER WORKSPACE BOOT</p>
+                <p class="big-stat-value display-tight">&lt;2<span class="accent-sky">s</span></p>
+                <p class="big-stat-note">No waiting.</p>
+              </div>
+            </aside>
+          </div>
+
+          <ol class="ledger">
+            <li data-row>
+              <div class="hairline" data-row-line></div>
+              <div class="row-grid">
+                <div class="row-meta"><span class="row-num">01</span><span class="row-code">SPEED</span></div>
+                <div class="row-body" data-row-body>
+                  <h3>Lightning Fast</h3>
+                  <p>Powered by highly optimized Docker containers, your workspace boots up in under 2 seconds. No waiting.</p>
+                </div>
+                <div class="row-stat" data-row-stat><span class="stat accent-sky">&lt;2s</span><span class="stat-label">WORKSPACE BOOT</span></div>
+              </div>
+            </li>
+            <li data-row>
+              <div class="hairline" data-row-line></div>
+              <div class="row-grid">
+                <div class="row-meta"><span class="row-num">02</span><span class="row-code">STATE</span></div>
+                <div class="row-body" data-row-body>
+                  <h3>Persistent Storage</h3>
+                  <p>Close your browser, turn off your PC. Your code, files, and terminal history are safely saved in the cloud.</p>
+                </div>
+                <div class="row-stat" data-row-stat><span class="stat">∞</span><span class="stat-label">SESSION MEMORY</span></div>
+              </div>
+            </li>
+            <li data-row>
+              <div class="hairline" data-row-line></div>
+              <div class="row-grid">
+                <div class="row-meta"><span class="row-num">03</span><span class="row-code">ISOLATION</span></div>
+                <div class="row-body" data-row-body>
+                  <h3>Enterprise Security</h3>
+                  <p>Every user gets a strictly isolated container environment. Your data and processes are 100% private.</p>
+                </div>
+                <div class="row-stat" data-row-stat><span class="stat">100%</span><span class="stat-label">PRIVATE</span></div>
+              </div>
+            </li>
+            <li data-row>
+              <div class="hairline" data-row-line></div>
+              <div class="row-grid">
+                <div class="row-meta"><span class="row-num">04</span><span class="row-code">ACCESS</span></div>
+                <div class="row-body" data-row-body>
+                  <h3>True Cross-Platform</h3>
+                  <p>Code comfortably from your Windows desktop, your MacBook, a tablet, or even your smartphone.</p>
+                </div>
+                <div class="row-stat" data-row-stat><span class="stat">Any</span><span class="stat-label">DEVICE</span></div>
+              </div>
+            </li>
+            <li data-row>
+              <div class="hairline" data-row-line></div>
+              <div class="row-grid">
+                <div class="row-meta"><span class="row-num">05</span><span class="row-code">TOOLCHAIN</span></div>
+                <div class="row-body" data-row-body>
+                  <h3>Pre-configured Tools</h3>
+                  <p>GCC, Python3 everything you need is pre-installed. Just log in and start building.</p>
+                </div>
+                <div class="row-stat" data-row-stat><span class="stat">gcc · py3</span><span class="stat-label">PREINSTALLED</span></div>
+              </div>
+            </li>
+            <li data-row>
+              <div class="hairline" data-row-line></div>
+              <div class="row-grid">
+                <div class="row-meta"><span class="row-num">06</span><span class="row-code">CLASSROOM</span></div>
+                <div class="row-body" data-row-body>
+                  <h3>Perfect for Education</h3>
+                  <p>Standardized environments mean “it works on my machine” is a thing of the past for students and teachers.</p>
+                </div>
+                <div class="row-stat" data-row-stat><span class="stat">1</span><span class="stat-label">STANDARD ENV</span></div>
+              </div>
+            </li>
+            <li class="hairline" aria-hidden="true"></li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- ============ 05 — Begin ============ -->
+      <section id="begin" class="begin scene-edge" aria-labelledby="begin-title">
+        <div class="begin-halo" data-begin-halo aria-hidden="true"></div>
+        <div class="begin-inner">
+          <p class="eyebrow eyebrow-sky">05 — BEGIN</p>
+          <h2 id="begin-title" class="begin-title display-tight">
+            <span class="reveal-mask"><span class="reveal-line" data-begin-line>Start</span></span>
+            <span class="reveal-mask"><span class="reveal-line" data-begin-line>coding<span class="accent-sky">.</span></span></span>
+          </h2>
+          <p class="begin-desc">
+            A dedicated Ubuntu 22.04 LTS environment, ready in under 2 seconds, from any device. Just log in and
+            start building.
+          </p>
+          <div class="btn-row btn-row-lg">
+            <span data-begin-cta>
+              <a class="btn btn-primary btn-lg magnetic" href="auth.html?action=register">
+                <span class="btn-label">Start Coding Now <span aria-hidden="true" class="mono">→</span></span>
+              </a>
+            </span>
+            <span data-begin-cta>
+              <a class="btn btn-outline btn-lg magnetic" href="auth.html?action=register"><span class="btn-label">Register free</span></a>
+            </span>
+            <span data-begin-cta>
+              <a class="btn btn-ghost" href="auth.html?action=login"><span class="btn-label">Already have an account? Sign in</span></a>
+            </span>
+          </div>
+          <div class="begin-sign">
+            <span class="hairline hairline-short"></span>
+            <span class="wordmark wordmark-sm"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ============ Footer ============ -->
+    <footer class="site-footer">
+      <div class="footer-inner glass">
+        <span class="wordmark"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
+        <nav aria-label="Social links">
+          <ul class="socials">
+            <li>
+              <a href="#" aria-label="GitHub">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
+              </a>
+            </li>
+            <li>
+              <a href="#" aria-label="LinkedIn">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
+              </a>
+            </li>
+            <li>
+              <a href="#" aria-label="Instagram">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4s1.791-4 4-4 4 1.79 4 4-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+              </a>
+            </li>
+            <li>
+              <a href="mailto:contact@educode.com" aria-label="Email contact@educode.com">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M0 3v18h24v-18h-24zm21.518 2l-9.518 7.713-9.518-7.713h19.036zm-19.518 14v-11.817l10 8.104 10-8.104v11.817h-20z"/></svg>
+              </a>
+            </li>
+          </ul>
+        </nav>
+        <p class="copyright">© 2026 EduCode Cloud. All rights reserved.</p>
+      </div>
+    </footer>
+
+    <!-- ============ Libraries (CDN) ============ -->
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lenis@1.3.11/dist/lenis.min.js"></script>
+    <script src="js/script_index.js"></script>
+  </body>
 </html>
