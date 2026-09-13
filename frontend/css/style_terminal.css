@@ -57,15 +57,19 @@
     display: flex; align-items: center;
     background: var(--bg-topbar);
     border-bottom: 1px solid rgba(255,255,255,0.08);
-    flex-shrink: 0; height: 40px; padding: 0 4px;
+    flex-shrink: 0;
+    height: 40px !important; min-height: 40px !important; max-height: 40px !important;
+    padding: 0 4px;
+    overflow: hidden;            /* prevent xterm resize from pushing tab height */
+    position: relative; z-index: 2;
 }
 
 .term-tabs-scroll {
     flex: 1; overflow-x: auto; overflow-y: hidden;
-    display: flex; align-items: stretch; scrollbar-width: none;
+    display: flex; align-items: center; scrollbar-width: none; height: 100%; overflow-x: auto; overflow-y: hidden;
 }
 .term-tabs-scroll::-webkit-scrollbar { display: none; }
-.term-tabs { display: flex; align-items: stretch; gap: 3px; padding: 5px 0; }
+.term-tabs { display: flex; align-items: center; gap: 4px; padding: 0 2px; height: 100%; }
 
 /* Tab individual */
 .term-tab {
@@ -75,8 +79,13 @@
     border-radius: 7px; border: 1px solid transparent;
     cursor: pointer;
     font-size: 12px; color: #4b5563; font-weight: 500;
-    transition: all .14s; user-select: none; white-space: nowrap;
-    font-family: 'Consolas', monospace; height: 28px;
+    transition: color .14s, background .14s, border-color .14s;
+    user-select: none; white-space: nowrap;
+    font-family: 'Consolas', monospace;
+    height: 28px !important; min-height: 28px !important; max-height: 28px !important;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    align-self: center !important;   /* always stay centered vertically */
 }
 .term-tab:hover  { background: rgba(255,255,255,0.05); color: #9ca3af; border-color: rgba(255,255,255,0.07); }
 .term-tab.active { background: rgba(56,189,248,0.08); border-color: rgba(56,189,248,0.25); color: #e2e8f0; }

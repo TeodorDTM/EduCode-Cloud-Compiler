@@ -72,6 +72,7 @@
         <div class="ws-activity-top">
             <a href="home.html" class="ws-activity-btn" title="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></a>
             <a href="explorer.html" class="ws-activity-btn" title="File Explorer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></a>
+            <a href="workspace.html" class="ws-activity-btn active" title="Workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></a>
             <a href="terminal.html" class="ws-activity-btn" title="Terminal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></a>
             <a href="settings.html" class="ws-activity-btn" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a>
         </div>
@@ -221,6 +222,11 @@
 
     /* Breadcrumb */
     const bcP = document.getElementById('bc-project'); if (bcP) bcP.textContent = project;
+
+    /* If no project in URL → show project selector instead of empty editor */
+    if (!lang || !project) {
+        showProjectSelector();
+    }
     const bcF = document.getElementById('bc-file');    if (bcF) bcF.textContent = `main.${langInfo.ext}`;
 
     /* Tab dot color */
@@ -451,6 +457,88 @@
         }
         return p;
     };
+
+
+    /* ── Project Selector (shown when workspace opened without a project) ── */
+    function showProjectSelector() {
+        // Hide editor content until project chosen
+        const layout = document.querySelector('.ws-layout');
+        if (layout) layout.style.display = 'none';
+        const statusbar = document.querySelector('.ws-statusbar');
+        if (statusbar) statusbar.style.display = 'none';
+        document.querySelector('.ws-topbar')?.style.setProperty('border-bottom','none');
+
+        // Create overlay
+        const ov = document.createElement('div');
+        ov.id = 'ws-project-selector';
+        ov.style.cssText = `
+            position:fixed;inset:0;background:#0e0f14;
+            display:flex;flex-direction:column;align-items:center;justify-content:center;
+            z-index:9999;font-family:Inter,sans-serif;color:#e2e8f0;
+        `;
+        ov.innerHTML = `
+            <div style="width:460px;max-width:90vw;">
+                <div style="text-align:center;margin-bottom:32px;">
+                    <div style="font-size:15px;color:#38bdf8;font-weight:700;margin-bottom:6px;">~$ EduCode</div>
+                    <h2 style="margin:0 0 8px;font-size:24px;font-weight:700;">Open a Project</h2>
+                    <p style="margin:0;color:#6b7280;font-size:14px;">Select an existing project or create a new one to start coding.</p>
+                </div>
+                <div id="wsp-list" style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;margin-bottom:20px;"></div>
+                <div style="display:flex;gap:10px;justify-content:center;">
+                    <a href="home.html" style="background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.3);color:#38bdf8;padding:10px 24px;border-radius:10px;font-size:13.5px;font-weight:600;text-decoration:none;transition:background 0.15s;">
+                        + New Project
+                    </a>
+                    <a href="home.html" style="background:transparent;border:1px solid rgba(255,255,255,0.12);color:#9ca3af;padding:10px 24px;border-radius:10px;font-size:13.5px;text-decoration:none;">
+                        Go to Home
+                    </a>
+                </div>
+            </div>`;
+        document.body.appendChild(ov);
+
+        // Load projects
+        try {
+            const sess = JSON.parse(localStorage.getItem('educode_session') || '{}');
+            if (!sess.userId) { window.location.href = 'auth.html?action=login'; return; }
+
+            const langColors = { python:'#3b82f6', cpp:'#8b5cf6', c:'#10b981' };
+            const langLabels = { python:'Python', cpp:'C++', c:'C' };
+
+            fetch(`/api/projects/${sess.userId}`)
+                .then(r => r.json())
+                .then(data => {
+                    const list = document.getElementById('wsp-list');
+                    if (!data.success || !data.projects?.length) {
+                        list.innerHTML = `<div style="text-align:center;color:#374151;padding:24px;font-size:13px;">
+                            No projects yet. Create your first project on the home page.</div>`;
+                        return;
+                    }
+                    data.projects.forEach(p => {
+                        const c = langColors[p.lang] || '#6b7280';
+                        const el = document.createElement('a');
+                        el.href = `workspace.html?lang=${p.lang}&name=${encodeURIComponent(p.title)}`;
+                        el.style.cssText = `
+                            display:flex;align-items:center;gap:14px;padding:13px 16px;
+                            background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);
+                            border-radius:12px;text-decoration:none;color:#e2e8f0;
+                            transition:background 0.15s,border-color 0.15s;cursor:pointer;`;
+                        el.onmouseenter = () => { el.style.background='rgba(255,255,255,0.07)'; el.style.borderColor=c+'60'; };
+                        el.onmouseleave = () => { el.style.background='rgba(255,255,255,0.03)'; el.style.borderColor='rgba(255,255,255,0.08)'; };
+                        el.innerHTML = `
+                            <div style="width:8px;height:32px;border-radius:4px;background:${c};flex-shrink:0;"></div>
+                            <div style="flex:1;min-width:0;">
+                                <div style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.title}</div>
+                                <div style="font-size:11.5px;color:#6b7280;margin-top:2px;">${langLabels[p.lang]||p.lang}</div>
+                            </div>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>`;
+                        list.appendChild(el);
+                    });
+                })
+                .catch(() => {
+                    document.getElementById('wsp-list').innerHTML =
+                        '<div style="text-align:center;color:#ef4444;padding:16px;font-size:13px;">Could not load projects.</div>';
+                });
+        } catch(e) { console.error(e); }
+    }
 
 })();
 </script>

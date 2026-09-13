@@ -1,78 +1,72 @@
 /**
  * EduCode — Session Manager
  * Gestionează sesiunea utilizatorului în localStorage.
- * Include acest fișier ÎNAINTE de orice alt script în paginile protejate.
  */
 
 const SESSION_KEY = 'educode_session';
 
-/** Salvează datele sesiunii după login/verify */
-function saveSession(data) {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(data));
-}
+function saveSession(data) { localStorage.setItem(SESSION_KEY, JSON.stringify(data)); }
 
-/** Returnează obiectul sesiunii sau null */
 function getSession() {
-    try {
-        const raw = localStorage.getItem(SESSION_KEY);
-        return raw ? JSON.parse(raw) : null;
-    } catch {
-        return null;
-    }
+    try { const r = localStorage.getItem(SESSION_KEY); return r ? JSON.parse(r) : null; }
+    catch { return null; }
 }
 
-/**
- * Verifică autentificarea. Dacă nu există sesiune, redirecționează la login.
- * Returnează sesiunea curentă sau null.
- */
 function requireAuth() {
-    const session = getSession();
-    if (!session || !session.token) {
-        window.location.href = 'auth.html?action=login';
-        return null;
-    }
-    return session;
+    const s = getSession();
+    if (!s || !s.token) { window.location.href = 'auth.html?action=login'; return null; }
+    return s;
 }
 
-/** Șterge sesiunea și redirecționează la login */
-function logout() {
-    localStorage.removeItem(SESSION_KEY);
-    window.location.href = 'auth.html?action=login';
-}
+function logout() { localStorage.removeItem(SESSION_KEY); window.location.href = 'auth.html?action=login'; }
 
-/** Returnează headere de autentificare pentru fetch */
 function getAuthHeaders() {
-    const session = getSession();
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${session?.token || ''}`
-    };
+    const s = getSession();
+    return { 'Content-Type':'application/json', 'Authorization':`Bearer ${s?.token||''}` };
 }
 
-/** Returnează inițialele utilizatorului (ex: "TP" pentru Teodor Pop) */
 function getUserInitials() {
-    const session = getSession();
-    if (!session) return '?';
-    const n = (session.name || '').charAt(0).toUpperCase();
-    const p = (session.prenume || '').charAt(0).toUpperCase();
-    return n + p || '?';
+    const s = getSession(); if (!s) return '?';
+    return ((s.name||'').charAt(0) + (s.prenume||'').charAt(0)).toUpperCase() || '?';
 }
 
-/** Returnează prenumele + numele afișabil */
 function getDisplayName() {
-    const session = getSession();
-    if (!session) return 'Utilizator';
-    return session.name || 'Utilizator';
+    const s = getSession(); if (!s) return 'Utilizator';
+    return s.name || 'Utilizator';
 }
 
-/** Actualizează avatar-ele din sidebar cu inițialele utilizatorului */
+// ─── AVATAR COLOR (consistent per user, based on name hash) ──
+function getAvatarColor(name, prenume) {
+    const str = ((name||'') + (prenume||'')).toLowerCase().replace(/\s/g,'');
+    if (!str) return 'linear-gradient(135deg,#2a3a52,#38bdf8)';
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) { hash = str.charCodeAt(i) + ((hash << 5) - hash); hash |= 0; }
+    const hue = Math.abs(hash) % 360;
+    // Two adjacent hues for the gradient
+    const h1 = hue;
+    const h2 = (hue + 40) % 360;
+    return `linear-gradient(135deg, hsl(${h1},65%,32%), hsl(${h2},70%,48%))`;
+}
+
+// ─── INIT AVATAR (called automatically on DOMContentLoaded) ──
 function initNavAvatar() {
-    const session = getSession();
+    const s        = getSession();
     const initials = getUserInitials();
+    const color    = s ? getAvatarColor(s.name, s.prenume) : 'linear-gradient(135deg,#2a3a52,#38bdf8)';
+
+    document.querySelectorAll('.nav-avatar').forEach(el => {
+        el.style.background = color;
+    });
     document.querySelectorAll('.nav-avatar-text').forEach(el => {
         el.textContent = initials;
     });
+
+    // ── Workspace "in use" indicator ──
+    try {
+        const ws = JSON.parse(localStorage.getItem('educode_ws_active') || 'null');
+        const dot = document.getElementById('ws-dot');
+        if (dot) dot.style.display = (ws && ws.name) ? 'block' : 'none';
+    } catch {}
 }
 
-// Auto-inițializare avatar când DOM-ul e gata
 document.addEventListener('DOMContentLoaded', initNavAvatar);

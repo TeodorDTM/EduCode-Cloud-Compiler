@@ -24,8 +24,8 @@
 }
 .search-input {
     width: 100%;
-    background: #121317;
-    border: 1px solid rgba(255,255,255,0.20);
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.14);
     border-radius: 11px; padding: 11px 14px 11px 40px;
     color: var(--text-main); font-size: 13.5px;
     font-family: inherit; outline: none;

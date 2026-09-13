@@ -88,8 +88,8 @@
 ═══════════════════════════════════════════════════ */
 .ws-activitybar {
     width: 50px; flex-shrink: 0;
-    background: var(--bg-sidebar);
-    border-right: 1px solid var(--border-soft);
+    background: #0e0f14;
+    border-right: 1px solid rgba(255,255,255,0.08);
     display: flex; flex-direction: column; justify-content: space-between;
     align-items: center; padding: 10px 0;
 }
@@ -97,7 +97,7 @@
 .ws-activity-btn {
     width: 36px; height: 36px; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
-    color: var(--text-muted); text-decoration: none; transition: background .15s, color .15s;
+    color: #3f3f46; text-decoration: none; transition: background .15s, color .15s;
 }
 .ws-activity-btn svg { width: 19px; height: 19px; }
 .ws-activity-btn:hover { background: rgba(255,255,255,0.09); color: #9ca3af; }

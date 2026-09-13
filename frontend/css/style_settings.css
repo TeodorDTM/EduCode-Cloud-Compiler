@@ -1,10 +1,5 @@
-/* ─── Global shared styles (sidebar, topnav, variables) ─── */
+/* ─── Global shared styles ─── */
 @import url("style_global.css");
-
-/*
- * style_settings.css — Pagina Setări
- * Necesită: style_global.css
- */
 
 .settings-main {
     padding: 28px 40px 28px 16px;
@@ -22,9 +17,17 @@
     display: flex; align-items: center; gap: 11px;
     margin-bottom: 24px; padding-bottom: 14px;
     border-bottom: 1px solid rgba(255,255,255,0.07);
+    position: relative;
 }
-.section-header h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.section-header h2 { margin: 0; font-size: 16px; font-weight: 600; flex: 1; }
 .section-icon { width: 19px; height: 19px; color: var(--accent-color); flex-shrink: 0; }
+
+/* Auto-save badge (top right of section header) */
+.autosave-badge {
+    font-size: 11px; color: #10b981; font-weight: 500;
+    opacity: 0; transition: opacity 0.4s;
+}
+.autosave-badge.visible { opacity: 1; }
 
 /* ── Settings items ─────────────────────────────── */
 .settings-grid { display: flex; flex-direction: column; gap: 24px; }
@@ -36,31 +39,52 @@
 }
 .setting-value-display { font-size: 13px; color: var(--accent-color); font-weight: 600; font-family: 'Consolas', monospace; }
 
-/* ── Range slider ───────────────────────────────── */
+/* ── Range slider with fill gradient ───────────── */
 .range-slider {
     -webkit-appearance: none; appearance: none;
-    width: 100%; height: 4px; border-radius: 3px;
-    background: rgba(255,255,255,0.08); outline: none; cursor: pointer;
+    width: 100%; height: 5px; border-radius: 5px;
+    /* Fill from left in accent color, rest in muted */
+    background: linear-gradient(to right,
+        var(--accent-color) 0%,
+        var(--accent-color) var(--fill, 25%),
+        rgba(255,255,255,0.1) var(--fill, 25%),
+        rgba(255,255,255,0.1) 100%
+    );
+    outline: none; cursor: pointer; transition: background 0.1s;
 }
 .range-slider::-webkit-slider-thumb {
     -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
-    background: var(--accent-color); border: 3px solid var(--bg-page, #000007);
-    cursor: pointer; transition: transform 0.15s;
+    background: #ffffff;
+    border: 3px solid var(--accent-color);
+    cursor: pointer; transition: transform 0.15s, box-shadow 0.15s;
     box-shadow: 0 0 6px rgba(56,189,248,0.5);
 }
-.range-slider::-webkit-slider-thumb:hover { transform: scale(1.2); }
-.range-labels { display: flex; justify-content: space-between; font-size: 11px; color: #52525b; }
+.range-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.2);
+    box-shadow: 0 0 10px rgba(56,189,248,0.7);
+}
+.range-slider::-moz-range-thumb {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #ffffff; border: 3px solid var(--accent-color); cursor: pointer;
+}
+.range-labels { display: flex; justify-content: space-between; font-size: 11px; color: #52525b; margin-top: -4px; }
+
+/* ── Theme categories ───────────────────────────── */
+.theme-category-label {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.6px;
+    text-transform: uppercase; color: #374151; margin-bottom: -2px;
+}
 
 /* ── Button groups ──────────────────────────────── */
-.btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-group { display: flex; gap: 7px; flex-wrap: wrap; }
 .btn-option {
     background: rgba(255,255,255,0.04);
-    border: 1px solid var(--glass-border);
-    color: var(--text-muted); padding: 8px 18px; border-radius: 10px;
-    font-size: 13px; font-weight: 500; cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.10);
+    color: var(--text-muted); padding: 7px 16px; border-radius: 9px;
+    font-size: 12.5px; font-weight: 500; cursor: pointer;
     transition: all 0.18s; font-family: inherit;
 }
-.btn-option:hover { border-color: rgba(255,255,255,0.30); color: var(--text-main); }
+.btn-option:hover { border-color: rgba(255,255,255,0.25); color: var(--text-main); }
 .btn-option.active {
     background: rgba(56,189,248,0.12);
     border-color: rgba(56,189,248,0.5); color: var(--accent-color);
@@ -72,8 +96,7 @@
     display: flex; align-items: center; gap: 14px;
     padding: 13px 14px; border-radius: 11px;
     color: var(--text-main); text-decoration: none;
-    font-size: 14px; font-weight: 500; cursor: pointer;
-    transition: background 0.18s;
+    font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.18s;
 }
 .account-link-item:hover { background: rgba(255,255,255,0.05); }
 .account-link-item svg { color: var(--text-muted); flex-shrink: 0; }
@@ -84,19 +107,17 @@
 
 /* ── Save bar ───────────────────────────────────── */
 .save-bar {
-    display: flex; align-items: center; justify-content: flex-end;
-    gap: 18px; padding: 18px 0 0;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 18px; padding: 4px 0;
 }
 .save-status { font-size: 13px; min-height: 18px; transition: opacity 0.25s; }
 .save-status.success { color: #10b981; }
 .save-status.warning { color: #f59e0b; }
 
-.btn-save-settings {
-    background: var(--btn-bg); color: var(--text-main);
-    border: 1px solid var(--glass-border);
-    padding: 11px 30px; border-radius: 11px;
-    font-size: 14px; font-weight: 600; cursor: pointer;
-    transition: all 0.18s; font-family: inherit; letter-spacing: 0.3px;
+.btn-reset-default {
+    background: transparent; color: var(--text-muted);
+    border: 1px solid rgba(255,255,255,0.10); padding: 9px 20px;
+    border-radius: 10px; font-size: 13px; cursor: pointer;
+    transition: all 0.18s; font-family: inherit;
 }
-.btn-save-settings:hover:not(:disabled) { background: #2a3a52; }
-.btn-save-settings:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-reset-default:hover { border-color: #f59e0b; color: #f59e0b; }
