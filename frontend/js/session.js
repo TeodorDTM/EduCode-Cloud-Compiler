@@ -5,7 +5,10 @@
 
 const SESSION_KEY = 'educode_session';
 
-function saveSession(data) { localStorage.setItem(SESSION_KEY, JSON.stringify(data)); }
+function saveSession(data) {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+    initNavAvatar();
+}
 
 function getSession() {
     try { const r = localStorage.getItem(SESSION_KEY); return r ? JSON.parse(r) : null; }
@@ -56,6 +59,7 @@ function initNavAvatar() {
 
     document.querySelectorAll('.nav-avatar').forEach(el => {
         el.style.background = color;
+        el.setAttribute('aria-label', 'Open profile');
     });
     document.querySelectorAll('.nav-avatar-text').forEach(el => {
         el.textContent = initials;
@@ -70,3 +74,11 @@ function initNavAvatar() {
 }
 
 document.addEventListener('DOMContentLoaded', initNavAvatar);
+// Other tabs receive storage events; pageshow also refreshes a page restored by Back.
+window.addEventListener('storage', event => {
+    if (event.key === SESSION_KEY || event.key === null) initNavAvatar();
+});
+window.addEventListener('pageshow', initNavAvatar);
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') initNavAvatar();
+});

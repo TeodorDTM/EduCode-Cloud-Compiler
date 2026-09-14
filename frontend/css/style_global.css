@@ -176,6 +176,7 @@ body {
 /* Avatar utilizator (colț stânga-jos) */
 .nav-avatar {
     width: 34px; height: 34px;
+    box-sizing: border-box; border: 0; padding: 0;
     border-radius: 50% !important;   /* perfect circle */
     overflow: hidden !important;      /* clips any square corners */
     background: linear-gradient(135deg, #2a3a52, #38bdf8);
@@ -192,6 +193,7 @@ body {
     box-shadow: 0 0 0 4px rgba(56,189,248,0.18);
     transform: scale(1.06);
 }
+.nav-avatar:focus-visible { outline-color: var(--accent-color); }
 .nav-avatar-text { line-height: 1; user-select: none; pointer-events: none; }
 
 

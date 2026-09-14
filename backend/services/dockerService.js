@@ -255,8 +255,8 @@ async function setupProjectInContainer(userId, projectName, lang) {
 // ═══════════════════════════════════════════════════════════════
 //  SAVE / READ
 // ═══════════════════════════════════════════════════════════════
-async function readWorkspaceFile(userId, filePath) {
-    return accessFile(docker.getContainer(`eccc-user-${userId}`), filePath, 'read');
+async function readWorkspaceFile(userId, filePath, operation = 'read') {
+    return accessFile(docker.getContainer(`eccc-user-${userId}`), filePath, operation);
 }
 async function writeWorkspaceFile(userId, filePath, content) {
     return accessFile(docker.getContainer(`eccc-user-${userId}`), filePath, 'write', content);

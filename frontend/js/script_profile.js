@@ -12,7 +12,13 @@ async function loadProfile() {
     try {
         const res  = await fetch(`/api/profile/${session.userId}`, { headers: getAuthHeaders() });
         const data = await res.json();
-        if (data.success) { profileData = data.user; renderProfile(profileData); }
+        if (data.success) {
+            const latest = getSession();
+            if (!latest || String(latest.userId) !== String(session.userId)) return;
+            profileData = data.user;
+            saveSession({...latest, name:profileData.nume, prenume:profileData.prenume});
+            renderProfile(profileData);
+        }
         else console.error('Could not load profile:', data.error);
     } catch(e) { console.error('Network error:', e); }
 }
@@ -30,14 +36,6 @@ function renderProfile(u) {
         largeAvatar.style.background = avatarColor;
         largeAvatar.textContent = initials;
     }
-
-    // Navbar avatar (session.js already sets color, but reinforce here)
-    document.querySelectorAll('.nav-avatar').forEach(el => {
-        el.style.background = avatarColor;
-    });
-    document.querySelectorAll('.nav-avatar-text').forEach(el => {
-        el.textContent = initials;
-    });
 
     // Hero section
     document.getElementById('profile-full-name').textContent  = `${u.nume} ${u.prenume}`;
@@ -165,5 +163,3 @@ function showToast(msg, type='info') {
     t.textContent = msg; t.style.opacity = '1';
     clearTimeout(t._t); t._t = setTimeout(() => { t.style.opacity='0'; }, 3000);
 }
-
-function saveSession(data) { localStorage.setItem('educode_session', JSON.stringify(data)); }

@@ -31,20 +31,22 @@ function renderWorkspaceTabs() {
     const tab = workspace.active;
     document.getElementById('bc-project').textContent = tab?.projectName || 'Workspace';
     document.getElementById('bc-file').textContent = tab?.fileName || '';
-    document.getElementById('status-lang').textContent = tab?.language || '';
+    document.getElementById('status-lang').textContent = tab ? (tab.model ? tab.language : tab.kind) : '';
     document.getElementById('status-autosave').textContent = workspace.storageError ? 'Session storage full — save before leaving' :
-        tab?.error ? 'Save/load failed: ' + tab.error : tab?.saving ? 'Saving…' : tab?.dirty ? 'Unsaved' : tab ? 'Saved' : '';
-    const runnable = !!tab && /\.(py|cpp|c)$/.test(tab.fileName);
+        tab?.error ? 'Save/load failed: ' + tab.error : tab?.saving ? 'Saving…' : tab?.dirty ? 'Unsaved' : tab && !tab.model ? 'Read-only preview' : tab ? 'Saved' : '';
+    const runnable = !!tab?.model && /\.(py|cpp|c)$/.test(tab.fileName);
     for (const id of ['btn-run','btn-debug']) document.getElementById(id).disabled = !runnable;
     document.getElementById('btn-add-file').disabled = !tab;
     document.getElementById('ws-empty').hidden = !!tab;
-    document.getElementById('monaco-editor').style.display = tab ? '' : 'none';
+    document.getElementById('monaco-editor').style.display = tab?.model ? '' : 'none';
 }
 function activateWorkspaceTab(id) {
     const previous = workspace.active;
     rememberView();
     workspace.activeId = workspace.tabs.has(id) ? id : null;
     const tab = workspace.active;
+    void showFilePreview(tab);
+    if (!tab?.model) document.getElementById('status-pos').textContent = '';
     window.editor.setModel(tab?.model || null);
     if (tab?.viewState) window.editor.restoreViewState(tab.viewState);
     renderWorkspaceTabs(); persistWorkspace();
@@ -72,7 +74,7 @@ async function initWorkspace() {
     }
     workspace = new EduWorkspace.WorkspaceState({
         storage:sessionStorage, userId:session.userId,
-        read:async filePath => (await request('/api/fs/read', {filePath})).content,
+        read:async filePath => request('/api/fs/inspect', {filePath}),
         write:async (filePath, content) => request('/api/fs/write', {filePath, content}),
         createModel:(info, content) => {
             const model = monaco.editor.createModel(content, info.language, monaco.Uri.file(info.filePath));

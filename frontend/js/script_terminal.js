@@ -103,9 +103,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('badge-user').textContent = session.name || 'Student';
 
-    const initials = ((session.name||'').charAt(0) + (session.prenume||'').charAt(0)).toUpperCase() || '?';
-    document.querySelectorAll('.nav-avatar-text').forEach(el => el.textContent = initials);
-
     document.getElementById('btn-new-tab').addEventListener('click', () => createTab());
 
     document.addEventListener('keydown', e => {

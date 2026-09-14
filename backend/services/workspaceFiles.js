@@ -21,7 +21,7 @@ function mainFile(project, lang) {
 // Traverse using directory descriptors and O_NOFOLLOW, including the root.
 // A symlink or a concurrent directory rename cannot redirect an open to /etc.
 const FILE_SCRIPT = `
-import os, sys, json, stat
+import os, sys, json, stat, base64
 request = json.loads(sys.stdin.readline())
 try:
     parts = request['filePath'].split('/')[1:]
@@ -43,6 +43,21 @@ try:
                 f.flush()
                 os.fsync(f.fileno())
                 result = {'success': True}
+            elif request['operation'] == 'inspect':
+                size = os.fstat(f.fileno()).st_size
+                result = {'success': True, 'size': size, 'binary': True}
+                if size <= 5 * 1024 * 1024:
+                    data = f.read()
+                    try:
+                        content = data.decode('utf-8')
+                        if not any(ord(c) < 32 and ord(c) not in (9, 10, 13) for c in content):
+                            result.update({'binary': False, 'content': content})
+                    except UnicodeDecodeError:
+                        pass
+            elif request['operation'] == 'binary':
+                if os.fstat(f.fileno()).st_size > 150 * 1024 * 1024:
+                    raise ValueError('Download limit is 150 MB')
+                result = {'success': True, 'content': base64.b64encode(f.read(150 * 1024 * 1024 + 1)).decode('ascii')}
             else:
                 result = {'success': True, 'content': f.read().decode('utf-8')}
     finally:
@@ -70,7 +85,7 @@ async function accessFile(container, filePath, operation, content) {
             try {
                 const data = JSON.parse(Buffer.concat(stdout).toString('utf8'));
                 if (!data.success) throw new Error(data.error);
-                resolve(data.content);
+                resolve(operation === 'inspect' ? data : data.content);
             } catch (e) { reject(new Error(Buffer.concat(stderr).toString('utf8') || e.message)); }
         });
     });

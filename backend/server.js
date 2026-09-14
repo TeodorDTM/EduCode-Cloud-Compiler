@@ -26,7 +26,8 @@ const app    = express();
 const server = http.createServer(app);
 const io     = new Server(server, { cors: { origin: '*' } });
 
-app.use(express.json({ limit: '200mb' }));
+// A 150 MiB upload becomes 200 MiB of base64, plus its JSON metadata.
+app.use(express.json({ limit: '201mb' }));
 app.use(express.static(path.join(__dirname, '../frontend')));
 
 // ═══════════════════════════════════════════════════════════════
@@ -244,6 +245,17 @@ app.post('/api/fs/read', authMiddleware, async (req, res) => {
         res.json({success:true, content});
     } catch (err) { res.status(400).json({success:false, error:err.message}); }
 });
+app.post('/api/fs/inspect', authMiddleware, async (req, res) => {
+    try { res.json(await readWorkspaceFile(req.user.userId, req.body.filePath, 'inspect')); }
+    catch (err) { res.status(400).json({success:false, error:err.message}); }
+});
+app.post('/api/fs/content', authMiddleware, async (req, res) => {
+    try {
+        const content = await readWorkspaceFile(req.user.userId, req.body.filePath, 'binary');
+        res.set({'Content-Type':'application/octet-stream', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'});
+        res.send(Buffer.from(content, 'base64'));
+    } catch (err) { res.status(400).json({success:false, error:err.message}); }
+});
 app.post('/api/fs/write', authMiddleware, async (req, res) => {
     try {
         await writeWorkspaceFile(req.user.userId, req.body.filePath, req.body.content);
@@ -302,7 +314,7 @@ app.post('/api/fs/upload', async (req, res) => {
     const { userId, targetPath, fileContentBase64, fileName } = req.body;
     if (!fileName || fileName.includes('..') || fileName.includes('/'))
         return res.status(400).json({ success: false, error: 'Nume fișier invalid.' });
-    if (!fileContentBase64)
+    if (typeof fileContentBase64 !== 'string')
         return res.status(400).json({ success: false, error: 'Continut fisier lipsa.' });
     try {
         await uploadFileToContainer(userId, targetPath, fileName, fileContentBase64);

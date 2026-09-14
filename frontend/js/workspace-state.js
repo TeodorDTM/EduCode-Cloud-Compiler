@@ -2,13 +2,21 @@
 (function (root) {
     const ROOT = '/home/student/workspace/';
     const languages = { py:'python', cpp:'cpp', c:'c', h:'cpp', hpp:'cpp', js:'javascript', ts:'typescript', sh:'shell', bash:'shell', html:'html', css:'css', json:'json', xml:'xml', md:'markdown', txt:'plaintext', csv:'plaintext' };
+    Object.assign(languages, {cc:'cpp', cxx:'cpp', hxx:'cpp', java:'java', cs:'csharp', go:'go', rs:'rust', rb:'ruby', php:'php', sql:'sql', yaml:'yaml', yml:'yaml', toml:'ini', ini:'ini', conf:'ini', vue:'html', jsx:'javascript', tsx:'typescript', mjs:'javascript', scss:'scss', less:'less', swift:'swift', kt:'kotlin', r:'r', lua:'lua', pl:'perl', ps1:'powershell', bat:'bat', dockerfile:'dockerfile', graphql:'graphql', tex:'latex'});
+    function previewKind(name) {
+        const ext = name.split('.').pop().toLowerCase();
+        for (const [kind, extensions] of Object.entries({image:'png jpg jpeg gif webp avif bmp ico svg', audio:'mp3 wav ogg oga m4a aac flac opus', video:'mp4 webm ogv mov m4v', pdf:'pdf', word:'docx', sheet:'xlsx xls xlsb xlsm ods', binary:'doc ppt pptx odt zip rar 7z tar gz exe dll wasm ttf woff woff2 heic tiff tif'})) {
+            if (extensions.split(' ').includes(ext)) return kind;
+        }
+        return 'text';
+    }
     function fileInfo(filePath) {
         if (typeof filePath !== 'string' || !filePath.startsWith(ROOT) || /[\x00-\x1f\\]/.test(filePath) || filePath.split('/').includes('..')) throw new Error('Invalid workspace path');
         const parts = filePath.slice(ROOT.length).split('/').filter(p => p && p !== '.');
         if (!parts.length) throw new Error('Select a file');
         const fileName = parts[parts.length - 1];
         return { id: ROOT + parts.join('/'), filePath: ROOT + parts.join('/'), fileName,
-            projectName: parts.length > 1 ? parts[0] : '', language: languages[fileName.split('.').pop().toLowerCase()] || 'plaintext' };
+            kind:previewKind(fileName), projectName: parts.length > 1 ? parts[0] : '', language: languages[fileName.split('.').pop().toLowerCase()] || 'plaintext' };
     }
     function openRequest(search) {
         const params = new URLSearchParams(search);
@@ -33,8 +41,9 @@
             if (this.restoring) return;
             try {
                 this.storage.setItem(this.key, JSON.stringify({ version:1, activeId:this.activeId,
-                    tabs:[...this.tabs.values()].map(t => ({ filePath:t.filePath, content:t.model.getValue(),
-                        lastSavedContent:t.lastSavedContent, dirty:t.dirty, viewState:t.viewState })) }));
+                    tabs:[...this.tabs.values()].map(t => ({ filePath:t.filePath, content:t.model?.getValue(), preview:!t.model,
+                        lastSavedContent:t.lastSavedContent, dirty:t.dirty, viewState:t.viewState,
+                        previewState:!t.model ? t.previewState : undefined })) }));
                 this.storageError = null;
             } catch (e) { this.storageError = e; }
         }
@@ -43,7 +52,18 @@
             if (this.tabs.has(info.id)) return this.tabs.get(info.id);
             let content, error = null;
             try { content = await this.read(info.filePath); }
-            catch (e) { if (!saved) throw e; error = e.message; }
+            catch (e) { if (!saved) throw e; error = e.message; if (saved.preview) info.kind = 'binary'; }
+            if (content && typeof content === 'object') {
+                info.size = content.size;
+                if (content.binary && info.kind === 'text') info.kind = 'binary';
+                content = content.content;
+            }
+            if (info.kind !== 'text') {
+                const tab = {...info, model:null, dirty:false, error, saving:null,
+                    previewState:saved?.previewState && typeof saved.previewState === 'object' ? saved.previewState : {}};
+                this.tabs.set(tab.id, tab);
+                return tab;
+            }
             // A clean cache is refreshed from disk. A draft always wins over disk.
             const useDraft = saved && (saved.dirty || error);
             const tab = { ...info, model:this.createModel(info, useDraft ? saved.content : content),
@@ -64,14 +84,14 @@
             this.restoring = true;
             try {
                 for (const tab of saved.tabs) {
-                    if (typeof tab.content !== 'string') continue;
+                    if (typeof tab.content !== 'string' && !tab.preview) continue;
                     try { await this.open(tab.filePath, tab); } catch (e) { console.error(e); }
                 }
                 this.activeId = this.tabs.has(saved.activeId) ? saved.activeId : this.tabs.keys().next().value || null;
             } finally { this.restoring = false; }
         }
         async save(tab) {
-            if (!tab) return true;
+            if (!tab || !tab.model) return true;
             if (tab.saving) {
                 if (!await tab.saving) return false;
                 return tab.dirty ? this.save(tab) : true;
@@ -97,10 +117,10 @@
         }
         async close(tab) {
             if (!tab || (tab.dirty && !await this.save(tab)) || tab.dirty) return false;
-            tab.subscription.dispose(); tab.model.dispose(); this.tabs.delete(tab.id);
+            tab.subscription?.dispose(); tab.model?.dispose(); tab.disposePreview?.(); this.tabs.delete(tab.id);
             this.persist(); return true;
         }
     }
-    root.EduWorkspace = { WorkspaceState, fileInfo, openRequest };
+    root.EduWorkspace = { WorkspaceState, fileInfo, openRequest, previewKind };
     if (typeof module !== 'undefined') module.exports = root.EduWorkspace;
 })(typeof window !== 'undefined' ? window : globalThis);

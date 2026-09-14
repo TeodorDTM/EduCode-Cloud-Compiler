@@ -13,6 +13,8 @@ let clipboard    = { type:null, items:[], srcPath:'' };
 let undoStack    = [];
 let redoStack    = [];
 let pendingCreate = null;
+let uploadDestination = BASE_PATH;
+const uploadQueue = { items: [], running: false, pendingNames: new Set() };
 
 // ═══════════════════════════════════════════════
 //  FILE TYPES & ICONS
@@ -253,7 +255,7 @@ async function showDetails(f){
     document.getElementById('det-modified').textContent=f.mtime?fmtDate(f.mtime):'—';
     document.getElementById('det-location').textContent=currentPath.replace('/home/student/','~/');
     const openBtn=document.getElementById('det-btn-open');
-    const canOpen=!f.isDir&&['.py','.cpp','.c'].some(e=>f.name.endsWith(e));
+    const canOpen=!f.isDir;
     openBtn.style.display=canOpen?'block':'none';
     openBtn.onclick=()=>openItem(f);
     document.getElementById('det-btn-rename').onclick=()=>startRename(f);
@@ -276,8 +278,7 @@ function hideDetails(){document.getElementById('details-pane').style.display='no
 function openItem(f){
     if(f.isDir){navigate(`${currentPath}/${f.name}`);return;}
     const ext=f.name.split('.').pop().toLowerCase();
-    if(CODE_EXTS.has('.'+ext)) window.location.href=`workspace.html?file=${encodeURIComponent(currentPath+'/'+f.name)}`;
-    else showToast('This file type cannot be edited as text.','error');
+    window.location.href=`workspace.html?file=${encodeURIComponent(currentPath+'/'+f.name)}`;
 }
 
 // ═══════════════════════════════════════════════
@@ -497,56 +498,174 @@ function initUploadModal(){
     const fi=document.getElementById('file-input');
     document.getElementById('btn-cancel-upload').addEventListener('click',()=>modal.classList.remove('open'));
     modal.addEventListener('click',e=>{if(e.target===modal)modal.classList.remove('open');});
-    document.getElementById('browse-trigger').addEventListener('click',()=>fi.click());
-    dz.addEventListener('click',()=>fi.click());
+    dz.setAttribute('role','button');
+    dz.setAttribute('tabindex','0');
+    dz.setAttribute('aria-label','Choose files to upload');
+    dz.addEventListener('click',e=>{if(e.target!==fi)fi.click();});
+    dz.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click();}});
     dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('dragover');});
     dz.addEventListener('dragleave',()=>dz.classList.remove('dragover'));
     dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('dragover');if(e.dataTransfer.files.length)uploadFiles([...e.dataTransfer.files]);});
     fi.addEventListener('change',e=>{if(e.target.files.length)uploadFiles([...e.target.files]);fi.value='';});
+
+    const summary=document.createElement('p');
+    summary.id='upload-summary';summary.className='xupload-summary';
+    summary.setAttribute('role','status');summary.setAttribute('aria-live','polite');
+    document.getElementById('upload-list').after(summary);
+    const cancel=document.createElement('button');
+    cancel.id='btn-cancel-queued';cancel.type='button';cancel.className='xbtn-cancel';
+    cancel.textContent='Cancel queued';cancel.hidden=true;
+    cancel.title='Cancel waiting files. The current upload will finish.';
+    cancel.addEventListener('click',cancelQueuedUploads);
+    document.getElementById('btn-cancel-upload').before(cancel);
 }
 
 function openUploadModal(){
-    document.getElementById('upload-dest-path').textContent=currentPath.replace('/home/student/','~/');
-    document.getElementById('upload-list').innerHTML='';
+    if(!uploadQueue.running){
+        if(uploadDestination!==currentPath){
+            uploadQueue.items=[];
+            uploadQueue.pendingNames.clear();
+            document.getElementById('upload-list').innerHTML='';
+        }
+        uploadDestination=currentPath;
+    }
+    document.getElementById('upload-dest-path').textContent=uploadDestination.replace('/home/student/','~/');
+    updateUploadSummary();
     document.getElementById('modal-upload').classList.add('open');
 }
 
-async function uploadFiles(files){
+function uploadFiles(files){
+    if(!files.length)return;
     const listEl=document.getElementById('upload-list');
-    for(const file of files){
-        const item=document.createElement('div');item.className='xupload-item';
-        item.innerHTML=`<span class="xupload-item-name">${esc(file.name)}</span><span class="xupload-item-status pending">Uploading...</span>`;
-        listEl.appendChild(item);
-        const st=item.querySelector('.xupload-item-status');
-        try{
-            const b64=await f2b64(file);
-            const r=await api('/api/fs/upload',{
-                userId:session.userId,
-                targetPath:currentPath,
-                fileContentBase64:b64,
-                fileName:file.name
-            });
-            if(r?.success){
-                st.textContent='✓ Done'; st.className='xupload-item-status ok';
-                await loadDirectory();
-            }else{
-                st.textContent='✗ Failed: '+(r?.error||'unknown');
-                st.className='xupload-item-status err';
-            }
-        }catch(e){
-            st.textContent='✗ Error: '+e.message;
-            st.className='xupload-item-status err';
-        }
+    if(!uploadQueue.running){
+        uploadQueue.items=[];
+        uploadQueue.pendingNames.clear();
+        listEl.innerHTML='';
     }
+    let duplicates=0;
+    for(const file of files){
+        // Keep one destination for the whole batch, including files added while it runs.
+        const key=`${uploadDestination}/${file.name}`;
+        if(uploadQueue.pendingNames.has(key)){duplicates++;continue;}
+        const item=document.createElement('div');item.className='xupload-item';
+        item.innerHTML=`<div class="xupload-item-heading"><span class="xupload-item-name" title="${esc(file.name)}">${esc(file.name)}</span><span class="xupload-item-size">${fmtSize(file.size)}</span></div><span class="xupload-item-status pending">Queued</span><progress class="xupload-progress" max="100" value="0" aria-label="Upload progress for ${esc(file.name)}"></progress>`;
+        listEl.appendChild(item);
+        uploadQueue.items.push({file,key,targetPath:uploadDestination,state:'queued',item});
+        uploadQueue.pendingNames.add(key);
+    }
+    if(duplicates)showToast(`${duplicates} file${duplicates===1?' is':'s are'} already queued.`);
+    updateUploadSummary();
+    return processUploadQueue();
 }
 
-function f2b64(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=rej;r.readAsDataURL(f);});}
+function updateUploadStatus(entry,state,message,progress){
+    entry.state=state;
+    const status=entry.item.querySelector('.xupload-item-status');
+    status.textContent=message;
+    status.className='xupload-item-status '+(state==='done'?'ok':state==='failed'?'err':state==='cancelled'?'cancelled':'pending');
+    entry.item.dataset.state=state;
+    if(progress!==undefined)entry.item.querySelector('progress').value=progress;
+}
+
+function updateUploadSummary(){
+    const counts={done:0,failed:0,queued:0,active:0,cancelled:0};
+    for(const entry of uploadQueue.items)counts[entry.state]++;
+    const parts=[];
+    if(counts.active)parts.push('Uploading');
+    if(counts.done)parts.push(`${counts.done} uploaded`);
+    if(counts.failed)parts.push(`${counts.failed} failed`);
+    if(counts.queued)parts.push(`${counts.queued} queued`);
+    if(counts.cancelled)parts.push(`${counts.cancelled} cancelled`);
+    document.getElementById('upload-summary').textContent=parts.join(' · ');
+    document.getElementById('btn-cancel-queued').hidden=!counts.queued;
+    document.getElementById('btn-upload').classList.toggle('xbtn-active',uploadQueue.running);
+    document.getElementById('btn-upload').title=uploadQueue.running?'View uploads in progress':'Upload files';
+}
+
+function cancelQueuedUploads(){
+    for(const entry of uploadQueue.items){
+        if(entry.state!=='queued')continue;
+        updateUploadStatus(entry,'cancelled','Cancelled');
+        uploadQueue.pendingNames.delete(entry.key);
+        entry.file=null;
+    }
+    updateUploadSummary();
+}
+
+async function processUploadQueue(){
+    if(uploadQueue.running)return;
+    uploadQueue.running=true;
+    const changedPaths=new Set();
+    let entry;
+    while((entry=uploadQueue.items.find(item=>item.state==='queued'))){
+        updateUploadStatus(entry,'active','Reading file…',0);
+        updateUploadSummary();
+        try{
+            const b64=await f2b64(entry.file);
+            updateUploadStatus(entry,'active','Uploading · 0%',0);
+            const r=await sendFileUpload({
+                userId:session.userId,
+                targetPath:entry.targetPath,
+                fileContentBase64:b64,
+                fileName:entry.file.name
+            },percent=>{
+                updateUploadStatus(entry,'active',percent<100?`Uploading · ${percent}%`:'Saving to cloud…',percent);
+            });
+            if(r?.success){
+                updateUploadStatus(entry,'done','Uploaded',100);
+                changedPaths.add(entry.targetPath);
+            }else{
+                updateUploadStatus(entry,'failed',r?.error||'Upload failed.');
+            }
+        }catch(e){
+            updateUploadStatus(entry,'failed',e?.message||'Cannot read this file.');
+        }finally{
+            uploadQueue.pendingNames.delete(entry.key);
+            entry.file=null;
+            updateUploadSummary();
+        }
+    }
+    uploadQueue.running=false;
+    updateUploadSummary();
+    const summary=document.getElementById('upload-summary').textContent;
+    if(summary)showToast(summary,uploadQueue.items.some(item=>item.state==='failed')?'error':'success');
+    if(changedPaths.has(currentPath))await loadDirectory();
+}
+
+function sendFileUpload(body,onProgress){
+    return new Promise((resolve,reject)=>{
+        const xhr=new XMLHttpRequest();
+        xhr.open('POST','/api/fs/upload');
+        xhr.setRequestHeader('Content-Type','application/json');
+        xhr.upload.addEventListener('progress',event=>{
+            if(event.lengthComputable)onProgress(Math.round(event.loaded/event.total*100));
+        });
+        xhr.addEventListener('load',()=>{
+            let result;
+            try{result=JSON.parse(xhr.responseText);}catch{
+                reject(new Error(xhr.status===413?'File is too large for this server.':`Upload failed (HTTP ${xhr.status}).`));
+                return;
+            }
+            if(xhr.status<200||xhr.status>=300)result={success:false,error:result?.error||`Upload failed (HTTP ${xhr.status}).`};
+            resolve(result);
+        });
+        xhr.addEventListener('error',()=>reject(new Error('Connection lost. Check the destination folder before retrying.')));
+        xhr.send(JSON.stringify(body));
+    });
+}
+
+function f2b64(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=()=>rej(new Error('Cannot read this file.'));r.onabort=()=>rej(new Error('File reading was cancelled.'));r.readAsDataURL(f);});}
 
 // ═══════════════════════════════════════════════
 //  KEYBOARD
 // ═══════════════════════════════════════════════
 function initKeyboard(){
     document.addEventListener('keydown',e=>{
+        const uploadModal=document.getElementById('modal-upload');
+        if(uploadModal.classList.contains('open')){
+            if(e.key==='Escape'){e.preventDefault();uploadModal.classList.remove('open');}
+            return;
+        }
         const tag=document.activeElement.tagName.toLowerCase();
         if(tag==='input'||tag==='textarea')return;
         if(e.altKey){if(e.key==='ArrowLeft'){e.preventDefault();document.getElementById('btn-back').click();}if(e.key==='ArrowRight'){e.preventDefault();document.getElementById('btn-forward').click();}return;}

@@ -182,5 +182,3 @@ function showStatus(msg, type) {
     clearTimeout(statusTimer);
     if (type === 'success') statusTimer = setTimeout(() => { el.textContent = ''; el.className = 'save-status'; }, 3000);
 }
-
-function saveSession(data) { localStorage.setItem('educode_session', JSON.stringify(data)); }

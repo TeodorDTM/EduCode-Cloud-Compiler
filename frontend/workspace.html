@@ -6,6 +6,7 @@
     <title>EduCode | Workspace</title>
         <link rel="stylesheet" href="css/style_global.css">
     <link rel="stylesheet" href="css/style_workspace.css">
+    <link rel="stylesheet" href="css/audio-preview.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css"/>
     <style>
@@ -93,6 +94,7 @@
                 <div id="ws-project-list"></div>
                 <a href="home.html">+ New Project</a>
             </div>
+            <div id="ws-file-preview" hidden></div>
             <div id="monaco-editor" class="editor-container"></div>
         </div>
 
@@ -206,6 +208,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js"></script>
 <script src="js/session.js"></script>
 <script src="js/workspace-state.js"></script>
+<script src="js/preview-navigation.js"></script>
+<script src="js/document-preview.js"></script>
+<script src="js/audio-preview.js"></script>
+<script src="js/file-preview.js"></script>
 <script src="js/workspace-tabs.js"></script>
 <script src="js/script_workspace.js"></script>
 

@@ -183,6 +183,7 @@ require(['vs/editor/editor.main'], function () {
             model: null,
             theme: editorSettings.editor_theme || 'vs-dark',
             automaticLayout: true,
+            mouseWheelZoom: true,
             fontSize: editorSettings.editor_font_size || 15,
             fontFamily: "'JetBrains Mono', 'Consolas', 'Courier New', monospace",
             minimap: { enabled: true, scale: 1, renderCharacters: true, showSlider: 'mouseover' },
@@ -256,7 +257,7 @@ function clearEditorMarkers(tab = activeWorkspaceTab()) {
     if (!window.editor || !window.monaco) return;
     const model = tab?.model;
     if (model) window.monaco.editor.setModelMarkers(model, 'educode', []);
-    if (tab) tab.decorations = tab.model.deltaDecorations(tab.decorations || [], []);
+    if (tab?.model) tab.decorations = tab.model.deltaDecorations(tab.decorations || [], []);
 }
 
 // ─── DOM READY ─────────────────────────────────────────────────
@@ -265,9 +266,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // term-user-name is hidden in new HTML but kept for compat
     const termUser = document.getElementById('term-user-name');
     if (termUser) termUser.textContent = userEmail;
-
-    const initials = ((session?.name || '').charAt(0) + (session?.prenume || '').charAt(0)).toUpperCase() || '?';
-    document.querySelectorAll('.nav-avatar-text').forEach(el => el.textContent = initials);
 
     // ── Terminal (first terminal, wt-1) ──────────────────────────
     const term = new Terminal({
@@ -342,7 +340,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Run ──────────────────────────────────────────────────────
     document.getElementById('btn-run').addEventListener('click', async () => {
         const tab = activeWorkspaceTab();
-        if (!tab || isProgramRunning) return;
+        if (!tab?.model || !/\.(py|cpp|c)$/.test(tab.fileName) || isProgramRunning) return;
         if (!await workspace.save(tab) || tab.dirty) return;
         runTab = tab;
         const {projectName, language:projectLang, filePath} = tab;
@@ -412,7 +410,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Debug (with Monaco error markers) ───────────────────────
     document.getElementById('btn-debug').addEventListener('click', async () => {
         const tab = activeWorkspaceTab();
-        if (!tab || !await workspace.save(tab) || tab.dirty) return;
+        if (!tab?.model || !/\.(py|cpp|c)$/.test(tab.fileName) || !await workspace.save(tab) || tab.dirty) return;
         const {projectName, language:projectLang, filePath} = tab;
         const debugStatus = document.getElementById('debug-status');
         debugStatus.style.display = 'flex';
@@ -455,32 +453,69 @@ document.addEventListener('DOMContentLoaded', () => {
     const dropZone        = document.getElementById('drop-zone');
     const fileInput       = document.getElementById('file-input');
     const uploadStatus    = document.getElementById('upload-status');
+    const uploadSubtitle  = modalFileUpload.querySelector('.ws-modal-sub');
+    const uploadProgress  = document.createElement('progress');
+    uploadProgress.max=100;uploadProgress.value=0;uploadProgress.hidden=true;
+    uploadProgress.setAttribute('aria-label','File upload progress');
+    uploadProgress.style.cssText='width:calc(100% - 40px);margin:0 20px 14px;height:5px;accent-color:#38bdf8;';
+    uploadStatus.before(uploadProgress);
+    uploadStatus.setAttribute('role','status');
+    uploadStatus.setAttribute('aria-live','polite');
+    uploadStatus.style.overflowWrap='anywhere';
+    uploadSubtitle.style.overflowWrap='anywhere';
+    dropZone.setAttribute('role','button');
+    dropZone.setAttribute('tabindex','0');
+    dropZone.setAttribute('aria-label','Choose a file to upload');
+    let uploadBusy=false;
+    let uploadTargetPath=null;
 
     document.getElementById('btn-add-file').addEventListener('click', () => {
         modalFileUpload.classList.add('active');
-        uploadStatus.textContent = '';
-        uploadStatus.style.color = '';
+        if(uploadBusy)return;
+        const tab=activeWorkspaceTab();
+        const targetPath=tab?.filePath?.slice(0,tab.filePath.lastIndexOf('/'))||null;
+        if(targetPath!==uploadTargetPath){
+            uploadStatus.textContent='';uploadStatus.style.color='';uploadProgress.hidden=true;
+        }
+        uploadTargetPath=targetPath;
+        uploadSubtitle.textContent=targetPath?`Destination: ${targetPath.replace('/home/student/','~/')} · Max 150MB`:'Open a workspace file to choose an upload destination.';
+        fileInput.disabled=!targetPath;
+        dropZone.setAttribute('aria-disabled',String(!targetPath));
     });
     btnCancelUpload.addEventListener('click', () => modalFileUpload.classList.remove('active'));
     modalFileUpload.addEventListener('click', e => {
         if (e.target === modalFileUpload) modalFileUpload.classList.remove('active');
     });
-    dropZone.addEventListener('click',    () => fileInput.click());
+    dropZone.addEventListener('click',e=>{if(e.target!==fileInput&&!uploadBusy)fileInput.click();});
+    dropZone.addEventListener('keydown',e=>{
+        if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!uploadBusy)fileInput.click();}
+    });
     dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
     dropZone.addEventListener('dragleave',() => dropZone.classList.remove('dragover'));
     dropZone.addEventListener('drop', e => {
         e.preventDefault(); dropZone.classList.remove('dragover');
-        if (e.dataTransfer.files.length > 0) handleFileUpload(e.dataTransfer.files[0]);
+        if(uploadBusy)return;
+        if(e.dataTransfer.files.length>1){
+            uploadStatus.textContent='Choose one file at a time here, or use Explorer to upload multiple files.';
+            uploadStatus.style.color='#ef4444';uploadProgress.hidden=true;
+            return;
+        }
+        if(e.dataTransfer.files.length)handleFileUpload(e.dataTransfer.files[0]);
     });
     fileInput.addEventListener('change', e => {
-        if (e.target.files.length > 0) handleFileUpload(e.target.files[0]);
+        if(e.target.files.length)handleFileUpload(e.target.files[0]);
+        fileInput.value='';
     });
 
     async function handleFileUpload(file) {
-        const tab = activeWorkspaceTab();
-        if (!tab) return;
-        const targetPath = tab.filePath.slice(0, tab.filePath.lastIndexOf('/'));
-        // Increased limit from 2MB to 150MB
+        if(uploadBusy)return;
+        const targetPath=uploadTargetPath;
+        uploadProgress.hidden=true;
+        if(!targetPath){
+            uploadStatus.textContent='Open a workspace file before uploading.';
+            uploadStatus.style.color='#ef4444';
+            return;
+        }
         const MAX_SIZE = 150 * 1024 * 1024;
         if (file.size > MAX_SIZE) {
             uploadStatus.textContent = 'File too large (max 150MB).';
@@ -488,36 +523,57 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        uploadStatus.textContent = `Uploading "${file.name}" (${formatFileSize(file.size)})...`;
-        uploadStatus.style.color = '#a1a1aa';
-
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-            const base64     = e.target.result.split(',')[1];
-            try {
-                const res  = await fetch('/api/fs/upload', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ userId, targetPath, fileContentBase64: base64, fileName: file.name })
+        uploadBusy=true;fileInput.disabled=true;
+        dropZone.setAttribute('aria-disabled','true');
+        uploadProgress.value=0;uploadProgress.hidden=false;
+        uploadStatus.textContent=`Reading "${file.name}" (${formatFileSize(file.size)})…`;
+        uploadStatus.style.color='#a1a1aa';
+        try{
+            const base64=await new Promise((resolve,reject)=>{
+                const reader=new FileReader();
+                reader.onload=()=>resolve(reader.result.split(',')[1]);
+                reader.onerror=()=>reject(new Error('Could not read this file.'));
+                reader.onabort=()=>reject(new Error('File reading was cancelled.'));
+                reader.readAsDataURL(file);
+            });
+            uploadStatus.textContent=`Uploading "${file.name}" · 0%`;
+            const data=await new Promise((resolve,reject)=>{
+                const xhr=new XMLHttpRequest();
+                xhr.open('POST','/api/fs/upload');
+                xhr.setRequestHeader('Content-Type','application/json');
+                xhr.upload.addEventListener('progress',event=>{
+                    if(!event.lengthComputable)return;
+                    const percent=Math.round(event.loaded/event.total*100);
+                    uploadProgress.value=percent;
+                    uploadStatus.textContent=percent<100?`Uploading "${file.name}" · ${percent}%`:`Saving "${file.name}" to cloud…`;
                 });
-                const data = await res.json();
-                if (data.success) {
-                    uploadStatus.textContent = `✓ "${file.name}" uploaded successfully.`;
-                    uploadStatus.style.color = '#10b981';
-                    setTimeout(() => modalFileUpload.classList.remove('active'), 2000);
-                } else {
-                    uploadStatus.textContent = 'Upload failed: ' + (data.error || 'unknown error');
-                    uploadStatus.style.color = '#ef4444';
-                }
-            } catch {
-                uploadStatus.textContent = 'Server connection error.';
-                uploadStatus.style.color = '#ef4444';
+                xhr.addEventListener('load',()=>{
+                    let result;
+                    try{result=JSON.parse(xhr.responseText);}catch{
+                        reject(new Error(xhr.status===413?'File is too large for this server. Try a smaller file.':`Upload failed (HTTP ${xhr.status}).`));
+                        return;
+                    }
+                    if(xhr.status<200||xhr.status>=300||!result?.success){
+                        reject(new Error(result?.error||`Upload failed (HTTP ${xhr.status}).`));
+                        return;
+                    }
+                    resolve(result);
+                });
+                xhr.addEventListener('error',()=>reject(new Error('Connection lost. Check the destination folder before retrying.')));
+                xhr.send(JSON.stringify({userId,targetPath,fileContentBase64:base64,fileName:file.name}));
+            });
+            if(data.success){
+                uploadProgress.value=100;
+                uploadStatus.textContent=`✓ "${file.name}" uploaded successfully.`;
+                uploadStatus.style.color='#10b981';
             }
-        };
-        reader.onerror = () => {
-            uploadStatus.textContent = 'Could not read file.';
-            uploadStatus.style.color = '#ef4444';
-        };
-        reader.readAsDataURL(file);
+        }catch(error){
+            uploadStatus.textContent=error?.message||'Upload failed.';
+            uploadStatus.style.color='#ef4444';uploadProgress.hidden=true;
+        }finally{
+            uploadBusy=false;fileInput.disabled=false;
+            dropZone.setAttribute('aria-disabled','false');
+        }
     }
 
     function formatFileSize(bytes) {
