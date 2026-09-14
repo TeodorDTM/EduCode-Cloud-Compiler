@@ -1,10 +1,22 @@
 const db = require('../models/db');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const { randomInt } = require('node:crypto');
+
+// Re-send the pending code; never insert another user or change their password.
+async function resendVerification(email) {
+    return new Promise((resolve, reject) => {
+        db.get('SELECT verification_code, is_verified FROM users WHERE email = ?', [email], (err, user) => {
+            if (err) return reject('Eroare bază de date.');
+            if (!user || user.is_verified || !user.verification_code) return resolve(null);
+            resolve(user.verification_code);
+        });
+    });
+}
 
 async function registerUser({ nume, prenume, email, telefon, scoala, parola }) {
     const hashedPassword = await bcrypt.hash(parola, 10);
-    const verificationCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const verificationCode = randomInt(100000, 1000000).toString();
 
     return new Promise((resolve, reject) => {
         const query = `INSERT INTO users (nume, prenume, email, telefon, scoala, parola_hash, verification_code)
@@ -26,14 +38,14 @@ async function verifyUser(email, code) {
             if (err) return reject('Eroare bază de date.');
             if (!user) return reject('Utilizatorul nu există.');
 
-            if (String(user.verification_code).trim() !== String(code).trim()) {
+            if (!user.verification_code || !/^\d{6}$/.test(String(code)) || String(user.verification_code) !== String(code)) {
                 return reject('Codul de verificare este incorect.');
             }
 
             db.run(`UPDATE users SET is_verified = 1, verification_code = NULL WHERE email = ?`, [email], function(updateErr) {
                 if (updateErr) return reject('Eroare la activarea contului.');
                 const token = jwt.sign({ userId: user.id, email }, process.env.JWT_SECRET, { expiresIn: '7d' });
-                resolve({ userId: user.id, token, name: user.nume, prenume: user.prenume, email: user.email });
+                resolve({ userId: user.id, token, name: user.nume, prenume: user.prenume, email: user.email, telefon: user.telefon || '', scoala: user.scoala || '' });
             });
         });
     });
@@ -74,7 +86,7 @@ async function forgotPassword(email) {
             if (!user) return reject('Nu există un cont asociat acestui email.');
             if (!user.is_verified) return reject('Contul nu este verificat.');
 
-            const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
+            const resetCode = randomInt(100000, 1000000).toString();
             const expires = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
             db.run(`UPDATE users SET reset_code = ?, reset_expires = ? WHERE email = ?`,
@@ -136,4 +148,4 @@ async function changePassword(userId, oldPassword, newPassword) {
     });
 }
 
-module.exports = { registerUser, verifyUser, loginUser, forgotPassword, resetPassword, updateProfile, changePassword };
+module.exports = { registerUser, verifyUser, loginUser, forgotPassword, resetPassword, updateProfile, changePassword, resendVerification };

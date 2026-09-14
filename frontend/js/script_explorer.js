@@ -3,6 +3,14 @@
 // ═══════════════════════════════════════════════
 let session      = null;
 const BASE_PATH  = '/home/student/workspace';
+const SPACES = {
+    workspace: { root: BASE_PATH, label: 'Workspace' },
+    cloud: { root: '/home/student/cloud', label: 'Cloud' }
+};
+function currentSpace(path = currentPath) {
+    return Object.values(SPACES).find(space => path === space.root || path.startsWith(space.root + '/'));
+}
+let directoryRequest = 0;
 let currentPath  = BASE_PATH;
 let navHistory   = [BASE_PATH];
 let navIndex     = 0;
@@ -138,18 +146,27 @@ window.addEventListener('DOMContentLoaded', ()=>{
 //  NAVIGATION
 // ═══════════════════════════════════════════════
 async function navigate(path, addToHistory=true){
+    if (!currentSpace(path) || path.split('/').includes('..')) return;
     if(addToHistory){navHistory=navHistory.slice(0,navIndex+1);navHistory.push(path);navIndex=navHistory.length-1;}
-    currentPath=path; selectedItem=null; hideDetails(); updateNavBtns(); renderBreadcrumbs();
+    currentPath=path; selectedItem=null; currentFiles=[]; hideDetails(); updateTb(); updateNavBtns(); renderBreadcrumbs();
+    document.querySelectorAll('[data-space]').forEach(button => {
+        const active = SPACES[button.dataset.space] === currentSpace();
+        button.classList.toggle('active', active);
+        if (active) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+    });
     await loadDirectory();
 }
 function updateNavBtns(){
     document.getElementById('btn-back').disabled    = navIndex<=0;
     document.getElementById('btn-forward').disabled = navIndex>=navHistory.length-1;
+    document.getElementById('btn-up').disabled = currentPath === currentSpace().root;
 }
 function renderBreadcrumbs(){
     const el=document.getElementById('breadcrumbs'); el.innerHTML='';
-    const parts=['workspace',...currentPath.replace(BASE_PATH,'').split('/').filter(Boolean)];
-    let build=BASE_PATH;
+    const space = currentSpace();
+    const parts=[space.label,...currentPath.slice(space.root.length).split('/').filter(Boolean)];
+    let build=space.root;
     parts.forEach((p,i)=>{
         if(i>0) build+='/'+p;
         const isLast=i===parts.length-1;
@@ -164,13 +181,15 @@ function renderBreadcrumbs(){
 //  LOAD & RENDER
 // ═══════════════════════════════════════════════
 async function loadDirectory(){
+    const request = ++directoryRequest;
     const ct=document.getElementById('file-content'); ct.innerHTML='<div class="exp-loading">Loading...</div>';
     try{
         const res=await fetch(`/api/fs/list?userId=${session.userId}&path=${encodeURIComponent(currentPath)}`);
         const data=await res.json();
+        if (request !== directoryRequest) return;
         if(data.success){currentFiles=data.files||[];renderFiles();}
-        else ct.innerHTML=`<div class="exp-empty"><p>Error: ${data.error||'Cannot read folder'}</p></div>`;
-    }catch{ct.innerHTML='<div class="exp-empty"><p>Connection error.</p></div>';}
+        else ct.innerHTML=`<div class="exp-empty"><p>Error: ${esc(data.error||'Cannot read folder')}</p></div>`;
+    }catch{if (request === directoryRequest) ct.innerHTML='<div class="exp-empty"><p>Connection error.</p></div>';}
 }
 
 function renderFiles(){
@@ -285,6 +304,10 @@ function openItem(f){
 //  TOOLBAR
 // ═══════════════════════════════════════════════
 function initToolbar(){
+    document.querySelectorAll('[data-space]').forEach(button => button.addEventListener('click', () => navigate(SPACES[button.dataset.space].root)));
+    document.getElementById('btn-up').addEventListener('click', () => {
+        if (currentPath !== currentSpace().root) navigate(currentPath.slice(0, currentPath.lastIndexOf('/')));
+    });
     document.getElementById('btn-back').addEventListener('click',    ()=>{if(navIndex>0){navIndex--;navigate(navHistory[navIndex],false);}});
     document.getElementById('btn-forward').addEventListener('click', ()=>{if(navIndex<navHistory.length-1){navIndex++;navigate(navHistory[navIndex],false);}});
     document.getElementById('btn-cut').addEventListener('click',    cutSelected);
@@ -668,7 +691,7 @@ function initKeyboard(){
         }
         const tag=document.activeElement.tagName.toLowerCase();
         if(tag==='input'||tag==='textarea')return;
-        if(e.altKey){if(e.key==='ArrowLeft'){e.preventDefault();document.getElementById('btn-back').click();}if(e.key==='ArrowRight'){e.preventDefault();document.getElementById('btn-forward').click();}return;}
+        if(e.altKey){if(e.key==='ArrowLeft'){e.preventDefault();document.getElementById('btn-back').click();}if(e.key==='ArrowRight'){e.preventDefault();document.getElementById('btn-forward').click();}if(e.key==='ArrowUp'){e.preventDefault();document.getElementById('btn-up').click();}return;}
         if(e.ctrlKey||e.metaKey){
             if(e.key==='x'){e.preventDefault();cutSelected();}if(e.key==='c'){e.preventDefault();copySelected();}
             if(e.key==='v'){e.preventDefault();pasteClipboard();}if(e.key==='z'){e.preventDefault();performUndo();}

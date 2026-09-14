@@ -11,12 +11,13 @@
         return 'text';
     }
     function fileInfo(filePath) {
-        if (typeof filePath !== 'string' || !filePath.startsWith(ROOT) || /[\x00-\x1f\\]/.test(filePath) || filePath.split('/').includes('..')) throw new Error('Invalid workspace path');
-        const parts = filePath.slice(ROOT.length).split('/').filter(p => p && p !== '.');
+        const fileRoot = [ROOT, '/home/student/cloud/'].find(prefix => typeof filePath === 'string' && filePath.startsWith(prefix));
+        if (!fileRoot || /[\x00-\x1f\\]/.test(filePath) || filePath.split('/').includes('..')) throw new Error('Invalid workspace path');
+        const parts = filePath.slice(fileRoot.length).split('/').filter(p => p && p !== '.');
         if (!parts.length) throw new Error('Select a file');
         const fileName = parts[parts.length - 1];
-        return { id: ROOT + parts.join('/'), filePath: ROOT + parts.join('/'), fileName,
-            kind:previewKind(fileName), projectName: parts.length > 1 ? parts[0] : '', language: languages[fileName.split('.').pop().toLowerCase()] || 'plaintext' };
+        return { id: fileRoot + parts.join('/'), filePath: fileRoot + parts.join('/'), fileName,
+            kind:previewKind(fileName), projectName: fileRoot === ROOT && parts.length > 1 ? parts[0] : '', language: languages[fileName.split('.').pop().toLowerCase()] || 'plaintext' };
     }
     function openRequest(search) {
         const params = new URLSearchParams(search);

@@ -5,6 +5,21 @@
    LAYOUT
 ═══════════════════════════════════════════════ */
 .exp-main { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+.exp-spaces { display:flex; gap:12px; padding:18px 18px 8px; flex-shrink:0; }
+.exp-space { display:flex; align-items:center; gap:12px; flex:1; max-width:300px; padding:14px 16px; border:1px solid var(--border, #27272a); border-radius:12px; background:var(--bg-panel, #14151b); color:var(--text-muted, #9ca3af); text-align:left; font:inherit; cursor:pointer; }
+.exp-space svg { width:26px; height:26px; flex-shrink:0; }
+.exp-space strong, .exp-space small { display:block; }
+.exp-space strong { font-size:14px; margin-bottom:4px; }
+.exp-space small { font-size:11px; }
+.exp-space:hover { border-color:#64748b; }
+.exp-space.active { color:var(--accent, #38bdf8); border-color:var(--accent, #38bdf8); background:rgba(56,189,248,.08); }
+.exp-space:focus-visible { outline:2px solid var(--accent, #38bdf8); outline-offset:3px; }
+@media (max-width:700px) {
+    .exp-spaces { gap:8px; padding:12px 10px 6px; }
+    .exp-space { padding:10px; gap:8px; }
+    .exp-actions-row { flex-wrap:wrap; gap:8px; }
+    .exp-actions-left { flex-wrap:wrap; }
+}
 
 /* ═══════════════════════════════════════════════
    ROW 1 — BUTOANE ACTIUNI (transparent, fara bar)

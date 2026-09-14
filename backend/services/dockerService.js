@@ -138,6 +138,7 @@ async function createContainerForUser(userId) {
             }
 
             await ensureDir(container, '/home/student/workspace');
+            await ensureDir(container, '/home/student/cloud');
             const info2 = await container.inspect();
             return info2.Id;
         }
@@ -155,6 +156,7 @@ async function createContainerForUser(userId) {
         await container.start();
         await waitUntilRunning(container, 12000);
         await ensureDir(container, '/home/student/workspace');
+        await ensureDir(container, '/home/student/cloud');
 
         const info = await container.inspect();
         console.log(`[Docker] Container creat si pornit: ${info.Id.slice(0,12)}`);
@@ -411,14 +413,14 @@ module.exports = {
 
 // ─── UPLOAD FILE TO CONTAINER (via Docker putArchive) ─────────
 // Folosim API-ul nativ Docker in loc de shell - mai sigur pt binare
-function buildTarBuffer(fileName, fileData) {
+function buildTarBuffer(fileName, fileData, uid, gid) {
     const BLOCK  = 512;
     const header = Buffer.alloc(BLOCK, 0);
 
     Buffer.from(fileName.slice(0, 99) + '\0',           'ascii').copy(header,   0);
     Buffer.from('0000644\0',                             'ascii').copy(header, 100);
-    Buffer.from('0000000\0',                             'ascii').copy(header, 108);
-    Buffer.from('0000000\0',                             'ascii').copy(header, 116);
+    Buffer.from(uid.toString(8).padStart(7, '0') + '\0', 'ascii').copy(header, 108);
+    Buffer.from(gid.toString(8).padStart(7, '0') + '\0', 'ascii').copy(header, 116);
     Buffer.from(fileData.length.toString(8).padStart(11,'0') + '\0', 'ascii').copy(header, 124);
     Buffer.from(Math.floor(Date.now()/1000).toString(8).padStart(11,'0') + '\0', 'ascii').copy(header, 136);
     header.fill(0x20, 148, 156);       // checksum placeholder = spaces
@@ -442,7 +444,11 @@ async function uploadFileToContainer(userId, targetPath, fileName, base64Content
     const container = docker.getContainer(`eccc-user-${userId}`);
     try {
         const fileData  = Buffer.from(base64Content, 'base64');
-        const tarBuffer = buildTarBuffer(fileName, fileData);
+        // Docker extracts as root; preserve the student ownership for later edits.
+        const uid = Number(await runCmd(container, 'id -u student'));
+        const gid = Number(await runCmd(container, 'id -g student'));
+        if (!Number.isInteger(uid) || !Number.isInteger(gid) || uid <= 0 || gid < 0) throw new Error('Cannot determine file owner');
+        const tarBuffer = buildTarBuffer(fileName, fileData, uid, gid);
 
         // Asiguram ca directorul tinta exista
         await ensureDir(container, targetPath);

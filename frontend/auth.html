@@ -1,162 +1,422 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EduCode Cloud Compiler | Auth</title>
-    <link rel="stylesheet" href="css/style_auth.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-</head>
-<body>
-<div class="main-wrapper">
-    <div class="auth-card">
+<!doctype html>
+<html lang="en" data-scene="begin">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in — EduCode Cloud Compiler</title>
+    <meta
+      name="description"
+      content="Sign in or create your EduCode Cloud Compiler account to write, compile and run C++ and Python in a dedicated Ubuntu 22.04 LTS environment."
+    />
+    <meta name="author" content="EduCode" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="assets/logo1.png" type="image/png" />
 
-        <div class="auth-left">
-            <img src="assets/logo1.png" alt="EduCode Cloud Compiler" id="brand-graphic">
-        </div>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+    <link rel="stylesheet" href="css/style_auth.css" />
+  </head>
 
-        <div class="auth-right">
+  <body>
+    <a class="skip-link" href="#auth-panel">Skip to form</a>
 
-            <div class="back-btn-container" id="back-btn-container">
-                <svg id="back-btn" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
-                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M19 12H5M12 19l-7-7 7-7"/>
-                </svg>
-            </div>
-
-            <!-- LOGIN -->
-            <div id="screen-login" class="auth-screen active">
-                <h2>Login to your account</h2>
-                <form id="form-login">
-                    <div class="input-group">
-                        <input type="email" id="login-email" placeholder="Email" required>
-                    </div>
-                    <div class="input-group">
-                        <input type="password" id="login-password" placeholder="Password" required>
-                    </div>
-                    <div id="login-error" class="error-msg"></div>
-                    <button type="submit" class="btn-primary" id="btn-login">Login</button>
-                </form>
-                <div class="auth-links">
-                    <p>Don't have an account? <span class="link" onclick="switchScreen('screen-register-1')">Register</span></p>
-                    <p><span class="link" onclick="switchScreen('screen-forgot')">Forgot your password?</span></p>
-                </div>
-            </div>
-
-            <!-- REGISTER STEP 1 -->
-            <div id="screen-register-1" class="auth-screen">
-                <h2>Create an account</h2>
-                <form id="form-register-1">
-                    <div class="input-row">
-                        <div class="input-group">
-                            <input type="text" id="reg-fname" placeholder="First Name" required>
-                        </div>
-                        <div class="input-group">
-                            <input type="text" id="reg-lname" placeholder="Last Name" required>
-                        </div>
-                    </div>
-                    <div class="input-group">
-                        <input type="email" id="reg-email" placeholder="Email" required>
-                    </div>
-                    <div class="input-group">
-                        <input type="tel" id="reg-phone" placeholder="Phone Number">
-                    </div>
-                    <div class="input-group">
-                        <input type="text" id="reg-school" placeholder="School" required>
-                    </div>
-                    <div id="reg1-error" class="error-msg"></div>
-                    <button type="submit" class="btn-primary">Next</button>
-                </form>
-                <div class="auth-links">
-                    <p>Already have an account? <span class="link" onclick="switchScreen('screen-login')">Login</span></p>
-                </div>
-            </div>
-
-            <!-- REGISTER STEP 2 -->
-            <div id="screen-register-2" class="auth-screen">
-                <h2>Create a password</h2>
-                <form id="form-register-2">
-                    <div class="input-group">
-                        <input type="password" id="reg-password" placeholder="Password (min. 6 characters)" required>
-                    </div>
-                    <div class="input-group">
-                        <input type="password" id="reg-password-confirm" placeholder="Retype Password" required>
-                    </div>
-                    <div id="reg2-error" class="error-msg"></div>
-                    <button type="submit" class="btn-primary" id="btn-register">Register</button>
-                </form>
-            </div>
-
-            <!-- VERIFY (register) -->
-            <div id="screen-verify" class="auth-screen">
-                <h2>Verify account</h2>
-                <p class="screen-subtitle">We sent a 6-digit code to <strong id="verify-email-display"></strong></p>
-                <form id="form-verify">
-                    <div class="input-group">
-                        <input type="text" id="verify-code" placeholder="— — — — — —" maxlength="6"
-                               class="center-text letter-spaced" required autocomplete="off">
-                    </div>
-                    <div id="verify-error" class="error-msg"></div>
-                    <button type="submit" class="btn-primary">Activate Account</button>
-                </form>
-                <div class="auth-links">
-                    <p><span class="link" id="resend-verify-btn">Resend code</span></p>
-                </div>
-            </div>
-
-            <!-- FORGOT PASSWORD -->
-            <div id="screen-forgot" class="auth-screen">
-                <h2>Forgot password?</h2>
-                <p class="screen-subtitle">Enter your email and we'll send you a reset code.</p>
-                <form id="form-forgot">
-                    <div class="input-group">
-                        <input type="email" id="forgot-email" placeholder="Email" required>
-                    </div>
-                    <div id="forgot-error" class="error-msg"></div>
-                    <button type="submit" class="btn-primary" id="btn-forgot">Send reset code</button>
-                </form>
-                <div class="auth-links">
-                    <p><span class="link" onclick="switchScreen('screen-login')">Back to Login</span></p>
-                </div>
-            </div>
-
-            <!-- RESET CODE VERIFY -->
-            <div id="screen-reset-verify" class="auth-screen">
-                <h2>Enter reset code</h2>
-                <p class="screen-subtitle">We sent a code to <strong id="reset-email-display"></strong></p>
-                <form id="form-reset-verify">
-                    <div class="input-group">
-                        <input type="text" id="reset-code" placeholder="— — — — — —" maxlength="6"
-                               class="center-text letter-spaced" required autocomplete="off">
-                    </div>
-                    <div id="reset-verify-error" class="error-msg"></div>
-                    <button type="submit" class="btn-primary">Verify Code</button>
-                </form>
-                <div class="auth-links">
-                    <p><span class="link" id="resend-reset-btn">Resend code</span></p>
-                </div>
-            </div>
-
-            <!-- NEW PASSWORD -->
-            <div id="screen-new-password" class="auth-screen">
-                <h2>Set new password</h2>
-                <p class="screen-subtitle">Choose a strong password for your account.</p>
-                <form id="form-new-password">
-                    <div class="input-group">
-                        <input type="password" id="new-password" placeholder="New Password (min. 6 characters)" required>
-                    </div>
-                    <div class="input-group">
-                        <input type="password" id="new-password-confirm" placeholder="Confirm New Password" required>
-                    </div>
-                    <div id="new-pass-error" class="error-msg"></div>
-                    <button type="submit" class="btn-primary" id="btn-set-password">Save New Password</button>
-                </form>
-            </div>
-
-        </div>
+    <!-- ============ Fixed backdrop (same language as index) ============ -->
+    <div class="backdrop" aria-hidden="true">
+      <div class="backdrop-base"></div>
+      <div class="illum-layer" data-illum></div>
+      <div class="grid-layer"></div>
+      <div class="noise-layer"></div>
+      <div class="backdrop-fade"></div>
     </div>
-</div>
 
-<script src="js/script_auth.js"></script>
-</body>
+    <header class="auth-header">
+      <a href="index.html" class="nav-brand" aria-label="EduCode home">
+        <span class="wordmark"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
+      </a>
+      <a class="header-back mono" href="index.html">
+        <span aria-hidden="true">←</span> BACK TO SITE
+      </a>
+    </header>
+
+    <main class="auth-main">
+      <div class="auth-shell">
+        <!-- ======================= Brand side ======================= -->
+        <aside class="auth-aside" aria-hidden="true">
+          <div class="aside-glow" data-drift-slow></div>
+
+          <p class="eyebrow eyebrow-sky">ACCESS — CLOUD WORKSPACE</p>
+          <h2 class="aside-title display-tight">
+            <span class="reveal-mask"><span class="reveal-line" data-reveal-line>Your</span></span>
+            <span class="reveal-mask"><span class="reveal-line" data-reveal-line>Code<span class="accent-sky">.</span></span></span>
+            <span class="reveal-mask"><span class="reveal-line" data-reveal-line>Anywhere<span class="accent-ember">.</span></span></span>
+          </h2>
+          <p class="aside-desc">
+            One account unlocks a dedicated Ubuntu 22.04 LTS environment with GCC and Python3 pre-installed.
+            Boots in under two seconds.
+          </p>
+
+          <div class="aside-terminal glass" data-parallax="0.5">
+            <div class="term-bar">
+              <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
+              <span class="term-title mono">educode@cloud: ~</span>
+            </div>
+            <pre class="term-body mono"><span class="muted-40">$</span> educode login
+<span class="accent-sky">→</span> allocating container ...
+<span class="accent-mint">✓</span> ubuntu 22.04 LTS ready
+<span class="muted-40">$</span> g++ main.cpp -o main &amp;&amp; ./main
+<span class="accent-mint">✓</span> exit 0 <span class="muted-40">— 41ms</span><span class="caret" aria-hidden="true"></span></pre>
+          </div>
+
+          <img class="aside-asset drift" src="assets/pycpp.png" alt="" width="512" height="512" data-parallax="0.9" />
+
+          <dl class="aside-meta">
+            <div><dt class="mono">RUNTIME</dt><dd>Ubuntu 22.04 LTS</dd></div>
+            <div><dt class="mono">LANGUAGES</dt><dd>C++ · Python3</dd></div>
+            <div><dt class="mono">BOOT</dt><dd>&lt; 2s</dd></div>
+          </dl>
+        </aside>
+
+        <!-- ======================= Form side ======================= -->
+        <section class="auth-panel glass" id="auth-panel" data-panel>
+          <div class="panel-top">
+            <div class="back-btn-container" id="back-btn-container" hidden>
+              <button type="button" id="back-btn" class="icon-btn" aria-label="Go back">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M19 12H5M12 19l-7-7 7-7" />
+                </svg>
+              </button>
+            </div>
+            <p class="panel-step mono" id="panel-step" aria-hidden="true"></p>
+          </div>
+
+          <!-- ---------------------- LOGIN ---------------------- -->
+          <div id="screen-login" class="auth-screen active" data-title="Sign in">
+            <header class="screen-head">
+              <p class="eyebrow eyebrow-mint">01 — SIGN IN</p>
+              <h1 class="screen-title display-tight">Welcome back<span class="accent-sky">.</span></h1>
+              <p class="screen-subtitle">Sign in to open your cloud workspace.</p>
+            </header>
+
+            <div class="social-row">
+              <button type="button" class="btn btn-outline btn-social magnetic" data-auth-provider="google">
+                <span class="btn-label">
+                  <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
+                    <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.42-1.73 4.16-5.5 4.16A6.26 6.26 0 0 1 12 5.74c1.6 0 2.68.68 3.29 1.26l2.68-2.58A9.6 9.6 0 0 0 12 2a10 10 0 1 0 0 20c5.77 0 9.58-4.06 9.58-9.77 0-.66-.07-1.16-.16-2.03H12Z" />
+                  </svg>
+                  Continue with Google
+                </span>
+              </button>
+              <button type="button" class="btn btn-outline btn-social magnetic" data-auth-provider="github">
+                <span class="btn-label">
+                  <svg class="social-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" width="18" height="18">
+                    <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.35c-2.23.49-2.7-1.07-2.7-1.07-.36-.93-.89-1.18-.89-1.18-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.88 2.34.67.07-.52.28-.88.51-1.08-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.13 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.11.16 1.93.08 2.13.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z" />
+                  </svg>
+                  Continue with GitHub
+                </span>
+              </button>
+            </div>
+
+            <div class="divider"><span class="mono">or continue with email</span></div>
+
+            <form id="form-login" novalidate>
+              <div class="field">
+                <label for="login-email">Email</label>
+                <input type="email" id="login-email" name="email" autocomplete="email" placeholder="you@school.edu" required />
+              </div>
+              <div class="field">
+                <div class="field-head">
+                  <label for="login-password">Password</label>
+                  <button type="button" class="link-btn" data-goto-screen="screen-forgot">Forgot password?</button>
+                </div>
+                <div class="field-control">
+                  <input type="password" id="login-password" name="password" autocomplete="current-password" placeholder="••••••••" required />
+                  <button type="button" class="reveal-btn" data-toggle-password="login-password" aria-label="Show password" aria-pressed="false"></button>
+                </div>
+              </div>
+              <p id="login-error" class="error-msg" role="alert" aria-live="polite"></p>
+              <button type="submit" class="btn btn-primary btn-block magnetic" id="btn-login">
+                <span class="btn-label">Sign in <span class="mono" aria-hidden="true">→</span></span>
+              </button>
+            </form>
+
+            <p class="screen-foot">
+              Don't have an account?
+              <button type="button" class="link-btn" data-goto-screen="screen-register-1">Register</button>
+            </p>
+          </div>
+
+          <!-- ------------------ REGISTER — STEP 1 ------------------ -->
+          <div id="screen-register-1" class="auth-screen" data-title="Create account" data-step="1">
+            <header class="screen-head">
+              <p class="eyebrow eyebrow-sky">02 — REGISTER</p>
+              <h1 class="screen-title display-tight">Create your account<span class="accent-sky">.</span></h1>
+              <p class="screen-subtitle">Start with the basics. It takes less than a minute.</p>
+            </header>
+
+            <div class="progress" aria-hidden="true">
+              <span class="progress-dot" data-progress-dot="1"></span>
+              <span class="progress-bar"><span class="progress-fill" data-progress-fill></span></span>
+              <span class="progress-dot" data-progress-dot="2"></span>
+            </div>
+
+            <div class="social-row">
+              <button type="button" class="btn btn-outline btn-social magnetic" data-auth-provider="google">
+                <span class="btn-label">
+                  <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
+                    <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.42-1.73 4.16-5.5 4.16A6.26 6.26 0 0 1 12 5.74c1.6 0 2.68.68 3.29 1.26l2.68-2.58A9.6 9.6 0 0 0 12 2a10 10 0 1 0 0 20c5.77 0 9.58-4.06 9.58-9.77 0-.66-.07-1.16-.16-2.03H12Z" />
+                  </svg>
+                  Google
+                </span>
+              </button>
+              <button type="button" class="btn btn-outline btn-social magnetic" data-auth-provider="github">
+                <span class="btn-label">
+                  <svg class="social-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" width="18" height="18">
+                    <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.35c-2.23.49-2.7-1.07-2.7-1.07-.36-.93-.89-1.18-.89-1.18-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.88 2.34.67.07-.52.28-.88.51-1.08-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.13 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.11.16 1.93.08 2.13.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z" />
+                  </svg>
+                  GitHub
+                </span>
+              </button>
+            </div>
+
+            <div class="divider"><span class="mono">or continue with email</span></div>
+
+            <form id="form-register-1" novalidate>
+              <div class="field-row">
+                <div class="field">
+                  <label for="reg-fname">First name</label>
+                  <input type="text" id="reg-fname" name="given-name" autocomplete="given-name" placeholder="Ada" required />
+                </div>
+                <div class="field">
+                  <label for="reg-lname">Last name</label>
+                  <input type="text" id="reg-lname" name="family-name" autocomplete="family-name" placeholder="Lovelace" required />
+                </div>
+              </div>
+              <div class="field">
+                <label for="reg-email">Email</label>
+                <input type="email" id="reg-email" name="email" autocomplete="email" placeholder="you@school.edu" required />
+              </div>
+              <div class="field">
+                <label for="reg-phone">Phone number <span class="label-hint mono">OPTIONAL</span></label>
+                <input type="tel" id="reg-phone" name="tel" autocomplete="tel" placeholder="+40 700 000 000" />
+              </div>
+              <div class="field">
+                <label for="reg-school">School</label>
+                <input type="text" id="reg-school" name="organization" autocomplete="organization" placeholder="Your school or university" required />
+              </div>
+              <p id="reg1-error" class="error-msg" role="alert" aria-live="polite"></p>
+              <button type="submit" class="btn btn-primary btn-block magnetic" id="btn-register-continue">
+                <span class="btn-label">Continue <span class="mono" aria-hidden="true">→</span></span>
+              </button>
+            </form>
+
+            <p class="screen-foot">
+              Already have an account?
+              <button type="button" class="link-btn" data-goto-screen="screen-login">Sign in</button>
+            </p>
+          </div>
+
+          <!-- ------------------ REGISTER — STEP 2 ------------------ -->
+          <div id="screen-register-2" class="auth-screen" data-title="Create password" data-step="2">
+            <header class="screen-head">
+              <p class="eyebrow eyebrow-sky">02 — REGISTER</p>
+              <h1 class="screen-title display-tight">Secure it<span class="accent-sky">.</span></h1>
+              <p class="screen-subtitle">Choose a password for your workspace.</p>
+            </header>
+
+            <div class="progress" aria-hidden="true">
+              <span class="progress-dot" data-progress-dot="1"></span>
+              <span class="progress-bar"><span class="progress-fill" data-progress-fill></span></span>
+              <span class="progress-dot" data-progress-dot="2"></span>
+            </div>
+
+            <form id="form-register-2" novalidate>
+              <div class="field">
+                <label for="reg-password">Password</label>
+                <div class="field-control">
+                  <input type="password" id="reg-password" name="new-password" autocomplete="new-password" placeholder="At least 6 characters" required data-strength-input />
+                  <button type="button" class="reveal-btn" data-toggle-password="reg-password" aria-label="Show password" aria-pressed="false"></button>
+                </div>
+                <div class="strength" data-strength aria-hidden="true">
+                  <span class="strength-track"><span class="strength-fill" data-strength-fill></span></span>
+                  <span class="strength-label mono" data-strength-label>—</span>
+                </div>
+                <p class="field-hint">A mix of length, letters, numbers and symbols is strongest.</p>
+              </div>
+              <div class="field">
+                <label for="reg-password-confirm">Confirm password</label>
+                <div class="field-control">
+                  <input type="password" id="reg-password-confirm" name="confirm-password" autocomplete="new-password" placeholder="Repeat your password" required />
+                  <button type="button" class="reveal-btn" data-toggle-password="reg-password-confirm" aria-label="Show password" aria-pressed="false"></button>
+                </div>
+              </div>
+              <p id="reg2-error" class="error-msg" role="alert" aria-live="polite"></p>
+              <button type="submit" class="btn btn-primary btn-block magnetic" id="btn-register">
+                <span class="btn-label">Create account <span class="mono" aria-hidden="true">→</span></span>
+              </button>
+              <button type="button" class="btn btn-ghost btn-block" data-goto-screen="screen-register-1">
+                <span class="btn-label"><span class="mono" aria-hidden="true">←</span> Back</span>
+              </button>
+            </form>
+          </div>
+
+          <!-- ---------------------- VERIFY ---------------------- -->
+          <div id="screen-verify" class="auth-screen" data-title="Verify account">
+            <header class="screen-head">
+              <p class="eyebrow eyebrow-mint">03 — VERIFY</p>
+              <h1 class="screen-title display-tight">Check your inbox<span class="accent-mint">.</span></h1>
+              <p class="screen-subtitle">
+                Enter the 6-digit code sent to <strong id="verify-email-display" class="email-display">your email address</strong>
+              </p>
+            </header>
+
+            <form id="form-verify" novalidate>
+              <div class="field">
+                <label for="verify-code">Verification code</label>
+                <div class="code-field">
+                  <input
+                    type="text" id="verify-code" name="one-time-code" inputmode="numeric" autocomplete="one-time-code"
+                    maxlength="6" pattern="[0-9]{6}" spellcheck="false" aria-describedby="verify-code-hint" required
+                    data-code-input
+                  />
+                  <span class="code-cells" aria-hidden="true">
+                    <span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span>
+                    <span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span>
+                  </span>
+                </div>
+                <p class="field-hint" id="verify-code-hint">Paste the whole code — it will fill in automatically.</p>
+              </div>
+              <p id="verify-error" class="error-msg" role="alert" aria-live="polite"></p>
+              <button type="submit" class="btn btn-primary btn-block magnetic" id="btn-verify">
+                <span class="btn-label">Verify account <span class="mono" aria-hidden="true">→</span></span>
+              </button>
+              <button type="button" class="btn btn-ghost btn-block" id="resend-verify-btn">
+                <span class="btn-label">Resend code</span>
+              </button>
+            </form>
+
+            <p class="screen-foot">
+              <button type="button" class="link-btn" data-goto-screen="screen-login">Back to sign in</button>
+            </p>
+          </div>
+
+          <!-- ------------------- FORGOT PASSWORD ------------------- -->
+          <div id="screen-forgot" class="auth-screen" data-title="Forgot password">
+            <header class="screen-head">
+              <p class="eyebrow eyebrow-ember">04 — RECOVERY</p>
+              <h1 class="screen-title display-tight">Forgot password<span class="accent-ember">?</span></h1>
+              <p class="screen-subtitle">Enter your email and we'll send a reset code.</p>
+            </header>
+
+            <form id="form-forgot" novalidate>
+              <div class="field">
+                <label for="forgot-email">Email</label>
+                <input type="email" id="forgot-email" name="email" autocomplete="email" placeholder="you@school.edu" required />
+              </div>
+              <p id="forgot-error" class="error-msg" role="alert" aria-live="polite"></p>
+              <button type="submit" class="btn btn-primary btn-block magnetic" id="btn-forgot">
+                <span class="btn-label">Send reset code <span class="mono" aria-hidden="true">→</span></span>
+              </button>
+            </form>
+
+            <p class="screen-foot">
+              <button type="button" class="link-btn" data-goto-screen="screen-login">Back to sign in</button>
+            </p>
+          </div>
+
+          <!-- -------------------- RESET CODE -------------------- -->
+          <div id="screen-reset-verify" class="auth-screen" data-title="Reset code">
+            <header class="screen-head">
+              <p class="eyebrow eyebrow-ember">04 — RECOVERY</p>
+              <h1 class="screen-title display-tight">Enter reset code<span class="accent-ember">.</span></h1>
+              <p class="screen-subtitle">
+                We sent a code to <strong id="reset-email-display" class="email-display">your email address</strong>
+              </p>
+            </header>
+
+            <form id="form-reset-verify" novalidate>
+              <div class="field">
+                <label for="reset-code">Reset code</label>
+                <div class="code-field">
+                  <input
+                    type="text" id="reset-code" name="one-time-code" inputmode="numeric" autocomplete="one-time-code"
+                    maxlength="6" pattern="[0-9]{6}" spellcheck="false" aria-describedby="reset-code-hint" required
+                    data-code-input
+                  />
+                  <span class="code-cells" aria-hidden="true">
+                    <span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span>
+                    <span class="code-cell"></span><span class="code-cell"></span><span class="code-cell"></span>
+                  </span>
+                </div>
+                <p class="field-hint" id="reset-code-hint">Paste the whole code — it will fill in automatically.</p>
+              </div>
+              <p id="reset-verify-error" class="error-msg" role="alert" aria-live="polite"></p>
+              <button type="submit" class="btn btn-primary btn-block magnetic" id="btn-reset-verify">
+                <span class="btn-label">Continue <span class="mono" aria-hidden="true">→</span></span>
+              </button>
+              <button type="button" class="btn btn-ghost btn-block" id="resend-reset-btn">
+                <span class="btn-label">Resend code</span>
+              </button>
+            </form>
+
+            <p class="screen-foot">
+              <button type="button" class="link-btn" data-goto-screen="screen-forgot">Back</button>
+            </p>
+          </div>
+
+          <!-- -------------------- NEW PASSWORD -------------------- -->
+          <div id="screen-new-password" class="auth-screen" data-title="New password">
+            <header class="screen-head">
+              <p class="eyebrow eyebrow-ember">04 — RECOVERY</p>
+              <h1 class="screen-title display-tight">Set a new password<span class="accent-sky">.</span></h1>
+              <p class="screen-subtitle">Choose a strong password for your account.</p>
+            </header>
+
+            <form id="form-new-password" novalidate>
+              <div class="field">
+                <label for="new-password">New password</label>
+                <div class="field-control">
+                  <input type="password" id="new-password" name="new-password" autocomplete="new-password" placeholder="At least 6 characters" required data-strength-input />
+                  <button type="button" class="reveal-btn" data-toggle-password="new-password" aria-label="Show password" aria-pressed="false"></button>
+                </div>
+                <div class="strength" data-strength aria-hidden="true">
+                  <span class="strength-track"><span class="strength-fill" data-strength-fill></span></span>
+                  <span class="strength-label mono" data-strength-label>—</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="new-password-confirm">Confirm new password</label>
+                <div class="field-control">
+                  <input type="password" id="new-password-confirm" name="confirm-password" autocomplete="new-password" placeholder="Repeat your new password" required />
+                  <button type="button" class="reveal-btn" data-toggle-password="new-password-confirm" aria-label="Show password" aria-pressed="false"></button>
+                </div>
+              </div>
+              <p id="new-pass-error" class="error-msg" role="alert" aria-live="polite"></p>
+              <button type="submit" class="btn btn-primary btn-block magnetic" id="btn-set-password">
+                <span class="btn-label">Save password <span class="mono" aria-hidden="true">→</span></span>
+              </button>
+            </form>
+
+            <p class="screen-foot">
+              <button type="button" class="link-btn" data-goto-screen="screen-login">Back to sign in</button>
+            </p>
+          </div>
+
+          <p class="panel-legal mono">
+            <a href="index.html">← educode.cloud</a>
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script>
+    <script src="js/auth-ui.js" defer></script>
+    <script src="js/session.js" defer></script>
+    <script src="js/script_auth.js" defer></script>
+  </body>
 </html>

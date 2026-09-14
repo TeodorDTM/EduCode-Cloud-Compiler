@@ -151,6 +151,9 @@ function createTab(forcedLabel, forcedId, savedSessionId) {
     const panelEl = document.createElement('div');
     panelEl.className  = 'term-panel';
     panelEl.dataset.id = id;
+    const terminalSurface = document.createElement('div');
+    terminalSurface.className = 'term-surface';
+    panelEl.appendChild(terminalSurface);
     document.getElementById('term-panels-wrap').appendChild(panelEl);
 
     // xterm.js
@@ -232,7 +235,7 @@ function switchTab(id) {
     tab.panelEl.classList.add('active');
     tab.tabEl.classList.add('active');
 
-    if (!tab.term.element) tab.term.open(tab.panelEl);
+    if (!tab.term.element) tab.term.open(tab.panelEl.querySelector('.term-surface'));
 
     // Multiple fit calls: panel must be visible before fit calculates size
     requestAnimationFrame(() => {

@@ -5,3 +5,5 @@ data/
 Thumbs.db
 /tests/
 /IMPLEMENTATION.md
+/FILE_SUPPORT.md
+/AUTH_UI_INTEGRATION.md

@@ -7,7 +7,7 @@ require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const db             = require('./models/db');
 const authMiddleware = require('./middleware/auth');
 const {
-    registerUser, verifyUser, loginUser,
+    registerUser, verifyUser, loginUser, resendVerification,
     forgotPassword, resetPassword, updateProfile, changePassword
 } = require('./controllers/authController');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('./services/emailService');
@@ -37,11 +37,36 @@ app.post('/api/register', async (req, res) => {
     const { nume, prenume, email, telefon, scoala, parola } = req.body;
     if (!nume || !prenume || !email || !scoala || !parola)
         return res.status(400).json({ success: false, error: 'Câmpurile obligatorii lipsesc.' });
+    if (typeof parola !== 'string' || parola.length < 6)
+        return res.status(400).json({ success: false, error: 'Parola trebuie să aibă minim 6 caractere.' });
     try {
         const result = await registerUser({ nume, prenume, email, telefon, scoala, parola });
         await sendVerificationEmail(email, result.verificationCode);
         res.json({ success: true });
     } catch (err) { res.status(400).json({ success: false, error: String(err) }); }
+});
+
+const verificationResends = new Map();
+app.post('/api/resend-verification', async (req, res) => {
+    const email = req.body?.email;
+    if (typeof email !== 'string' || !email.trim() || email.length > 254)
+        return res.status(400).json({ success: false, error: 'Email invalid.' });
+    const now = Date.now();
+    for (const [key, expires] of verificationResends) {
+        if (expires <= now) verificationResends.delete(key);
+    }
+    const target = email.trim();
+    const key = target.toLowerCase();
+    if (verificationResends.has(key))
+        return res.status(429).json({ success: false, error: 'Așteaptă un minut înainte de a solicita un cod nou.' });
+    verificationResends.set(key, now + 60000);
+    try {
+        const code = await resendVerification(target);
+        if (code) await sendVerificationEmail(target, code);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(400).json({ success: false, error: String(err) });
+    }
 });
 
 app.post('/api/verify', async (req, res) => {

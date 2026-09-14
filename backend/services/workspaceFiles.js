@@ -1,13 +1,15 @@
 const path = require('node:path').posix;
 
 const ROOT = '/home/student/workspace';
+const CLOUD_ROOT = '/home/student/cloud';
 function validateFilePath(value) {
+    const root = [ROOT, CLOUD_ROOT].find(root => typeof value === 'string' && value.startsWith(root + '/'));
     if (typeof value !== 'string' || /[\x00-\x1f\\]/.test(value) ||
-        !value.startsWith(ROOT + '/') || value.split('/').includes('..')) {
+        !root || value.split('/').includes('..')) {
         throw new Error('Invalid workspace file path');
     }
     const normalized = path.normalize(value);
-    if (!normalized.startsWith(ROOT + '/') || normalized.endsWith('/')) throw new Error('Invalid workspace file path');
+    if (!normalized.startsWith(root + '/') || normalized.endsWith('/')) throw new Error('Invalid workspace file path');
     return normalized;
 }
 
