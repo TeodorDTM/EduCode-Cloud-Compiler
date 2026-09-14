@@ -9,6 +9,7 @@
     let resetEmail = '';
     let resetCode = '';
     let busy = false;
+    let oauthLink = false;
 
     // Explicit visual previews never make requests or save a session.
     if (new URLSearchParams(location.search).get('preview') === '1') return;
@@ -113,6 +114,10 @@
     });
 
     submit('form-login', 'btn-login', 'login-error', async () => {
+        if (oauthLink) {
+            finishLogin(await post('/api/oauth/complete', { password: $('login-password').value }));
+            return;
+        }
         const email = value('login-email');
         try {
             const data = await post('/api/login', { email, parola: $('login-password').value });
@@ -181,8 +186,40 @@
 
     document.querySelectorAll('[data-auth-provider]').forEach(button => {
         button.addEventListener('click', () => {
-            const errorId = ui.currentScreen === 'screen-register-1' ? 'reg1-error' : 'login-error';
-            ui.setError(errorId, 'Social sign-in is not available yet. Please use email and password.');
+            if (busy) return;
+            const provider = button.dataset.authProvider;
+            if (provider === 'google' || provider === 'github') window.location.href = `/api/oauth/${provider}/start`;
         });
     });
+    document.querySelectorAll('[data-goto-screen]').forEach(button => button.addEventListener('click', () => {
+        if (busy) return;
+        oauthLink = false;
+        $('login-email').readOnly = false;
+    }));
+
+    const params = new URLSearchParams(location.search);
+    if (params.has('oauth_error')) {
+        ui.showScreen('screen-login');
+        const messages = {
+            configuration: 'This sign-in provider is not configured yet. Please use email and password.',
+            cancelled: 'Sign-in was cancelled. You can try again.',
+            failed: 'Provider sign-in failed or expired. Please retry and allow access to your verified email.'
+        };
+        ui.setError('login-error', messages[params.get('oauth_error')] || messages.failed);
+        window.history.replaceState(null, '', 'auth.html');
+    }
+    if (params.get('oauth') === 'complete') {
+        ui.showScreen('screen-login');
+        window.history.replaceState(null, '', 'auth.html');
+        run('btn-login', 'login-error', async () => {
+            const data = await post('/api/oauth/complete', {});
+            if (data.requiresPassword) {
+                oauthLink = true;
+                $('login-email').value = data.email;
+                $('login-email').readOnly = true;
+                $('login-password').value = '';
+                ui.setSuccess('login-error', 'An account already uses this email. Enter its existing password to connect this provider. If needed, use Forgot password first.');
+            } else finishLogin(data);
+        });
+    }
 })();

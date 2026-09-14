@@ -29,6 +29,7 @@ const io     = new Server(server, { cors: { origin: '*' } });
 // A 150 MiB upload becomes 200 MiB of base64, plus its JSON metadata.
 app.use(express.json({ limit: '201mb' }));
 app.use(express.static(path.join(__dirname, '../frontend')));
+app.use('/api/oauth', require('./services/oauthService').createOAuthRouter({ db, createContainerForUser }));
 
 // ═══════════════════════════════════════════════════════════════
 //  AUTH
@@ -161,6 +162,7 @@ app.delete('/api/account/:userId', authMiddleware, async (req, res) => {
         // 2. Stergem datele din DB
         db.run(`DELETE FROM projects WHERE user_id = ?`, [userId]);
         db.run(`DELETE FROM user_settings WHERE user_id = ?`, [userId]);
+        db.run(`DELETE FROM oauth_identities WHERE user_id = ?`, [userId]);
         db.run(`DELETE FROM users WHERE id = ?`, [userId], function(err) {
             if (err) return res.status(500).json({ success: false, error: err.message });
             res.json({ success: true });
