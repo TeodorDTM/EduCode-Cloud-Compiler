@@ -71,6 +71,21 @@ html {
   background-color: var(--background);
   color-scheme: dark;
   overflow-x: clip;
+  scrollbar-width: thin;
+  scrollbar-color: oklch(0.55 0.008 260 / 0.4) var(--background);
+}
+html::-webkit-scrollbar { width: 6px; }
+html::-webkit-scrollbar-track { background: var(--background); }
+html::-webkit-scrollbar-thumb {
+  background: oklch(0.55 0.008 260 / 0.4);
+  border: 1px solid var(--background);
+  border-radius: 8px;
+}
+html::-webkit-scrollbar-thumb:hover { background: oklch(0.65 0.008 260 / 0.6); }
+html::-webkit-scrollbar-button { display: none; }
+@supports selector(::-webkit-scrollbar) {
+  /* Let the narrow custom thumb and its hover state take precedence. */
+  html { scrollbar-width: auto; scrollbar-color: auto; }
 }
 html.reduce-motion {
   scroll-behavior: smooth;

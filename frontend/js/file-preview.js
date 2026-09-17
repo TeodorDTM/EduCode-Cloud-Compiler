@@ -129,6 +129,7 @@ async function showFilePreview(tab, force = false) {
                 select.onchange = () => { tab.previewState.sheet = Number(select.value); table.style.zoom = 1; render(); resize(); content.scrollTo(0,0); };
                 const note = document.createElement('p'); note.textContent = 'Preview: up to 50 sheets, 500 rows and 100 columns per sheet. Values only; formulas are not recalculated.';
                 toolbar.append(select); content.append(table); footer.textContent = note.textContent + ' · Ctrl + scroll to zoom'; render(); resize();
+                window.EduSelect?.enhance(select, {signal:controller.signal, compact:true});
             }
         }
     } catch (e) { if (generation === previewGeneration && !controller.signal.aborted) message(e.message,true); }

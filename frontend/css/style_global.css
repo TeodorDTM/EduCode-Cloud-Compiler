@@ -64,6 +64,64 @@ body {
     z-index: 0; pointer-events: none;
 }
 
+/* ── Shared static backdrop (Home, Explorer, Settings, Terminal) ── */
+.home-backdrop,
+.page-backdrop {
+    position: fixed;
+    inset: 44px 0 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+}
+.home-backdrop .home-illum,
+.page-backdrop .home-illum {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 50% 65% at 86% 12%, #8070980e, transparent 75%);
+}
+.home-backdrop .home-light,
+.page-backdrop .home-light {
+    position: absolute;
+    pointer-events: none;
+    filter: blur(55px);
+}
+.home-backdrop .home-light-cool,
+.page-backdrop .home-light-cool {
+    top: -110px;
+    right: 8%;
+    width: 650px;
+    height: 270px;
+    transform: rotate(-24deg) skewX(-18deg);
+    border-radius: 25% 60% 35% 65%;
+    background: linear-gradient(115deg, transparent 12%, #527fb52b 44%, #aba0c42a 65%, transparent 91%);
+}
+.home-backdrop .home-light-warm,
+.page-backdrop .home-light-warm {
+    top: 140px;
+    right: -160px;
+    width: 500px;
+    height: 185px;
+    transform: rotate(-38deg) skewX(20deg);
+    border-radius: 60% 20% 65% 30%;
+    background: linear-gradient(115deg, transparent, #b79c7b1c 48%, #ab8fbc19 66%, transparent);
+}
+.home-backdrop .home-grid-layer,
+.page-backdrop .home-grid-layer {
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(#bcbcc70d 1px, transparent 1px), linear-gradient(90deg, #bcbcc70d 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse 85% 90% at 78% 0%, #000, transparent 85%);
+    -webkit-mask-image: radial-gradient(ellipse 85% 90% at 78% 0%, #000, transparent 85%);
+}
+.home-backdrop .home-noise,
+.page-backdrop .home-noise {
+    position: absolute;
+    inset: 0;
+    opacity: .035;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.6'/%3E%3C/svg%3E");
+}
+
 /* ══════════════════════════════════════════════════════════════
    TOP NAV — bara orizontală de sus
    Referință terminal: #1e212b background, 44px înălțime

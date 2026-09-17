@@ -110,12 +110,16 @@ async function initWorkspace() {
     });
     // The selector stays inside the editor area so navigation and terminal remain usable.
     try {
-        const response = await fetch(`/api/projects/${session.userId}`);
+        const response = await fetch(`/api/projects/${session.userId}`, {headers:getAuthHeaders()});
         const data = await response.json();
         for (const project of data.projects || []) {
             const link = document.createElement('a');
             link.textContent = project.title;
-            link.href = `workspace.html?${new URLSearchParams({name:project.title, lang:project.lang})}`;
+            const params = new URLSearchParams({name:project.title, lang:project.lang});
+            const main = {python:'main.py', cpp:'main.cpp', c:'main.c'}[project.lang];
+            if (project.path && main) params.set('file', `${project.path}/${main}`);
+            link.href = `workspace.html?${params}`;
+            if (project.path) link.title = project.path;
             document.getElementById('ws-project-list').appendChild(link);
         }
     } catch { /* Home remains available if project listing fails. */ }

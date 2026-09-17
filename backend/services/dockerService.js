@@ -2,6 +2,7 @@ const Docker = require('dockerode');
 const docker = new Docker();
 const { accessFile, validateFilePath, mainFile } = require('./workspaceFiles');
 const posix = require('node:path').posix;
+const { WORKSPACE_ROOT, validateProjectDirectory, validateProjectName, accessProjectDirectory } = require('./projectDirectories');
 
 // ═══════════════════════════════════════════════════════════════
 //  HELPERS
@@ -191,14 +192,15 @@ async function removeContainerForUser(userId) {
 // ═══════════════════════════════════════════════════════════════
 //  TERMINAL STREAM
 // ═══════════════════════════════════════════════════════════════
-async function getContainerStream(userId, projectName) {
+async function getContainerStream(userId, projectName, projectPath) {
     const containerName = `eccc-user-${userId}`;
     const container     = docker.getContainer(containerName);
-    const workPath      = projectName
+    const workPath      = projectPath ? validateProjectDirectory(projectPath) : projectName
         ? posix.dirname(mainFile(projectName, 'python'))
         : `/home/student/workspace`;
 
-    await ensureDir(container, workPath);
+    if (projectPath) await accessProjectDirectory(container, 'inspect', { path: workPath });
+    else await ensureDir(container, workPath);
 
     // Read the user's interactive configuration in the actual shell, not in a
     // parent whose non-exported PS1/aliases disappear when it execs another Bash.
@@ -237,21 +239,28 @@ PS1='\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 // ═══════════════════════════════════════════════════════════════
 //  PROJECT
 // ═══════════════════════════════════════════════════════════════
-async function setupProjectInContainer(userId, projectName, lang) {
+async function setupProjectInContainer(userId, projectName, lang, destination = WORKSPACE_ROOT) {
+    validateProjectName(projectName);
+    destination = validateProjectDirectory(destination);
+    const filePath = mainFile(projectName, lang, `${destination}/${projectName}`);
     const container = docker.getContainer(`eccc-user-${userId}`);
-    const ext       = lang === 'python' ? 'py' : (lang === 'cpp' ? 'cpp' : 'c');
-    const workPath  = `/home/student/workspace/${projectName}`;
     const template  = lang === 'python'
         ? `def main():\n    print("Hello from EduCode!")\n\nif __name__ == "__main__":\n    main()`
         : lang === 'cpp'
             ? `#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "Hello from EduCode!" << endl;\n    return 0;\n}`
             : `#include <stdio.h>\n\nint main() {\n    printf("Hello from EduCode!\\n");\n    return 0;\n}`;
 
-    const b64 = Buffer.from(template).toString('base64');
-    await runCmd(container,
-        `mkdir -p "${workPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${workPath}/main.${ext}"`
-    );
+    await accessProjectDirectory(container, 'create', { path: destination, name: projectName, fileName: posix.basename(filePath), content: template });
     console.log(`[Docker] Project "${projectName}" (${lang}) setup OK`);
+    return { path: posix.dirname(filePath), filePath };
+}
+
+async function listProjectDestinations(userId, destination = WORKSPACE_ROOT) {
+    return accessProjectDirectory(docker.getContainer(`eccc-user-${userId}`), 'list', { path: destination });
+}
+
+async function createProjectFolder(userId, destination, name) {
+    return accessProjectDirectory(docker.getContainer(`eccc-user-${userId}`), 'mkdir', { path: destination, name });
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -402,6 +411,7 @@ async function mkdirInContainer(userId, path) {
 }
 
 module.exports = {
+    listProjectDestinations, createProjectFolder,
     createContainerForUser, removeContainerForUser,
     getContainerStream, setupProjectInContainer,
     runCodeInteractive, checkSyntaxInContainer,

@@ -71,6 +71,7 @@ function renderAudioPreview(buffer, {content, signal, fileName, mimeType = '', v
     const status = document.createElement('p'); status.className = 'ws-audio-status'; status.setAttribute('role','status');
     const help = document.createElement('p'); help.className = 'ws-audio-help'; help.textContent = 'Click the waveform to seek · Ctrl / ⌘ + scroll: zoom · Shift + scroll: pan · Space: play/pause · ← / →: 5 seconds · M: mute';
     card.append(audio, header, waveToolbar, wave, timeline, controls, status, help); content.replaceChildren(card);
+    const speedPicker = window.EduSelect?.enhance(speed, {signal:lifetime.signal, compact:true});
     const duration = () => Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
     function saveState() {
         if (restoredPosition) viewState.time = Math.max(0,audio.currentTime || 0);
@@ -218,7 +219,7 @@ function renderAudioPreview(buffer, {content, signal, fileName, mimeType = '', v
     for (const event of ['play','pause','ended']) listen(audio,event,updatePlayback);
     for (const event of ['timeupdate','seeked']) listen(audio,event,() => { updateTimeline(); saveState(); });
     listen(audio,'volumechange',() => { updateVolume(); saveState(); });
-    listen(audio,'ratechange',() => { speed.value = String(audio.playbackRate); saveState(); });
+    listen(audio,'ratechange',() => { speed.value = String(audio.playbackRate); speedPicker?.sync(); saveState(); });
     listen(audio,'waiting',() => { if (!audio.paused) status.textContent = 'Buffering audio…'; });
     listen(audio,'playing',() => { status.textContent = ''; });
     listen(audio,'error',() => {

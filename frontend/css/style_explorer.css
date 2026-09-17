@@ -1,6 +1,14 @@
 /* ─── Global shared styles (sidebar, topnav, variables) ─── */
 @import url("style_global.css");
 
+/* Softer gradient lights over the open file area. */
+.page-backdrop .home-light { opacity: .35; }
+
+/* Keep the horizontal grid anchored to the controls divider. */
+.page-backdrop .home-grid-layer {
+    background-position: 0 var(--explorer-grid-y, 0px), 0 0;
+}
+
 /* ═══════════════════════════════════════════════
    LAYOUT
 ═══════════════════════════════════════════════ */
@@ -124,7 +132,7 @@
 .exp-breadcrumbs-row {
     display:flex; align-items:center; gap:8px;
     padding:0 18px 8px; flex-shrink:0;
-    border-bottom:1px solid rgba(255,255,255,0.05);
+    border-bottom:1px solid rgba(255,255,255,0.14);
 }
 .bc-folder-icon { width:14px; height:14px; color:#38bdf8; flex-shrink:0; }
 .bc-crumbs { display:flex; align-items:center; gap:2px; overflow:hidden; min-width:0; }

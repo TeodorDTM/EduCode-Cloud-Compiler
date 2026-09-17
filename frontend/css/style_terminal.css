@@ -10,6 +10,9 @@
 /* Page overflow */
 .terminal-body { overflow: hidden; }
 
+/* Match the softer gradient lights in File Explorer. */
+.page-backdrop .home-light { opacity: .35; }
+
 /* Main layout area */
 .terminal-main {
     display: flex; flex-direction: column;

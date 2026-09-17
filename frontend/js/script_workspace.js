@@ -299,7 +299,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const socket = io();
     function startShell() {
         if (!workspace?.ready || !socket.connected) return;
-        socket.emit('start-terminal-session', { projectName: activeWorkspaceTab()?.projectName || '', userId });
+        const tab = activeWorkspaceTab();
+        const projectPath = tab?.filePath ? tab.filePath.slice(0, tab.filePath.lastIndexOf('/')) : undefined;
+        socket.emit('start-terminal-session', { projectName:tab?.projectName || '', projectPath, userId, token:session.token });
     }
     socket.on('connect', startShell);
     window.addEventListener('workspace-ready', startShell, {once:true});

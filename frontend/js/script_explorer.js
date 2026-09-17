@@ -40,6 +40,15 @@ const TYPES = {
     'dir':{label:'Folder',color:'#facc15'},'default':{label:'File',color:'#6b7280'}
 };
 
+
+for (const [extensions,label,color] of [
+    ['pdf','PDF document','#f07883'], ['doc docx odt rtf','Word document','#72a7ee'],
+    ['xls xlsx xlsm xlsb ods','Spreadsheet','#68c49b'], ['ppt pptx odp','Presentation','#efa06b'],
+    ['png jpg jpeg gif webp avif bmp ico svg heic tif tiff','Image','#bd98e8'],
+    ['mp3 wav ogg oga m4a aac flac opus','Audio','#e496c3'], ['mp4 webm ogv mov m4v avi mkv','Video','#70c9d0'],
+    ['zip rar 7z tar gz bz2 xz','Archive','#dbba77']
+]) for (const ext of extensions.split(' ')) TYPES['.'+ext] = {label,color};
+
 const FILE_TEMPLATES = {
     '.py':'# Python Script\n\ndef main():\n    print("Hello!")\n\nif __name__ == "__main__":\n    main()\n',
     '.cpp':'#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "Hello!" << endl;\n    return 0;\n}\n',
@@ -60,15 +69,12 @@ function getMeta(name,isDir){ if(isDir)return TYPES['dir']; return TYPES['.'+( n
 
 function getIcon(name,isDir,sz=46){
     const {color:c}=getMeta(name,isDir);
-    const ext=isDir?'dir':('.'+( name.split('.').pop()||'').toLowerCase());
-    if(isDir)return`<svg width="${sz}" height="${sz}" viewBox="0 0 48 48" fill="none"><path d="M6 14a4 4 0 0 1 4-4h8l4 5h16a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V14z" fill="${c}" fill-opacity=".7"/><path d="M6 23h36" stroke="${c}" stroke-width="1.5" stroke-opacity=".35"/></svg>`;
-    const isCode=['.py','.cpp','.c','.h','.hpp','.js','.ts','.sh','.bash','.html','.css'].includes(ext);
-    if(isCode)return`<svg width="${sz}" height="${sz}" viewBox="0 0 48 48" fill="none"><rect x="7" y="4" width="34" height="40" rx="4" fill="${c}" fill-opacity=".1" stroke="${c}" stroke-opacity=".38" stroke-width="1.5"/><path d="M16 20l-6 4 6 4" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 20l6 4-6 4" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M28 16l-8 16" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-opacity=".5"/></svg>`;
-    const isData=['.json','.xml','.csv'].includes(ext);
-    if(isData)return`<svg width="${sz}" height="${sz}" viewBox="0 0 48 48" fill="none"><rect x="7" y="4" width="34" height="40" rx="4" fill="${c}" fill-opacity=".1" stroke="${c}" stroke-opacity=".38" stroke-width="1.5"/><path d="M14 14h8M14 22h20M14 29h16M14 36h12" stroke="${c}" stroke-width="2" stroke-linecap="round"/></svg>`;
-    const isText=['.txt','.md'].includes(ext);
-    if(isText)return`<svg width="${sz}" height="${sz}" viewBox="0 0 48 48" fill="none"><rect x="7" y="4" width="34" height="40" rx="4" fill="${c}" fill-opacity=".09" stroke="${c}" stroke-opacity=".32" stroke-width="1.5"/><path d="M14 16h20M14 22h20M14 28h14M14 34h10" stroke="${c}" stroke-width="2" stroke-linecap="round"/></svg>`;
-    return`<svg width="${sz}" height="${sz}" viewBox="0 0 48 48" fill="none"><path d="M10 6a4 4 0 0 1 4-4h18l12 12v28a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V6z" fill="${c}" fill-opacity=".09" stroke="${c}" stroke-opacity=".32" stroke-width="1.5"/><path d="M32 2v12h12" stroke="${c}" stroke-opacity=".38" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    if(isDir)return `<svg width="${sz}" height="${sz}" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M6 14a4 4 0 0 1 4-4h8l4 5h16a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V14z" fill="${c}" fill-opacity=".7"/><path d="M6 23h36" stroke="${c}" stroke-width="1.5" stroke-opacity=".35"/></svg>`;
+    const extension = name.includes('.') ? name.split('.').pop().toUpperCase() : '';
+    const badge = extension.replace(/[^A-Z0-9]/g,'').slice(0,5) || 'FILE';
+    const code = CODE_EXTS.has('.'+extension.toLowerCase()) && !['TXT','MD','CSV'].includes(extension);
+    const detail = code ? '<path d="m17 15-4 4 4 4m14-8 4 4-4 4m-5-9-4 10"/>' : '<path d="M14 19h13M14 23h9"/>';
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M10 6a3 3 0 0 1 3-3h17l10 10v29a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3Z" fill="${c}" fill-opacity=".07" stroke="${c}" stroke-opacity=".55" stroke-width="1.4"/><path d="M30 3v10h10" stroke="${c}" stroke-opacity=".55" stroke-width="1.4" stroke-linejoin="round"/><g stroke="${c}" stroke-opacity=".65" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${detail}</g><rect x="5" y="28" width="38" height="14" rx="4" fill="${c}" fill-opacity=".17"/><text x="24" y="38" text-anchor="middle" fill="${c}" font-family="Inter,Arial,sans-serif" font-size="${badge.length>4?8:9}" font-weight="700" letter-spacing=".3">${badge}</text></svg>`;
 }
 
 // ═══════════════════════════════════════════════
@@ -133,6 +139,7 @@ window.addEventListener('DOMContentLoaded', ()=>{
     if(!session) return;
     navigate(BASE_PATH, false);
     initToolbar(); initContextMenu(); initCreateModal(); initUploadModal(); initKeyboard();
+    initExplorerBackdrop();
     document.addEventListener('click', e=>{
         if(!e.target.closest('.file-item')&&!e.target.closest('.list-item')&&
            !e.target.closest('.exp-details-pane')&&!e.target.closest('.ctx-menu')&&
@@ -141,6 +148,26 @@ window.addEventListener('DOMContentLoaded', ()=>{
         if(!e.target.closest('.xnew-wrap')) closeDd();
     });
 });
+
+function initExplorerBackdrop() {
+    const grid = document.querySelector('.page-backdrop .home-grid-layer');
+    const divider = document.querySelector('.exp-breadcrumbs-row');
+    if (!grid || !divider) return;
+
+    const alignGrid = () => {
+        const borderWidth = parseFloat(getComputedStyle(divider).borderBottomWidth) || 0;
+        const offset = divider.getBoundingClientRect().bottom - borderWidth - grid.getBoundingClientRect().top;
+        grid.style.setProperty('--explorer-grid-y', `${offset}px`);
+    };
+    alignGrid();
+    window.addEventListener('resize', alignGrid);
+    if (typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(alignGrid);
+        // Toolbar wrapping and font loading can move the divider without a window resize.
+        document.querySelectorAll('.top-nav, .exp-spaces, .exp-actions-row, .exp-breadcrumbs-row')
+            .forEach(element => observer.observe(element));
+    }
+}
 
 // ═══════════════════════════════════════════════
 //  NAVIGATION
@@ -218,7 +245,7 @@ function makeListItem(f){
     row.className='list-item'+(clipboard.type==='cut'&&clipboard.items.includes(f.name)?' cut-item':'');
     row.dataset.name=f.name;
     const meta=getMeta(f.name,f.isDir);
-    row.innerHTML=`<div class="list-name">${getIcon(f.name,f.isDir,20)}<span title="${esc(f.name)}">${esc(f.name)}</span></div><span class="list-type" style="color:${meta.color}">${meta.label}</span><span class="list-date">${f.mtime?fmtDate(f.mtime):'—'}</span><span class="list-size">${f.isDir?'—':fmtSize(f.size||0)}</span>`;
+    row.innerHTML=`<div class="list-name">${getIcon(f.name,f.isDir,32)}<span title="${esc(f.name)}">${esc(f.name)}</span></div><span class="list-type" style="color:${meta.color}">${meta.label}</span><span class="list-date">${f.mtime?fmtDate(f.mtime):'—'}</span><span class="list-size">${f.isDir?'—':fmtSize(f.size||0)}</span>`;
     row.addEventListener('click',       e=>{e.stopPropagation();selectItem(f,row);});
     row.addEventListener('dblclick',    e=>{e.stopPropagation();openItem(f);});
     row.addEventListener('contextmenu', e=>{e.preventDefault();selectItem(f,row);showCtxMenu(e,f);});

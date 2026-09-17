@@ -26,6 +26,7 @@ function createPreviewNavigation(toolbar, viewport, signal, saved = {}) {
     const widthButton = button('Width', 'Fit to width', () => { fit('width'); viewport.scrollTo(0,0); });
     zoomButtons.push(minus, plus, actual, fitButton, widthButton, percent);
     zoomButtons.forEach(el => el.disabled = true);
+    const zoomPicker = window.EduSelect?.enhance(percent, {signal, compact:true});
     const host = viewport.parentElement;
     if (host.requestFullscreen) {
         const fullscreen = button('⛶', 'Toggle fullscreen', async () => {
@@ -56,6 +57,7 @@ function createPreviewNavigation(toolbar, viewport, signal, saved = {}) {
             const custom = new Option(`${value}%`, value); custom.dataset.custom = ''; percent.add(custom);
         }
         percent.value = value;
+        zoomPicker?.sync();
         minus.disabled = state.scale <= 0.1; plus.disabled = state.scale >= 5;
         draw(state);
     }

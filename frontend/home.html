@@ -4,12 +4,19 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EduCode | Dashboard</title>
-        <link rel="stylesheet" href="css/style_global.css">
-<link rel="stylesheet" href="css/style_home.css">
+    <link rel="stylesheet" href="css/style_global.css">
+    <link rel="stylesheet" href="css/style_home.css">
+    <link rel="stylesheet" href="css/custom-select.css">
+    <link rel="stylesheet" href="css/page-transitions.css">
+    <script src="js/page-transitions.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<div class="bg-glow"></div>
+<div class="home-backdrop" aria-hidden="true">
+    <div class="home-illum"></div>
+    <div class="home-light home-light-cool"></div><div class="home-light home-light-warm"></div>
+    <div class="home-grid-layer"></div><div class="home-noise"></div>
+</div>
 
 <header class="top-nav">
     <div class="logo">
@@ -25,55 +32,123 @@
         <div class="nav-top">
             <a href="home.html" class="nav-item active" title="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></a>
             <a href="explorer.html" class="nav-item" title="File Explorer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></a>
-            <a href="workspace.html" class="nav-item" title="Workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></a>
+            <a href="workspace.html" class="nav-item" title="Workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="19" height="17" rx="2.5"/><path d="M2.5 8h19M15 8v12.5m-7-9-2.5 3L8 17m3-5.5 2.5 3L11 17"/><path d="M6 5.75h.01M9 5.75h.01"/></svg></a>
             <a href="terminal.html" class="nav-item" title="Terminal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></a>
             <a href="settings.html" class="nav-item" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a>
         </div>
         <div class="nav-bottom"><a href="profile.html" class="nav-avatar" title="Profile"><span class="nav-avatar-text">?</span></a></div>
     </aside>
 
-    <main class="main-content">
-        <h1 class="greeting">Hello, <span id="greeting-name">...</span>!</h1>
+    <main class="main-content home-main">
+        <div class="home-heading">
+            <div>
+                <h1 class="greeting">Hello, <span id="greeting-name">...</span><span class="greeting-dot">.</span></h1>
+            </div>
+            <div class="home-heading-actions">
+                <a class="home-explorer-link" href="explorer.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9H3Z"/></svg>Browse files</a>
+                <button class="btn-primary" id="btn-new-project"><span aria-hidden="true">+</span> New Project</button>
+            </div>
+        </div>
 
+        <section class="project-library" aria-labelledby="projects-heading">
+        <div class="library-heading">
+            <h2 id="projects-heading">Your projects <span id="project-count" class="project-count">0</span></h2>
+        </div>
         <div class="action-bar">
             <div class="search-container">
                 <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                <input type="text" id="search-input" placeholder="Search projects..." class="search-input">
+                <input type="search" id="search-input" placeholder="Find a project..." aria-label="Search projects" class="search-input" autocomplete="off">
             </div>
-            <button class="btn-primary" id="btn-new-project">+ New Project</button>
+            <div class="language-filters" role="group" aria-label="Filter by language">
+                <button class="language-filter active" data-language="all" aria-pressed="true">All</button>
+                <button class="language-filter" data-language="python" aria-pressed="false">Python</button>
+                <button class="language-filter" data-language="cpp" aria-pressed="false">C++</button>
+                <button class="language-filter" data-language="c" aria-pressed="false">C</button>
+            </div>
+            <div class="project-sort-control">
+                <button type="button" id="project-sort" class="project-sort-trigger" aria-label="Sort projects: Newest first" aria-haspopup="menu" aria-expanded="false" aria-controls="project-sort-menu">
+                    <svg class="sort-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"/></svg>
+                    <span id="project-sort-value">Newest first</span>
+                    <svg class="sort-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+                </button>
+                <div id="project-sort-menu" class="project-sort-menu" role="menu" aria-label="Sort projects" popover="auto" hidden>
+                    <div class="sort-menu-heading">Sort projects</div>
+                    <div role="group" aria-labelledby="sort-date-label">
+                        <div class="sort-group-label" id="sort-date-label">Created date</div>
+                        <button type="button" role="menuitemradio" aria-checked="true" tabindex="-1" data-sort="newest"><span>Newest first</span><span class="sort-option-check" aria-hidden="true">✓</span></button>
+                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-sort="oldest"><span>Oldest first</span><span class="sort-option-check" aria-hidden="true">✓</span></button>
+                    </div>
+                    <div role="group" aria-labelledby="sort-name-label">
+                        <div class="sort-group-label" id="sort-name-label">Project name</div>
+                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-sort="name"><span>Name A–Z</span><span class="sort-option-check" aria-hidden="true">✓</span></button>
+                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-sort="name-desc"><span>Name Z–A</span><span class="sort-option-check" aria-hidden="true">✓</span></button>
+                    </div>
+                    <div role="group" aria-labelledby="sort-language-label">
+                        <div class="sort-group-label" id="sort-language-label">Language</div>
+                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-sort="language"><span>Language A–Z</span><span class="sort-option-check" aria-hidden="true">✓</span></button>
+                        <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-sort="language-desc"><span>Language Z–A</span><span class="sort-option-check" aria-hidden="true">✓</span></button>
+                    </div>
+                </div>
+            </div>
         </div>
+        <p class="results-summary" id="results-summary" role="status" aria-live="polite"></p>
 
         <div id="no-results" class="no-results" style="display:none;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width:40px;height:40px;color:#4a4563;"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-            <p>No projects match your search.</p>
+            <p>No projects match these filters.</p>
+            <button class="btn-outline" id="btn-clear-filters">Clear filters</button>
         </div>
 
         <div class="projects-grid" id="projects-grid"></div>
+        </section>
     </main>
 </div>
 
 <!-- MODAL NEW PROJECT -->
 <div class="modal-overlay" id="modal-new-project">
-    <div class="modal-content">
-        <h2 class="modal-title">Create New Project</h2>
-        <form id="form-new-project">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="new-project-title">
+        <h2 class="modal-title" id="new-project-title">Create New Project</h2>
+        <form id="form-new-project" autocomplete="off">
+            <fieldset id="project-details" class="project-details">
             <div class="input-group">
-                <label class="input-label">Project Name</label>
-                <input type="text" id="project-name" class="modal-input" placeholder="e.g., my_algorithm" required
-                       pattern="[a-zA-Z0-9_\-]+" title="Use only letters, numbers, _ or -">
+                <label class="input-label" for="project-name">Project Name</label>
+                <input type="text" id="project-name" class="modal-input" placeholder="e.g., my_algorithm" autocomplete="off" spellcheck="false" autocapitalize="none" required
+                       maxlength="80" pattern="[a-zA-Z0-9_\-]{1,80}" title="Use 1–80 letters, numbers, _ or -">
             </div>
             <div class="input-group">
-                <label class="input-label">Language</label>
+                <label class="input-label" for="project-lang">Language</label>
                 <select id="project-lang" class="modal-input custom-select" required>
-                    <option value="python">Python 3</option>
-                    <option value="cpp">C++ (GCC)</option>
-                    <option value="c">C (GCC)</option>
+                    <option value="python" data-icon="assets/py.png" data-description="Python 3">Python</option>
+                    <option value="cpp" data-icon="assets/cpp.png" data-description="GCC compiler">C++</option>
+                    <option value="c" data-icon="assets/c.png" data-description="GCC compiler">C</option>
                 </select>
             </div>
             <div class="input-group">
-                <label class="input-label">Container Location (Default)</label>
-                <input type="text" value="/home/student/workspace" class="modal-input disabled-input" disabled>
+                <span class="input-label" id="project-location-label">Location</span>
+                <button type="button" id="btn-project-destination" class="destination-trigger" aria-labelledby="project-location-label project-destination-value" aria-expanded="false" aria-controls="project-destination-picker">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9H3Z"/></svg>
+                    <span id="project-destination-value">/home/student/workspace</span><span class="destination-change">Change</span>
+                </button>
+                <div id="project-destination-picker" class="destination-picker" role="group" aria-label="Choose project location" hidden>
+                    <div class="destination-toolbar">
+                        <button type="button" id="destination-up" class="destination-tool" aria-label="Parent folder" title="Parent folder">↑</button>
+                        <button type="button" id="destination-home" class="destination-tool" aria-label="Go to Workspace" title="Go to Workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-7h6v7"/></svg></button>
+                        <span class="destination-toolbar-label">Container folders</span>
+                        <button type="button" id="destination-new-folder" class="destination-tool destination-new-folder"><span aria-hidden="true">+</span> New folder</button>
+                    </div>
+                    <nav id="destination-current-path" class="destination-breadcrumbs" aria-label="Current folder"></nav>
+                    <div id="destination-create-row" class="destination-create-row" hidden>
+                        <input id="destination-folder-name" class="modal-input" type="text" placeholder="Folder name" aria-label="New folder name" autocomplete="off" maxlength="255">
+                        <button type="button" id="destination-create-confirm" class="destination-tool">Create</button>
+                        <button type="button" id="destination-create-cancel" class="destination-tool" aria-label="Cancel new folder">×</button>
+                    </div>
+                    <div id="destination-folders" class="destination-folders" aria-label="Folders"></div>
+                    <p id="destination-status" class="destination-status" role="status" aria-live="polite"></p>
+                    <div class="destination-actions"><button type="button" id="destination-cancel" class="btn-outline">Cancel</button><button type="button" id="destination-use" class="btn-outline">Use this folder</button></div>
+                </div>
+                <small id="project-path-hint" class="project-path-hint">A new folder will be created here.</small>
             </div>
+            </fieldset>
             <div id="modal-error" class="modal-error"></div>
             <div class="modal-actions">
                 <button type="button" class="btn-outline" id="btn-cancel-modal">Cancel</button>
@@ -84,6 +159,8 @@
 </div>
 
 <script src="js/session.js"></script>
+<script src="js/custom-select.js"></script>
+<script src="js/project-destination.js"></script>
 <script src="js/script_home.js"></script>
 </body>
 </html>

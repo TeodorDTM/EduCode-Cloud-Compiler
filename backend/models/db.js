@@ -42,6 +42,10 @@ const db = new sqlite3.Database(dbPath, (err) => {
                 FOREIGN KEY (user_id) REFERENCES users (id)
             )`);
 
+            require('./projectPathMigration')(db).catch(error => {
+                console.error('[DB] Project path migration failed:', error.message);
+            });
+
             db.run(`CREATE TABLE IF NOT EXISTS user_settings (
                 user_id INTEGER PRIMARY KEY,
                 editor_font_size INTEGER DEFAULT 15,

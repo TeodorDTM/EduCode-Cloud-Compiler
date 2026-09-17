@@ -11,8 +11,8 @@
         return 'text';
     }
     function fileInfo(filePath) {
-        const fileRoot = [ROOT, '/home/student/cloud/'].find(prefix => typeof filePath === 'string' && filePath.startsWith(prefix));
-        if (!fileRoot || /[\x00-\x1f\\]/.test(filePath) || filePath.split('/').includes('..')) throw new Error('Invalid workspace path');
+        const fileRoot = [ROOT, '/home/student/cloud/'].find(prefix => typeof filePath === 'string' && filePath.startsWith(prefix)) || '/';
+        if (typeof filePath !== 'string' || !filePath.startsWith('/') || /[\x00-\x1f\x7f\\]/.test(filePath) || filePath.split('/').includes('..') || filePath.endsWith('/')) throw new Error('Invalid workspace path');
         const parts = filePath.slice(fileRoot.length).split('/').filter(p => p && p !== '.');
         if (!parts.length) throw new Error('Select a file');
         const fileName = parts[parts.length - 1];

@@ -3,27 +3,28 @@ const path = require('node:path').posix;
 const ROOT = '/home/student/workspace';
 const CLOUD_ROOT = '/home/student/cloud';
 function validateFilePath(value) {
-    const root = [ROOT, CLOUD_ROOT].find(root => typeof value === 'string' && value.startsWith(root + '/'));
-    if (typeof value !== 'string' || /[\x00-\x1f\\]/.test(value) ||
-        !root || value.split('/').includes('..')) {
+    if (typeof value !== 'string' || /[\x00-\x1f\x7f\\]/.test(value) ||
+        !value.startsWith('/') || value.split('/').includes('..')) {
         throw new Error('Invalid workspace file path');
     }
     const normalized = path.normalize(value);
-    if (!normalized.startsWith(root + '/') || normalized.endsWith('/')) throw new Error('Invalid workspace file path');
+    if (normalized.endsWith('/')) throw new Error('Invalid workspace file path');
     return normalized;
 }
 
-function mainFile(project, lang) {
+function mainFile(project, lang, projectPath) {
     if (typeof project !== 'string' || !project || /[/\\]/.test(project)) throw new Error('Invalid project');
     const ext = { python: 'py', cpp: 'cpp', c: 'c' }[lang];
     if (!ext) throw new Error('Unsupported source language');
-    return validateFilePath(`${ROOT}/${project}/main.${ext}`);
+    const directory = projectPath == null ? `${ROOT}/${project}`
+        : require('./projectDirectories').validateProjectDirectory(projectPath);
+    return validateFilePath(`${directory}/main.${ext}`);
 }
 
 // Traverse using directory descriptors and O_NOFOLLOW, including the root.
-// A symlink or a concurrent directory rename cannot redirect an open to /etc.
+// All access uses the container's student account and rejects symlink redirection.
 const FILE_SCRIPT = `
-import os, sys, json, stat, base64
+import os, sys, json, stat, base64, codecs
 request = json.loads(sys.stdin.readline())
 try:
     parts = request['filePath'].split('/')[1:]
@@ -45,6 +46,17 @@ try:
                 f.flush()
                 os.fsync(f.fileno())
                 result = {'success': True}
+            elif request['operation'] == 'snippet':
+                # Read only a bounded prefix, without filling a larger file buffer.
+                data = os.read(f.fileno(), 4096)
+                try:
+                    decoder = codecs.getincrementaldecoder('utf-8-sig')('strict')
+                    content = decoder.decode(data, final=os.fstat(f.fileno()).st_size <= len(data))
+                except UnicodeDecodeError:
+                    raise ValueError('Project preview requires UTF-8 text')
+                if any(ord(c) < 32 and ord(c) not in (9, 10, 13) for c in content):
+                    raise ValueError('Project preview requires UTF-8 text')
+                result = {'success': True, 'content': '\\n'.join(content.splitlines()[:14])}
             elif request['operation'] == 'inspect':
                 size = os.fstat(f.fileno()).st_size
                 result = {'success': True, 'size': size, 'binary': True}
@@ -74,7 +86,7 @@ async function accessFile(container, filePath, operation, content) {
     filePath = validateFilePath(filePath);
     if (operation === 'write' && typeof content !== 'string') throw new Error('Content must be text');
     const exec = await container.exec({
-        Cmd: ['python3', '-c', FILE_SCRIPT], AttachStdin: true,
+        Cmd: ['python3', '-c', FILE_SCRIPT], User: 'student', AttachStdin: true,
         AttachStdout: true, AttachStderr: true, Tty: false
     });
     const stream = await exec.start({ stdin: true, hijack: true });

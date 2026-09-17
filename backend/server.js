@@ -6,6 +6,8 @@ require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 const db             = require('./models/db');
 const authMiddleware = require('./middleware/auth');
+const { mainFile }   = require('./services/workspaceFiles');
+const { WORKSPACE_ROOT, validateProjectDirectory, validateProjectName, validateFolderName } = require('./services/projectDirectories');
 const {
     registerUser, verifyUser, loginUser, resendVerification,
     forgotPassword, resetPassword, updateProfile, changePassword
@@ -13,7 +15,7 @@ const {
 const { sendVerificationEmail, sendPasswordResetEmail } = require('./services/emailService');
 const {
     createContainerForUser, removeContainerForUser,
-    getContainerStream, setupProjectInContainer,
+    getContainerStream, setupProjectInContainer, listProjectDestinations, createProjectFolder,
     runCodeInteractive, checkSyntaxInContainer,
     saveFileInContainer, readFileFromContainer, readWorkspaceFile, writeWorkspaceFile,
     listFilesInContainer, readFilePreviewFromContainer,
@@ -200,28 +202,79 @@ app.put('/api/settings/:userId', authMiddleware, (req, res) => {
 // ═══════════════════════════════════════════════════════════════
 //  PROIECTE
 // ═══════════════════════════════════════════════════════════════
-app.post('/api/projects', async (req, res) => {
-    const { name, lang, userId } = req.body;
+app.post('/api/projects', authMiddleware, async (req, res) => {
+    const { name, lang } = req.body;
+    const userId = req.user.userId;
+    let destination;
     try {
-        await setupProjectInContainer(userId, name, lang);
-        db.run(`INSERT INTO projects (user_id, title, lang) VALUES (?,?,?)`,
-            [userId, name, lang], function(err) {
+        validateProjectName(name);
+        destination = validateProjectDirectory(req.body.destination ?? WORKSPACE_ROOT);
+        mainFile(name, lang, `${destination}/${name}`);
+    } catch (error) { return res.status(400).json({ success: false, error: error.message }); }
+    try {
+        const created = await setupProjectInContainer(userId, name, lang, destination);
+        db.run(`INSERT INTO projects (user_id, title, lang, path) VALUES (?,?,?,?)`,
+            [userId, name, lang, created.path], function(err) {
                 if (err) return res.status(500).json({ success: false, error: 'Eroare DB.' });
-                res.json({ success: true, project: { id: this.lastID, user_id: userId, title: name, lang } });
+                res.json({ success: true, project: { id: this.lastID, user_id: userId, title: name, lang, path: created.path }, filePath: created.filePath });
             });
-    } catch (err) { res.status(500).json({ success: false, error: 'Eroare server.' }); }
+    } catch (err) {
+        const status = err.code === 'EXISTS' ? 409 : err.code === 'DESTINATION' ? 400 : 500;
+        res.status(status).json({ success: false, error: status === 500 ? 'Could not create the project. Please try again.' : err.message });
+    }
 });
 
-app.get('/api/projects/:userId', (req, res) => {
+app.get('/api/projects/destinations', authMiddleware, async (req, res) => {
+    let destination;
+    try { destination = validateProjectDirectory(req.query.path ?? WORKSPACE_ROOT); }
+    catch (error) { return res.status(400).json({ success: false, error: error.message }); }
+    try {
+        res.set('Cache-Control', 'no-store');
+        res.json(await listProjectDestinations(req.user.userId, destination));
+    } catch { res.status(400).json({ success: false, error: 'This folder is unavailable or the student account does not have permission to open it.' }); }
+});
+
+app.post('/api/projects/destinations/folders', authMiddleware, async (req, res) => {
+    let destination, name;
+    try {
+        destination = validateProjectDirectory(req.body.path);
+        name = validateFolderName(req.body.name);
+    } catch (error) { return res.status(400).json({ success: false, error: error.message }); }
+    try { res.json(await createProjectFolder(req.user.userId, destination, name)); }
+    catch (error) { res.status(error.code === 'EXISTS' ? 409 : 400).json({ success: false, error: error.message }); }
+});
+
+app.get('/api/projects/:userId', authMiddleware, (req, res) => {
+    if (String(req.params.userId) !== String(req.user.userId))
+        return res.status(403).json({ success: false, error: 'Access denied.' });
     db.all('SELECT * FROM projects WHERE user_id = ? ORDER BY created_at DESC',
-        [req.params.userId], (err, rows) => {
+        [req.user.userId], (err, rows) => {
             if (err) return res.status(500).json({ success: false, error: err.message });
             res.json({ success: true, projects: rows });
         });
 });
 
+app.get('/api/projects/:projectId/preview', authMiddleware, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const projectId = Number(req.params.projectId);
+    if (!Number.isSafeInteger(projectId) || projectId < 1)
+        return res.status(400).json({ success: false, error: 'Invalid project ID.' });
+    db.get('SELECT title, lang, path FROM projects WHERE id = ? AND user_id = ?',
+        [projectId, req.user.userId], async (err, project) => {
+            if (err) return res.status(500).json({ success: false, error: 'Could not load project preview.' });
+            if (!project) return res.status(404).json({ success: false, error: 'Project not found.' });
+            try {
+                const filePath = mainFile(project.title, project.lang, project.path);
+                const content = await readWorkspaceFile(req.user.userId, filePath, 'snippet');
+                res.json({ success: true, content, fileName: path.posix.basename(filePath) });
+            } catch {
+                res.status(422).json({ success: false, error: 'Preview unavailable. The project main file must be readable UTF-8 text.' });
+            }
+        });
+});
+
 app.delete('/api/projects/:projectId', authMiddleware, (req, res) => {
-    db.run('DELETE FROM projects WHERE id = ?', [req.params.projectId], function(err) {
+    db.run('DELETE FROM projects WHERE id = ? AND user_id = ?', [req.params.projectId, req.user.userId], function(err) {
         if (err) return res.status(500).json({ success: false, error: err.message });
         res.json({ success: true });
     });
@@ -371,8 +424,10 @@ io.on('connection', (socket) => {
             } catch (e) { socket.emit('terminal-output', '\r\n[EduCode] ' + e.message + '\r\n'); }
             return;
         }
-        const userId = data.userId || 1;
-        try { activeDockerStream = await getContainerStream(userId, data.projectName); }
+        try {
+            const identity = require('jsonwebtoken').verify(data.token, process.env.JWT_SECRET);
+            activeDockerStream = await getContainerStream(identity.userId, data.projectName, data.projectPath);
+        }
         catch (e) { socket.emit('terminal-output', '\r\n[EduCode] ' + e.message + '\r\n'); return; }
         if (activeDockerStream) {
             activeDockerStream.on('data', (chunk) =>

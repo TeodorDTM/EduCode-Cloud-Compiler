@@ -1,0 +1,53 @@
+/* Keep the two sidebar layouts separate: each slides through the left edge
+   instead of stretching the compact workspace bar into the dashboard pill. */
+@view-transition {
+    navigation: auto;
+}
+
+.ws-activitybar { view-transition-name: workspace-navigation; }
+.sidebar { view-transition-name: dashboard-navigation; }
+
+html.workspace-transition::view-transition-group(root) {
+    animation-duration: 180ms;
+}
+html.workspace-transition::view-transition-old(root) {
+    animation: page-content-out 150ms ease both;
+}
+html.workspace-transition::view-transition-new(root) {
+    animation: page-content-in 180ms ease both;
+}
+html.workspace-transition::view-transition-group(workspace-navigation),
+html.workspace-transition::view-transition-group(dashboard-navigation) {
+    animation: none;
+    z-index: 1;
+}
+html.workspace-transition::view-transition-old(workspace-navigation),
+html.workspace-transition::view-transition-old(dashboard-navigation) {
+    animation: page-sidebar-out 150ms cubic-bezier(.4, 0, 1, 1) both;
+    mix-blend-mode: normal;
+}
+html.workspace-transition::view-transition-new(workspace-navigation),
+html.workspace-transition::view-transition-new(dashboard-navigation) {
+    animation: page-sidebar-in 240ms cubic-bezier(.16, 1, .3, 1) 70ms both;
+    mix-blend-mode: normal;
+}
+
+/* Browsers without cross-document transitions still get a gentle arrival. */
+html.workspace-arrival :is(.ws-activitybar, .sidebar) {
+    animation: page-sidebar-in 240ms cubic-bezier(.16, 1, .3, 1) both;
+}
+
+@keyframes page-sidebar-out {
+    to { transform: translateX(calc(-100% - 20px)); opacity: 0; }
+}
+@keyframes page-sidebar-in {
+    from { transform: translateX(calc(-100% - 20px)); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes page-content-out { to { opacity: 0; } }
+@keyframes page-content-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+    @view-transition { navigation: none; }
+    html.workspace-arrival :is(.ws-activitybar, .sidebar) { animation: none; }
+}
