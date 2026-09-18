@@ -5,7 +5,6 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-utils \
     ca-certificates \
-    sudo \
     bash \
     nano \
     vim \
@@ -20,9 +19,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     iputils-ping \
     && rm -rf /var/lib/apt/lists/*
 
-# Creare utilizator student cu drepturi sudo
-RUN useradd -m -s /bin/bash student && \
-    echo "student ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
+# The sandbox account must not gain root privileges.
+RUN useradd -m -s /bin/bash student
 
 # Creare director workspace cu permisiuni corecte (înainte de USER student)
 RUN mkdir -p /home/student/workspace && \

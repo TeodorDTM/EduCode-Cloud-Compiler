@@ -10,7 +10,7 @@
             const previous = new URL(from, location.href);
             const next = new URL(to, location.href);
             if (previous.origin !== location.origin || next.origin !== location.origin) return false;
-            const workspacePage = url => url.pathname.endsWith('/workspace.html');
+            const workspacePage = url => url.pathname.endsWith('/workspace');
             return workspacePage(previous) !== workspacePage(next);
         } catch { return false; }
     }

@@ -1,6 +1,5 @@
 const { randomBytes, createHash, timingSafeEqual } = require('node:crypto');
-const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
+const {checkPassword,hashPassword}=require('./security');
 const express = require('express');
 
 const PROVIDERS = {
@@ -8,9 +7,9 @@ const PROVIDERS = {
     github: { authorize: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', scope: 'read:user user:email' }
 };
 const token = () => randomBytes(32).toString('base64url');
-const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const same = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-function createOAuthRouter({ db, createContainerForUser, env = process.env, request = fetch }) {
+function createOAuthRouter({ db, createContainerForUser, env = process.env, request = fetch, security }) {
     const router = express.Router(), flows = new Map(), completions = new Map();
     const get = (sql, args) => new Promise((resolve, reject) => db.get(sql, args, (e, row) => e ? reject(e) : resolve(row)));
     const run = (sql, args) => new Promise((resolve, reject) => db.run(sql, args, function(e) { e ? reject(e) : resolve(this.lastID); }));
@@ -73,7 +72,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
         if (linked) return { user: linked };
         const existing = await get('SELECT * FROM users WHERE lower(email) = ? ORDER BY id LIMIT 1', [id.email]);
         if (existing) return { existing };
-        const hash = await bcrypt.hash(token(), 10); // No usable local password until an email reset.
+        const hash = await hashPassword(token()); // No usable local password until an email reset.
         try {
             const userId = await run('INSERT INTO users (nume, prenume, email, scoala, parola_hash, is_verified) VALUES (?, ?, ?, ?, ?, 1)', [id.name, id.surname, id.email, '', hash]);
             return { user: await link(await get('SELECT * FROM users WHERE id = ?', [userId]), id) };
@@ -84,11 +83,10 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             throw e;
         }
     }
-    async function session(user) {
+    async function session(req,res,user) {
         const containerId = await createContainerForUser(user.id);
         await run('UPDATE users SET container_id = ? WHERE id = ?', [containerId, user.id]);
-        return { success: true, userId: user.id, name: user.nume, prenume: user.prenume, email: user.email, telefon: user.telefon || '', scoala: user.scoala || '', containerId,
-            token: jwt.sign({ userId: user.id, email: user.email }, env.JWT_SECRET, { expiresIn: '7d' }) };
+        return {success:true,...await security.issue(req,res,user)};
     }
     router.use((req, res, next) => { res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); next(); });
     router.get('/:provider/start', (req, res) => {
@@ -103,7 +101,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             url.search = new URLSearchParams({ client_id: cfg.client, redirect_uri: cfg.callback, response_type: 'code', scope: cfg.scope, state,
                 code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
             res.redirect(url.href);
-        } catch { res.redirect('/auth.html?oauth_error=configuration'); }
+        } catch { res.redirect('/auth?oauth_error=configuration'); }
     });
     router.get('/:provider/callback', async (req, res) => {
         try {
@@ -112,7 +110,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             if (!flow || flow.expires < Date.now() || flow.provider !== req.params.provider || !same(flow.browser, readCookie(req, 'educode_oauth_state'))) throw Error('state');
             flows.delete(state);
             cookie(res, 'educode_oauth_state', '', cfg.secure, 0);
-            if (req.query.error) return res.redirect('/auth.html?oauth_error=cancelled');
+            if (req.query.error) return res.redirect('/auth?oauth_error=cancelled');
             if (typeof req.query.code !== 'string' || req.query.code.length > 4096) throw Error('code');
             const id = await identity(req.params.provider, cfg, req.query.code, flow.verifier);
             prune(completions);
@@ -120,8 +118,8 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             const ticket = token();
             completions.set(ticket, { id, cfg, expires: Date.now() + 600000, attempts: 0, busy: false });
             cookie(res, 'educode_oauth_finish', ticket, cfg.secure);
-            res.redirect('/auth.html?oauth=complete');
-        } catch { res.redirect('/auth.html?oauth_error=failed'); }
+            res.redirect('/auth?oauth=complete');
+        } catch { res.redirect('/auth?oauth_error=failed'); }
     });
     router.post('/complete', async (req, res) => {
         const ticket = readCookie(req, 'educode_oauth_finish'), pending = completions.get(ticket);
@@ -135,12 +133,12 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             if (result.existing) {
                 if (typeof req.body.password !== 'string') return res.json({ success: true, requiresPassword: true, email: result.existing.email });
                 if (++pending.attempts > 5) { completions.delete(ticket); throw Error('attempts'); }
-                if (!result.existing.is_verified || !await bcrypt.compare(req.body.password, result.existing.parola_hash)) {
+                if (!result.existing.is_verified || !await checkPassword(req.body.password, result.existing.parola_hash)) {
                     return res.status(401).json({ success: false, error: 'Incorrect password or account not verified. Use email verification or password reset, then retry.' });
                 }
                 user = await link(result.existing, pending.id);
             }
-            const data = await session(user);
+            const data = await session(req,res,user);
             completions.delete(ticket);
             cookie(res, 'educode_oauth_finish', '', pending.cfg.secure, 0);
             res.json(data);

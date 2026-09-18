@@ -218,8 +218,9 @@
   function scorePassword(value) {
     if (!value) return 0;
     var score = 0;
-    if (value.length >= 6) score++;
-    if (value.length >= 10) score++;
+    if ([...value].length < 15) return 1;
+    if (value.length >= 15) score++;
+    if (value.length >= 20) score++;
     if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score++;
     if (/\d/.test(value) && /[^A-Za-z0-9]/.test(value)) score++;
     return Math.min(score, 4);

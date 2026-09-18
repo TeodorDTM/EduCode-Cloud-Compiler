@@ -204,7 +204,7 @@ function createTab(forcedLabel, forcedId, savedSessionId) {
         tabEl.style.opacity = '1';
         // Restore once per xterm instance, never again on socket reconnect.
         term.write('', () => {
-            if (tabs.has(id) && socket.connected) socket.emit('start-terminal-session', { terminalId:tab.sessionId, after:tab.seq, token:session.token });
+            if (tabs.has(id) && socket.connected) socket.emit('start-terminal-session', { terminalId:tab.sessionId, after:tab.seq });
         });
     });
 
@@ -261,7 +261,7 @@ function closeTab(id) {
         return;
     }
     const tab = tabs.get(id);
-    tab.socket.emit('close-terminal-session', {terminalId:tab.sessionId, token:session.token});
+    tab.socket.emit('close-terminal-session', {terminalId:tab.sessionId});
     tabs.delete(id);
     try { tab.socket.disconnect(); } catch {}
     try { tab.term.dispose();      } catch {}

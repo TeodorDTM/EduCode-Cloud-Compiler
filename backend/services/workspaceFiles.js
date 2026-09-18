@@ -3,7 +3,7 @@ const path = require('node:path').posix;
 const ROOT = '/home/student/workspace';
 const CLOUD_ROOT = '/home/student/cloud';
 function validateFilePath(value) {
-    if (typeof value !== 'string' || /[\x00-\x1f\x7f\\]/.test(value) ||
+    if (typeof value !== 'string' || value.length > 4096 || /[\x00-\x1f\x7f\\]/.test(value) ||
         !value.startsWith('/') || value.split('/').includes('..')) {
         throw new Error('Invalid workspace file path');
     }
@@ -73,7 +73,9 @@ try:
                     raise ValueError('Download limit is 150 MB')
                 result = {'success': True, 'content': base64.b64encode(f.read(150 * 1024 * 1024 + 1)).decode('ascii')}
             else:
-                result = {'success': True, 'content': f.read().decode('utf-8')}
+                data = f.read(5 * 1024 * 1024 + 1)
+                if len(data) > 5 * 1024 * 1024: raise ValueError('Text file limit is 5 MB')
+                result = {'success': True, 'content': data.decode('utf-8')}
     finally:
         os.close(fd)
     print(json.dumps(result))
@@ -84,7 +86,7 @@ except Exception as e:
 
 async function accessFile(container, filePath, operation, content) {
     filePath = validateFilePath(filePath);
-    if (operation === 'write' && typeof content !== 'string') throw new Error('Content must be text');
+    if (operation === 'write' && (typeof content !== 'string' || Buffer.byteLength(content)>5*1024*1024)) throw new Error('Content must be text');
     const exec = await container.exec({
         Cmd: ['python3', '-c', FILE_SCRIPT], User: 'student', AttachStdin: true,
         AttachStdout: true, AttachStderr: true, Tty: false

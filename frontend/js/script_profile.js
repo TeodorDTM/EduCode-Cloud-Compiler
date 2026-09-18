@@ -118,7 +118,7 @@ document.getElementById('btn-change-pass').addEventListener('click', async () =>
 
     errEl.textContent = ''; sucEl.textContent = '';
     if (!oldPass) { errEl.textContent = 'Enter your current password.'; return; }
-    if (newPass.length < 6) { errEl.textContent = 'New password must be at least 6 characters.'; return; }
+    if ([...newPass].length < 15 || [...newPass].length > 128) { errEl.textContent = 'New password must be 15–128 characters.'; return; }
     if (newPass !== confirmPass) { errEl.textContent = 'Passwords do not match.'; return; }
 
     btn.textContent = 'Updating...'; btn.disabled = true;
@@ -129,7 +129,8 @@ document.getElementById('btn-change-pass').addEventListener('click', async () =>
         });
         const data = await res.json();
         if (data.success) {
-            sucEl.textContent = '✓ Password changed successfully!';
+            sucEl.textContent = 'Password changed. Sign in again on your devices.';
+            setTimeout(()=>location.replace('/auth?action=login'),1200);
             ['old-password','new-password','confirm-password'].forEach(id => document.getElementById(id).value = '');
         } else { errEl.textContent = data.error || 'Failed to change password.'; }
     } catch { errEl.textContent = 'Network error.'; }

@@ -2,6 +2,7 @@ const Docker = require('dockerode');
 const docker = new Docker();
 const { accessFile, validateFilePath, mainFile } = require('./workspaceFiles');
 const posix = require('node:path').posix;
+const {manage}=require('./fileManagement');
 const { WORKSPACE_ROOT, validateProjectDirectory, validateProjectName, accessProjectDirectory } = require('./projectDirectories');
 
 // ═══════════════════════════════════════════════════════════════
@@ -37,7 +38,7 @@ async function ensureDir(container, dirPath) {
     for (let attempt = 1; attempt <= 4; attempt++) {
         try {
             const exec = await container.exec({
-                Cmd: ['mkdir', '-p', dirPath],
+                Cmd: ['mkdir', '-p', '--', validateProjectDirectory(dirPath)], User:'student',
                 AttachStdout: false,
                 AttachStderr: false
             });
@@ -63,43 +64,6 @@ async function ensureDir(container, dirPath) {
     }
 }
 
-/**
- * Ruleaza o comanda si returneaza stdout+stderr.
- * Cu timeout de siguranta (default 8s).
- */
-async function runCmd(container, cmd, timeoutMs = 8000) {
-    return new Promise(async (resolve) => {
-        const timer = setTimeout(() => {
-            console.warn('[Docker] runCmd timeout:', cmd.slice(0, 80));
-            resolve('');
-        }, timeoutMs);
-
-        try {
-            const exec = await container.exec({
-                Cmd: ['/bin/bash', '-c', cmd],
-                AttachStdout: true,
-                AttachStderr: true,
-                Tty: false
-            });
-            const stream = await exec.start({ detach: false });
-            let out = '';
-            container.modem.demuxStream(
-                stream,
-                { write: (d) => { out += d.toString('utf8'); } },
-                { write: (d) => { out += d.toString('utf8'); } }
-            );
-            const done = () => { clearTimeout(timer); resolve(out.trim()); };
-            stream.on('end',    done);
-            stream.on('close',  done);
-            stream.on('finish', done);
-        } catch (err) {
-            clearTimeout(timer);
-            console.error('[Docker] runCmd error:', err.message);
-            resolve('');
-        }
-    });
-}
-
 // ═══════════════════════════════════════════════════════════════
 //  CONTAINER LIFECYCLE
 // ═══════════════════════════════════════════════════════════════
@@ -123,6 +87,12 @@ async function createContainerForUser(userId) {
         if (found) {
             const container = docker.getContainer(containerName);
             const info      = await container.inspect();
+            if (process.env.NODE_ENV === 'production' &&
+                (!info.HostConfig.SecurityOpt?.some(value => value.startsWith('no-new-privileges')) ||
+                 !info.HostConfig.CapDrop?.includes('ALL') || info.HostConfig.NetworkMode !== 'none' ||
+                 !info.HostConfig.PidsLimit || info.HostConfig.PidsLimit > 128 || info.Config.User !== 'student')) {
+                throw new Error('Existing sandbox requires a data-preserving security migration before production use.');
+            }
             const status    = info.State.Status;
 
             if (status !== 'running') {
@@ -151,7 +121,8 @@ async function createContainerForUser(userId) {
             name: containerName,
             Tty: true, OpenStdin: true, StdinOnce: false,
             Cmd: ['/bin/sh'],
-            HostConfig: { Memory: 128 * 1024 * 1024, CpuQuota: 50000 }
+            User:'student',NetworkDisabled:true,
+            HostConfig:{Memory:256*1024*1024,MemorySwap:256*1024*1024,CpuQuota:50000,PidsLimit:128,CapDrop:['ALL'],SecurityOpt:['no-new-privileges:true'],NetworkMode:'none',Ulimits:[{Name:'nofile',Soft:1024,Hard:1024}]}
         });
 
         await container.start();
@@ -184,7 +155,8 @@ async function removeContainerForUser(userId) {
         return true;
     } catch (err) {
         // 404 = containerul nici nu exista, e ok
-        if (err.statusCode !== 404) console.error('[Docker] removeContainer error:', err.message);
+        if (err.statusCode === 404) return true;
+        console.error('[Docker] removeContainer error:', err.message);
         return false;
     }
 }
@@ -213,7 +185,7 @@ unset EDUCODE_START_DIR
 PS1='\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 `;
     const shellOptions = {
-        Cmd: ['/bin/bash', '-c', 'exec /bin/bash --rcfile <(printf "%s\\n" "$1") -i', 'educode', bashrc],
+        Cmd: ['setpriv', '--no-new-privs', '--', '/bin/bash', '-c', 'exec /bin/bash --rcfile <(printf "%s\\n" "$1") -i', 'educode', bashrc],
         Env: ['TERM=xterm-256color', `EDUCODE_START_DIR=${workPath}`],
         AttachStdin: true, AttachStdout: true, AttachStderr: true,
         Tty: true
@@ -221,13 +193,13 @@ PS1='\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 
     try {
         const exec = await container.exec({
-            ...shellOptions, WorkingDir: workPath
+            ...shellOptions, User:'student', WorkingDir: workPath
         });
         return await exec.start({ stdin: true, hijack: true, Tty: true });
     } catch (err) {
         console.error('[Docker] getContainerStream error:', err.message);
         try {
-            const exec = await container.exec(shellOptions);
+            const exec = await container.exec({...shellOptions,User:'student'});
             return await exec.start({ stdin: true, hijack: true, Tty: true });
         } catch (fe) {
             console.error('[Docker] fallback stream error:', fe.message);
@@ -295,11 +267,22 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
         `out=$(mktemp /tmp/educode-run-XXXXXX) || exit; trap 'rm -f -- "$out"' EXIT; "$2" "$1" -o "$out" -Wall && "$out"`;
 
     try {
-        const exec   = await container.exec({ Cmd: ['/bin/bash', '-c', shellCmd, 'educode', filePath, lang === 'cpp' ? 'g++' : 'gcc'], WorkingDir: workPath, AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false });
+        const exec   = await container.exec({ User:'student', Cmd: ['setpriv','--no-new-privs','--','/bin/bash', '-c', shellCmd, 'educode', filePath, lang === 'cpp' ? 'g++' : 'gcc'], WorkingDir: workPath, AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false });
         const stream = await exec.start({ stdin: true, hijack: true, Tty: false });
+        let outputBytes = 0, limited = false;
+        const forward = type => ({ write: data => {
+            if (limited) return;
+            outputBytes += data.length;
+            if (outputBytes > 5 * 1024 * 1024) {
+                limited = true;
+                socket.emit('run-output', {type:'stderr',text:'\n[EduCode] Output limit reached (5 MB).\n'});
+                stream.destroy();
+                return;
+            }
+            socket.emit('run-output', {type,text:data.toString('utf8')});
+        }});
         container.modem.demuxStream(stream,
-            { write: (d) => socket.emit('run-output', { type: 'stdout', text: d.toString('utf8') }) },
-            { write: (d) => socket.emit('run-output', { type: 'stderr', text: d.toString('utf8') }) }
+            forward('stdout'), forward('stderr')
         );
         let finished = false;
         const finish = () => {
@@ -308,6 +291,7 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
         };
         stream.on('end', finish);
         stream.on('close', finish);
+        stream.on('error', finish);
         return stream;
     } catch (err) {
         socket.emit('run-output', { type: 'stderr', text: '[EduCode Error] ' + err.message + '\n' });
@@ -331,7 +315,7 @@ except SyntaxError as e:
 `;
     const Cmd = lang === 'python' ? ['python3', '-c', script, filePath] :
         [lang === 'cpp' ? 'g++' : 'gcc', '-fsyntax-only', '-Wall', '-fmax-errors=0', filePath];
-    const exec = await container.exec({Cmd, WorkingDir:posix.dirname(filePath), AttachStdout:true, AttachStderr:true, Tty:false});
+    const exec = await container.exec({Cmd, User:'student', WorkingDir:posix.dirname(filePath), AttachStdout:true, AttachStderr:true, Tty:false});
     const stream = await exec.start({detach:false});
     return new Promise((resolve, reject) => {
         const chunks = [];
@@ -353,62 +337,17 @@ except SyntaxError as e:
 // ═══════════════════════════════════════════════════════════════
 //  FILE SYSTEM
 // ═══════════════════════════════════════════════════════════════
-async function listFilesInContainer(userId, dirPath) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    await ensureDir(container, dirPath);
-    const output = await runCmd(container,
-        `find "${dirPath}" -maxdepth 1 -mindepth 1 \\( -type f -o -type d \\) -printf "%y\\t%s\\t%T@\\t%f\\n" 2>/dev/null || ls -1p "${dirPath}" 2>/dev/null`
-    );
-    if (!output) return [];
-    return output.split('\n').filter(l => l.trim()).map(line => {
-        const parts = line.split('\t');
-        if (parts.length >= 4) {
-            const [type, size, mtime, ...rest] = parts;
-            const name = rest.join('\t').trim();
-            if (!name) return null;
-            return { name, isDir: type === 'd', size: parseInt(size) || 0, mtime: Math.round(parseFloat(mtime)) || 0 };
-        }
-        const name = line.trim(); if (!name) return null;
-        const isDir = name.endsWith('/');
-        return { name: isDir ? name.slice(0,-1) : name, isDir, size: 0, mtime: 0 };
-    }).filter(Boolean).sort((a,b) => { if(a.isDir&&!b.isDir)return -1; if(!a.isDir&&b.isDir)return 1; return a.name.localeCompare(b.name); });
+async function listFilesInContainer(userId,dirPath){return manage(docker.getContainer('eccc-user-'+userId),'list',dirPath);}
+async function readFilePreviewFromContainer(userId,filePath){return readWorkspaceFile(userId,filePath,'snippet');}
+async function createFileInContainer(userId,dirPath,fileName,content){
+ require('./projectDirectories').validateFolderName(fileName);
+ if(typeof content!=='string'||Buffer.byteLength(content)>5*1024*1024)throw Error('Text file exceeds 5 MB');
+ return manage(docker.getContainer('eccc-user-'+userId),'create',validateProjectDirectory(dirPath)+'/'+fileName,{content});
 }
-
-async function readFilePreviewFromContainer(userId, filePath) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    return await runCmd(container, `head -c 4096 "${filePath}" 2>/dev/null`);
-}
-
-async function createFileInContainer(userId, dirPath, fileName, content) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    const b64 = Buffer.from(content || '').toString('base64');
-    await runCmd(container, `mkdir -p "${dirPath}" && printf '%s' "$(echo '${b64}' | base64 -d)" > "${dirPath}/${fileName}"`);
-    return true;
-}
-
-async function deleteInContainer(userId, path) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    await runCmd(container, `rm -rf "${path}"`);
-    return true;
-}
-
-async function renameInContainer(userId, oldPath, newPath) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    await runCmd(container, `mv "${oldPath}" "${newPath}"`);
-    return true;
-}
-
-async function copyInContainer(userId, sourcePath, destPath) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    await runCmd(container, `cp -r "${sourcePath}" "${destPath}"`);
-    return true;
-}
-
-async function mkdirInContainer(userId, path) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    await ensureDir(container, path);
-    return true;
-}
+async function deleteInContainer(userId,path){return manage(docker.getContainer('eccc-user-'+userId),'delete',path);}
+async function renameInContainer(userId,oldPath,newPath){return manage(docker.getContainer('eccc-user-'+userId),'rename',oldPath,{destination:newPath});}
+async function copyInContainer(userId,sourcePath,destPath){return manage(docker.getContainer('eccc-user-'+userId),'copy',sourcePath,{destination:destPath});}
+async function mkdirInContainer(userId,path){return manage(docker.getContainer('eccc-user-'+userId),'mkdir',path);}
 
 module.exports = {
     listProjectDestinations, createProjectFolder,
@@ -421,62 +360,10 @@ module.exports = {
     renameInContainer, copyInContainer, mkdirInContainer
 };
 
-// ─── UPLOAD FILE TO CONTAINER (via Docker putArchive) ─────────
-// Folosim API-ul nativ Docker in loc de shell - mai sigur pt binare
-function buildTarBuffer(fileName, fileData, uid, gid) {
-    const BLOCK  = 512;
-    const header = Buffer.alloc(BLOCK, 0);
-
-    Buffer.from(fileName.slice(0, 99) + '\0',           'ascii').copy(header,   0);
-    Buffer.from('0000644\0',                             'ascii').copy(header, 100);
-    Buffer.from(uid.toString(8).padStart(7, '0') + '\0', 'ascii').copy(header, 108);
-    Buffer.from(gid.toString(8).padStart(7, '0') + '\0', 'ascii').copy(header, 116);
-    Buffer.from(fileData.length.toString(8).padStart(11,'0') + '\0', 'ascii').copy(header, 124);
-    Buffer.from(Math.floor(Date.now()/1000).toString(8).padStart(11,'0') + '\0', 'ascii').copy(header, 136);
-    header.fill(0x20, 148, 156);       // checksum placeholder = spaces
-    header[156] = 0x30;                // type = '0' regular file
-    Buffer.from('ustar\0', 'ascii').copy(header, 257);
-    Buffer.from('00',      'ascii').copy(header, 263);
-
-    // Calcul checksum
-    let sum = 0;
-    for (let i = 0; i < BLOCK; i++) sum += header[i];
-    Buffer.from(sum.toString(8).padStart(6,'0') + '\0 ', 'ascii').copy(header, 148);
-
-    // Date + padding la multiplu de 512
-    const padded = Buffer.alloc(Math.ceil(Math.max(fileData.length,1) / BLOCK) * BLOCK, 0);
-    fileData.copy(padded);
-
-    return Buffer.concat([header, padded, Buffer.alloc(BLOCK * 2, 0)]);
+async function uploadFileToContainer(userId,targetPath,fileName,base64Content){
+ require('./projectDirectories').validateFolderName(fileName);
+ if(typeof base64Content!=='string'||base64Content.length>200*1024*1024||base64Content.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64Content))throw Error('Invalid upload');
+ const bytes=Buffer.from(base64Content,'base64');
+ return manage(docker.getContainer('eccc-user-'+userId),'upload',validateProjectDirectory(targetPath)+'/'+fileName,{size:bytes.length,bytes});
 }
-
-async function uploadFileToContainer(userId, targetPath, fileName, base64Content) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
-    try {
-        const fileData  = Buffer.from(base64Content, 'base64');
-        // Docker extracts as root; preserve the student ownership for later edits.
-        const uid = Number(await runCmd(container, 'id -u student'));
-        const gid = Number(await runCmd(container, 'id -g student'));
-        if (!Number.isInteger(uid) || !Number.isInteger(gid) || uid <= 0 || gid < 0) throw new Error('Cannot determine file owner');
-        const tarBuffer = buildTarBuffer(fileName, fileData, uid, gid);
-
-        // Asiguram ca directorul tinta exista
-        await ensureDir(container, targetPath);
-
-        // Incarcam prin API-ul Docker nativ (nu prin shell)
-        const { Readable } = require('stream');
-        const tarStream = new Readable();
-        tarStream.push(tarBuffer);
-        tarStream.push(null);
-
-        await container.putArchive(tarStream, { path: targetPath });
-        console.log(`[Docker] Upload OK: "${fileName}" → ${targetPath}`);
-        return true;
-    } catch (err) {
-        console.error('[Docker] uploadFile error:', err.message);
-        throw err;
-    }
-}
-
-// Re-exportam cu functia noua
-module.exports = Object.assign(module.exports, { uploadFileToContainer });
+module.exports.uploadFileToContainer=uploadFileToContainer;

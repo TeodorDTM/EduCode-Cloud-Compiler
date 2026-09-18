@@ -1,17 +1,9 @@
-const jwt = require('jsonwebtoken');
-
-function authMiddleware(req, res, next) {
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) {
-        return res.status(401).json({ success: false, error: 'Autentificare necesara.' });
-    }
-    const token = header.split(' ')[1];
-    try {
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch {
-        return res.status(401).json({ success: false, error: 'Token expirat sau invalid.' });
-    }
-}
-
-module.exports = authMiddleware;
+const security=require('../security');
+module.exports=async function authMiddleware(req,res,next){
+ try{
+  req.user ||= await security.resolve(req);
+  if(!req.user)return res.status(401).json({success:false,error:'Autentificare necesară.'});
+  for(const value of [req.params?.userId,req.query?.userId,req.body?.userId])if(value!==undefined&&String(value)!==String(req.user.userId))return res.status(403).json({success:false,error:'Access denied.'});
+  next();
+ }catch(error){next(error);}
+};

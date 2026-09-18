@@ -26,107 +26,61 @@ const {
 
 const app    = express();
 const server = http.createServer(app);
-const io     = new Server(server, { cors: { origin: '*' } });
+server.headersTimeout=15000;
+server.requestTimeout=120000;
+const security = require('./security');
+const protection = require('./middleware/httpSecurity');
+app.disable('x-powered-by');
+app.enable('strict routing');
+if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY.split(',').map(v=>v.trim()));
+const io = new Server(server, {maxHttpBufferSize: 6*1024*1024, connectTimeout:10000,
+    allowRequest:async(req,done)=>{try{done(null,security.validOrigin(req,true)&&!await security.limit('socket-ip:'+req.socket.remoteAddress,120,60000));}catch{done(null,false);}}});
 
-// A 150 MiB upload becomes 200 MiB of base64, plus its JSON metadata.
-app.use(express.json({ limit: '201mb' }));
-app.use(express.static(path.join(__dirname, '../frontend')));
-app.use('/api/oauth', require('./services/oauthService').createOAuthRouter({ db, createContainerForUser }));
+app.use(protection.headers);
+app.use('/api',protection.apiGate);
+app.use('/api/fs/upload',protection.uploadGuard,express.json({limit:'201mb'}));
+app.use(['/api/login','/api/register','/api/verify','/api/forgot-password','/api/reset-password','/api/resend-verification','/api/change-password','/api/oauth/complete'],express.json({limit:'16kb'}));
+app.use(express.json({limit:'6mb'}));
+app.use('/api',(req,res,next)=>{req.body ||= {};if(typeof req.body!=='object'||Array.isArray(req.body))return res.status(400).json({success:false,error:'Invalid request body.'});next();});
+app.use('/api',protection.accountLimits);
+app.use('/api',(req,res,next)=>req.user?authMiddleware(req,res,next):next());
+app.use('/api/oauth',require('./services/oauthService').createOAuthRouter({db,createContainerForUser,security}));
 
 // ═══════════════════════════════════════════════════════════════
 //  AUTH
 // ═══════════════════════════════════════════════════════════════
-app.post('/api/register', async (req, res) => {
-    const { nume, prenume, email, telefon, scoala, parola } = req.body;
-    if (!nume || !prenume || !email || !scoala || !parola)
-        return res.status(400).json({ success: false, error: 'Câmpurile obligatorii lipsesc.' });
-    if (typeof parola !== 'string' || parola.length < 6)
-        return res.status(400).json({ success: false, error: 'Parola trebuie să aibă minim 6 caractere.' });
-    try {
-        const result = await registerUser({ nume, prenume, email, telefon, scoala, parola });
-        await sendVerificationEmail(email, result.verificationCode);
-        res.json({ success: true });
-    } catch (err) { res.status(400).json({ success: false, error: String(err) }); }
+async function finishLogin(req,res,user){
+ const containerId=await createContainerForUser(user.id);
+ await security.run('UPDATE users SET container_id=? WHERE id=?',[containerId,user.id]);
+ res.json({success:true,...await security.issue(req,res,user)});
+}
+app.post('/api/register',async(req,res)=>{
+ try{const result=await registerUser(req.body);if(result.verificationCode)void sendVerificationEmail(result.email,result.verificationCode).catch(()=>console.error('[Email] Verification delivery failed'));res.json({success:true});}
+ catch(error){res.status(400).json({success:false,error:(!error.code && !/Docker|connect|SQLITE|ECONN|Cannot read|is not a function/.test(error.message||'') ? error.message : null)||'Could not create account.'});}
 });
-
-const verificationResends = new Map();
-app.post('/api/resend-verification', async (req, res) => {
-    const email = req.body?.email;
-    if (typeof email !== 'string' || !email.trim() || email.length > 254)
-        return res.status(400).json({ success: false, error: 'Email invalid.' });
-    const now = Date.now();
-    for (const [key, expires] of verificationResends) {
-        if (expires <= now) verificationResends.delete(key);
-    }
-    const target = email.trim();
-    const key = target.toLowerCase();
-    if (verificationResends.has(key))
-        return res.status(429).json({ success: false, error: 'Așteaptă un minut înainte de a solicita un cod nou.' });
-    verificationResends.set(key, now + 60000);
-    try {
-        const code = await resendVerification(target);
-        if (code) await sendVerificationEmail(target, code);
-        res.json({ success: true });
-    } catch (err) {
-        res.status(400).json({ success: false, error: String(err) });
-    }
+app.post('/api/resend-verification',async(req,res)=>{
+ try{const code=await resendVerification(req.body.email);if(code)void sendVerificationEmail(req.body.email.trim().toLowerCase(),code).catch(()=>console.error('[Email] Verification delivery failed'));res.json({success:true});}
+ catch(error){res.status(400).json({success:false,error:error.message||'Could not send code.'});}
 });
-
-app.post('/api/verify', async (req, res) => {
-    const { email, code } = req.body;
-    try {
-        const result      = await verifyUser(email, code);
-        // Cream/Pornim containerul dupa verificare
-        const containerId = await createContainerForUser(result.userId);
-        db.run(`UPDATE users SET container_id = ? WHERE id = ?`, [containerId, result.userId]);
-        res.json({ success: true, ...result, containerId });
-    } catch (err) { res.status(400).json({ success: false, error: String(err) }); }
+app.post('/api/verify',async(req,res)=>{
+ try{await finishLogin(req,res,await verifyUser(req.body.email,req.body.code));}
+ catch(error){res.status(400).json({success:false,error:error.message||'Could not verify account.'});}
 });
-
-app.post('/api/login', async (req, res) => {
-    const { email, parola } = req.body;
-    try {
-        const result = await loginUser(email, parola);
-
-        // ─── FIX CRITIC ──────────────────────────────────────────
-        // Apelam ÎNTOTDEAUNA createContainerForUser, indiferent daca
-        // container_id exista in DB sau nu.
-        // Functia este idempotenta: porneste containerul daca e oprit,
-        // il creaza daca nu exista, nu face nimic daca e deja running.
-        // Aceasta rezolva problema dupa restart Docker/server.
-        // ─────────────────────────────────────────────────────────
-        const activeContainerId = await createContainerForUser(result.userId);
-
-        // Actualizam DB daca ID-ul s-a schimbat (container recreat)
-        if (activeContainerId !== result.containerId) {
-            db.run(`UPDATE users SET container_id = ? WHERE id = ?`,
-                [activeContainerId, result.userId]);
-        }
-
-        res.json({ success: true, ...result, containerId: activeContainerId });
-    } catch (err) {
-        res.status(401).json({ success: false, error: String(err) });
-    }
+app.post('/api/login',async(req,res)=>{
+ try{await finishLogin(req,res,await loginUser(req.body.email,req.body.parola));}
+ catch(error){res.status(401).json({success:false,error:error.message||'Sign-in failed.'});}
 });
-
-app.post('/api/forgot-password', async (req, res) => {
-    const { email } = req.body;
-    try {
-        const result = await forgotPassword(email);
-        await sendPasswordResetEmail(email, result.resetCode);
-        res.json({ success: true });
-    } catch (err) { res.status(400).json({ success: false, error: String(err) }); }
+app.post('/api/forgot-password',async(req,res)=>{
+ try{const result=await forgotPassword(req.body.email);if(result.resetCode)void sendPasswordResetEmail(result.email,result.resetCode).catch(()=>console.error('[Email] Reset delivery failed'));res.json({success:true});}
+ catch(error){res.status(400).json({success:false,error:error.message||'Could not process request.'});}
 });
-
-app.post('/api/reset-password', async (req, res) => {
-    const { email, code, newPassword } = req.body;
-    if (!newPassword || newPassword.length < 6)
-        return res.status(400).json({ success: false, error: 'Parola trebuie să aibă minim 6 caractere.' });
-    try {
-        await resetPassword(email, code, newPassword);
-        res.json({ success: true });
-    } catch (err) { res.status(400).json({ success: false, error: String(err) }); }
+app.post('/api/reset-password',async(req,res)=>{
+ try{await resetPassword(req.body.email,req.body.code,req.body.newPassword);res.json({success:true});}
+ catch(error){res.status(400).json({success:false,error:error.message||'Could not reset password.'});}
 });
+app.get('/api/session',authMiddleware,(req,res)=>res.json({success:true,user:{userId:req.user.userId,name:req.user.name,prenume:req.user.prenume,email:req.user.email,telefon:req.user.telefon,scoala:req.user.scoala}}));
+app.post('/api/logout',async(req,res)=>{await security.logout(req,res);res.json({success:true});});
+app.post('/api/logout-all',authMiddleware,async(req,res)=>{await security.logout(req,res,true);res.json({success:true});});
 
 // ═══════════════════════════════════════════════════════════════
 //  PROFIL
@@ -134,7 +88,7 @@ app.post('/api/reset-password', async (req, res) => {
 app.get('/api/profile/:userId', authMiddleware, (req, res) => {
     db.get(`SELECT id, nume, prenume, email, telefon, scoala, created_at FROM users WHERE id = ?`,
         [req.params.userId], (err, user) => {
-            if (err)   return res.status(500).json({ success: false, error: err.message });
+            if (err)   return res.status(500).json({ success: false, error: 'Operation failed.' });
             if (!user) return res.status(404).json({ success: false, error: 'Utilizator negăsit.' });
             res.json({ success: true, user });
         });
@@ -143,34 +97,34 @@ app.get('/api/profile/:userId', authMiddleware, (req, res) => {
 app.put('/api/profile/:userId', authMiddleware, async (req, res) => {
     const { nume, prenume, telefon, scoala } = req.body;
     try { await updateProfile(req.params.userId, { nume, prenume, telefon, scoala }); res.json({ success: true }); }
-    catch (err) { res.status(500).json({ success: false, error: String(err) }); }
+    catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/change-password', authMiddleware, async (req, res) => {
     const { userId, oldPassword, newPassword } = req.body;
-    if (!newPassword || newPassword.length < 6)
-        return res.status(400).json({ success: false, error: 'Parola nouă trebuie să aibă minim 6 caractere.' });
-    try { await changePassword(userId, oldPassword, newPassword); res.json({ success: true }); }
+    try { await changePassword(req.user.userId,oldPassword,newPassword);await security.logout(req,res);res.json({success:true}); }
     catch (err) { res.status(400).json({ success: false, error: String(err) }); }
 });
 
 // Sterge contul + containerul Docker
 app.delete('/api/account/:userId', authMiddleware, async (req, res) => {
-    const userId = req.params.userId;
+    const userId = req.user.userId;
+    if(Date.now()-req.user.sessionCreated>5*60000)return res.status(403).json({success:false,error:'Sign in again before deleting your account.'});
     try {
+        await security.revoke(userId);
         // 1. Stergem containerul Docker
-        await removeContainerForUser(userId);
+        if (!await removeContainerForUser(userId)) throw Error('Could not remove workspace data.');
 
         // 2. Stergem datele din DB
         db.run(`DELETE FROM projects WHERE user_id = ?`, [userId]);
         db.run(`DELETE FROM user_settings WHERE user_id = ?`, [userId]);
         db.run(`DELETE FROM oauth_identities WHERE user_id = ?`, [userId]);
         db.run(`DELETE FROM users WHERE id = ?`, [userId], function(err) {
-            if (err) return res.status(500).json({ success: false, error: err.message });
+            if (err) return res.status(500).json({ success: false, error: 'Operation failed.' });
             res.json({ success: true });
         });
     } catch (err) {
-        res.status(500).json({ success: false, error: String(err) });
+        res.status(500).json({ success: false, error: 'Operation failed.' });
     }
 });
 
@@ -179,7 +133,7 @@ app.delete('/api/account/:userId', authMiddleware, async (req, res) => {
 // ═══════════════════════════════════════════════════════════════
 app.get('/api/settings/:userId', authMiddleware, (req, res) => {
     db.get(`SELECT * FROM user_settings WHERE user_id = ?`, [req.params.userId], (err, s) => {
-        if (err) return res.status(500).json({ success: false, error: err.message });
+        if (err) return res.status(500).json({ success: false, error: 'Operation failed.' });
         res.json({ success: true, settings: s || {
             user_id: req.params.userId, editor_font_size: 15, editor_theme: 'vs-dark',
             tab_size: 4, word_wrap: 'on', autosave_interval: 5000
@@ -189,12 +143,13 @@ app.get('/api/settings/:userId', authMiddleware, (req, res) => {
 
 app.put('/api/settings/:userId', authMiddleware, (req, res) => {
     const { editor_font_size, editor_theme, tab_size, word_wrap, autosave_interval } = req.body;
+    if(!Number.isInteger(editor_font_size)||editor_font_size<10||editor_font_size>30||!['vs-dark','monokai','github-dark','one-dark','dracula','vs','github-light','solarized-light','hc-black','hc-light'].includes(editor_theme)||![2,4,8].includes(tab_size)||!['on','off','wordWrapColumn'].includes(word_wrap)||![2000,5000,10000,30000].includes(autosave_interval))return res.status(400).json({success:false,error:'Invalid editor settings.'});
     db.run(`INSERT OR REPLACE INTO user_settings
             (user_id, editor_font_size, editor_theme, tab_size, word_wrap, autosave_interval)
             VALUES (?,?,?,?,?,?)`,
         [req.params.userId, editor_font_size, editor_theme, tab_size, word_wrap, autosave_interval],
         function(err) {
-            if (err) return res.status(500).json({ success: false, error: err.message });
+            if (err) return res.status(500).json({ success: false, error: 'Operation failed.' });
             res.json({ success: true });
         });
 });
@@ -249,7 +204,7 @@ app.get('/api/projects/:userId', authMiddleware, (req, res) => {
         return res.status(403).json({ success: false, error: 'Access denied.' });
     db.all('SELECT * FROM projects WHERE user_id = ? ORDER BY created_at DESC',
         [req.user.userId], (err, rows) => {
-            if (err) return res.status(500).json({ success: false, error: err.message });
+            if (err) return res.status(500).json({ success: false, error: 'Operation failed.' });
             res.json({ success: true, projects: rows });
         });
 });
@@ -275,7 +230,7 @@ app.get('/api/projects/:projectId/preview', authMiddleware, (req, res) => {
 
 app.delete('/api/projects/:projectId', authMiddleware, (req, res) => {
     db.run('DELETE FROM projects WHERE id = ? AND user_id = ?', [req.params.projectId, req.user.userId], function(err) {
-        if (err) return res.status(500).json({ success: false, error: err.message });
+        if (err) return res.status(500).json({ success: false, error: 'Operation failed.' });
         res.json({ success: true });
     });
 });
@@ -285,13 +240,13 @@ app.delete('/api/projects/:projectId', authMiddleware, (req, res) => {
 // ═══════════════════════════════════════════════════════════════
 app.post('/api/save', async (req, res) => {
     const { code, lang, userId, projectName } = req.body;
-    try { await saveFileInContainer(userId, projectName, code, lang); res.json({ success: true }); }
+    try { await saveFileInContainer(req.user.userId, projectName, code, lang); res.json({ success: true }); }
     catch { res.status(500).json({ success: false }); }
 });
 
 app.post('/api/read', async (req, res) => {
     const { lang, userId, projectName } = req.body;
-    try { const code = await readFileFromContainer(userId, projectName, lang); res.json({ success: true, code }); }
+    try { const code = await readFileFromContainer(req.user.userId, projectName, lang); res.json({ success: true, code }); }
     catch { res.status(500).json({ success: false }); }
 });
 
@@ -305,7 +260,7 @@ app.post('/api/debug', authMiddleware, async (req, res) => {
             const matches = output.match(/error:|Error:/gi);
             res.json({ success: true, errorCount: matches ? matches.length : 1, output });
         }
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 // ═══════════════════════════════════════════════════════════════
@@ -313,9 +268,9 @@ app.post('/api/debug', authMiddleware, async (req, res) => {
 // ═══════════════════════════════════════════════════════════════
 app.get('/api/fs/list', async (req, res) => {
     try {
-        const files = await listFilesInContainer(req.query.userId, req.query.path);
+        const files = await listFilesInContainer(req.user.userId, req.query.path);
         res.json({ success: true, files });
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 // Full editor files: identity comes from the verified token, never the body.
@@ -346,9 +301,9 @@ app.post('/api/fs/write', authMiddleware, async (req, res) => {
 app.post('/api/fs/preview', async (req, res) => {
     const { userId, filePath } = req.body;
     try {
-        const content = await readFilePreviewFromContainer(userId, filePath);
+        const content = await readFilePreviewFromContainer(req.user.userId, filePath);
         res.json({ success: true, content: content || '' });
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/create-file', async (req, res) => {
@@ -356,38 +311,38 @@ app.post('/api/fs/create-file', async (req, res) => {
     if (!fileName || fileName.includes('..') || fileName.includes('/'))
         return res.status(400).json({ success: false, error: 'Nume de fișier invalid.' });
     try {
-        await createFileInContainer(userId, dirPath, fileName, content || '');
+        await createFileInContainer(req.user.userId, dirPath, fileName, content || '');
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/delete', async (req, res) => {
     const { userId, path } = req.body;
     try {
-        await deleteInContainer(userId, path);
+        await deleteInContainer(req.user.userId, path);
         // Sterge si din DB daca e folder de proiect
         const parts = (path || '').split('/');
         if (parts.length === 5 && parts[3] === 'workspace')
             db.run(`DELETE FROM projects WHERE user_id = ? AND title = ?`, [userId, parts[4]]);
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/rename', async (req, res) => {
     const { userId, oldPath, newPath } = req.body;
-    try { await renameInContainer(userId, oldPath, newPath); res.json({ success: true }); }
-    catch (err) { res.status(500).json({ success: false, error: err.message }); }
+    try { await renameInContainer(req.user.userId, oldPath, newPath); res.json({ success: true }); }
+    catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/copy', async (req, res) => {
     const { userId, sourcePath, destPath } = req.body;
-    try { await copyInContainer(userId, sourcePath, destPath); res.json({ success: true }); }
-    catch (err) { res.status(500).json({ success: false, error: err.message }); }
+    try { await copyInContainer(req.user.userId, sourcePath, destPath); res.json({ success: true }); }
+    catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/mkdir', async (req, res) => {
-    try { await mkdirInContainer(req.body.userId, req.body.path); res.json({ success: true }); }
-    catch (err) { res.status(500).json({ success: false, error: err.message }); }
+    try { await mkdirInContainer(req.user.userId, req.body.path); res.json({ success: true }); }
+    catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/upload', async (req, res) => {
@@ -397,11 +352,11 @@ app.post('/api/fs/upload', async (req, res) => {
     if (typeof fileContentBase64 !== 'string')
         return res.status(400).json({ success: false, error: 'Continut fisier lipsa.' });
     try {
-        await uploadFileToContainer(userId, targetPath, fileName, fileContentBase64);
+        await uploadFileToContainer(req.user.userId, targetPath, fileName, fileContentBase64);
         res.json({ success: true });
     } catch (err) {
         console.error('[Upload] Error:', err.message);
-        res.status(500).json({ success: false, error: err.message });
+        res.status(500).json({ success: false, error: 'Operation failed.' });
     }
 });
 
@@ -409,70 +364,78 @@ app.post('/api/fs/upload', async (req, res) => {
 //  SOCKET.IO
 // ═══════════════════════════════════════════════════════════════
 const terminalSessions = new (require('./services/terminalSessions'))(getContainerStream);
+io.use(async(socket,next)=>{try{const user=await security.resolve(socket.request);if(!user)return next(Error('Authentication required'));socket.data.user=user;next();}catch{next(Error('Authentication unavailable'));}});
 io.on('connection', (socket) => {
+    socket.use(async(packet,next)=>{try{
+        const user=await security.resolve(socket.request);if(!user){socket.disconnect(true);return;}
+        if(await security.limit('socket:'+user.userId,1200,60000)){socket.disconnect(true);return;}
+        socket.data.user=user;next();
+    }catch{socket.disconnect(true);}});
+    const expiry=setInterval(async()=>{try{if(!await security.resolve(socket.request,false))socket.disconnect(true);}catch{socket.disconnect(true);}},60000);expiry.unref();
+    socket.on('disconnect',()=>clearInterval(expiry));
     let terminalHandle = null;
-    let activeDockerStream = null;
+    let startingTerminal=false;
+    let startingRun=false;
     let activeRunStream    = null;
 
-    socket.on('start-terminal-session', async (data) => {
-        if (data.terminalId) {
-            try {
-                const identity = require('jsonwebtoken').verify(data.token, process.env.JWT_SECRET);
-                terminalSessions.detach(terminalHandle, socket);
-                terminalHandle = await terminalSessions.attach(identity.userId, data.terminalId, Number(data.after) || 0, socket);
-                if (!socket.connected) terminalSessions.detach(terminalHandle, socket);
-            } catch (e) { socket.emit('terminal-output', '\r\n[EduCode] ' + e.message + '\r\n'); }
-            return;
-        }
-        try {
-            const identity = require('jsonwebtoken').verify(data.token, process.env.JWT_SECRET);
-            activeDockerStream = await getContainerStream(identity.userId, data.projectName, data.projectPath);
-        }
-        catch (e) { socket.emit('terminal-output', '\r\n[EduCode] ' + e.message + '\r\n'); return; }
-        if (activeDockerStream) {
-            activeDockerStream.on('data', (chunk) =>
-                socket.emit('terminal-output', chunk.toString('utf8'))
-            );
-        } else {
-            socket.emit('terminal-output', '\r\n\x1b[31m[EduCode] Nu s-a putut conecta la container.\x1b[0m\r\n');
-        }
+    socket.on('start-terminal-session',async(data={})=>{
+        if(!data||typeof data!=='object'||startingTerminal)return;
+        startingTerminal=true;
+        try{
+            if(await security.limit('shell-start:'+socket.data.user.userId,60,60000))throw Error('Too many terminal requests.');
+            terminalSessions.detach(terminalHandle,socket);
+            terminalHandle=await terminalSessions.attach(socket.data.user.userId,data.terminalId,Number(data.after)||0,socket,data.projectPath);
+            if(!socket.connected)terminalSessions.detach(terminalHandle,socket);
+        }catch{socket.emit('terminal-output','\r\n[EduCode] Could not open terminal. Check the project folder and available sessions.\r\n');}
+        finally{startingTerminal=false;}
     });
 
     socket.on('close-terminal-session', (data) => {
         try {
-            const identity = require('jsonwebtoken').verify(data?.token, process.env.JWT_SECRET);
-            if (typeof data.terminalId === 'string') terminalSessions.close(`${identity.userId}:${data.terminalId}`);
+            const identity = socket.data.user;
+            if (typeof data.terminalId === 'string') {
+                const key=`${identity.userId}:${data.terminalId}`;
+                terminalSessions.close(key);
+                if(terminalHandle?.key===key)terminalHandle=null;
+            }
         } catch { return; }
-        terminalHandle = null;
     });
     socket.on('terminal-input', (data) => {
+        if(typeof data!=='string'||data.length>65536)return;
         if (terminalHandle?.entry.sockets.has(socket)) terminalHandle.entry.stream.write(data);
-        else if (activeDockerStream) activeDockerStream.write(data);
+
     });
 
-    socket.on('run-code-interactive', async (data) => {
+    socket.on('run-code-interactive', async (data = {}) => {
+        if(!data || typeof data!=='object'||startingRun)return;
+        startingRun=true;
         if (activeRunStream) { try { activeRunStream.end(); } catch {} }
         try {
-            const identity = require('jsonwebtoken').verify(data.token, process.env.JWT_SECRET);
+            const identity = socket.data.user;
+            if(await security.limit('run:'+identity.userId,30,60000))throw Error('Too many run requests.');
             activeRunStream = await runCodeInteractive(identity.userId, data.projectName, data.code, data.lang, socket, data.filePath);
+            if(!socket.connected)activeRunStream?.destroy();
         } catch (err) {
-            socket.emit('run-output', {type:'stderr', text:err.message + '\n'});
+            socket.emit('run-output', {type:'stderr', text:'Could not run the program. Check the file and try again.\n'});
             socket.emit('run-finished');
-        }
+        } finally {startingRun=false;}
     });
 
     socket.on('run-input', (input) => {
+        if(typeof input!=='string'||input.length>65536)return;
         if (activeRunStream) activeRunStream.write(input + '\n');
     });
 
     socket.on('disconnect', () => {
         terminalSessions.detach(terminalHandle, socket);
-        try { if (activeDockerStream) activeDockerStream.end(); } catch {}
+
         try { if (activeRunStream)    activeRunStream.end();    } catch {}
     });
 });
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-    console.log(`--EduCode Cloud activ pe http://localhost:${PORT}`);
-});
+security.events.on('revoke',userId=>{for(const socket of io.sockets.sockets.values())if(socket.data.user?.userId===userId)socket.disconnect(true);for(const key of terminalSessions.sessions.keys())if(key.startsWith(userId+':'))terminalSessions.close(key);});
+security.events.on('session-revoke',id=>{for(const socket of io.sockets.sockets.values())if(socket.data.user?.sessionId===id)socket.disconnect(true);});
+protection.pages(app);
+const PORT=process.env.PORT||3000;
+if(require.main===module)security.ready.then(()=>server.listen(PORT,process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1',()=>console.log('EduCode active on port '+PORT))).catch(error=>{console.error(error);process.exitCode=1;});
+module.exports={app,server,io,security};

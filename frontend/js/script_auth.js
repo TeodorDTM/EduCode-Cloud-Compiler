@@ -19,7 +19,7 @@
         try {
             response = await fetch(path, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getAuthHeaders(),
                 body: JSON.stringify(body)
             });
         } catch {
@@ -33,19 +33,19 @@
     }
 
     function finishLogin(data) {
-        if (!data.token || !data.userId) throw new Error('The server did not return a valid session.');
+        if (!data.userId) throw new Error('The server did not return a valid session.');
         saveSession({
-            userId: data.userId, token: data.token,
+            userId: data.userId,
             name: data.name, prenume: data.prenume, email: data.email,
             telefon: data.telefon || '', scoala: data.scoala || '',
             containerId: data.containerId
         });
-        window.location.href = 'home.html';
+        window.location.href = 'home';
     }
 
     function password(passwordId, confirmationId) {
         const result = $(passwordId).value;
-        if (result.length < 6) throw new Error('Use a password with at least 6 characters.');
+        if ([...result].length < 15 || [...result].length > 128) throw new Error('Use a password with 15–128 characters.');
         if (result !== $(confirmationId).value) throw new Error('Passwords do not match.');
         return result;
     }
@@ -206,11 +206,11 @@
             failed: 'Provider sign-in failed or expired. Please retry and allow access to your verified email.'
         };
         ui.setError('login-error', messages[params.get('oauth_error')] || messages.failed);
-        window.history.replaceState(null, '', 'auth.html');
+        window.history.replaceState(null, '', 'auth');
     }
     if (params.get('oauth') === 'complete') {
         ui.showScreen('screen-login');
-        window.history.replaceState(null, '', 'auth.html');
+        window.history.replaceState(null, '', 'auth');
         run('btn-login', 'login-error', async () => {
             const data = await post('/api/oauth/complete', {});
             if (data.requiresPassword) {

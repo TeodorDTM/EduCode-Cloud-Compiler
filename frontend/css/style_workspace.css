@@ -447,3 +447,8 @@
 .ws-preview-empty strong { font-size:16px; }
 .ws-preview-empty p { color:#94a3b8; font-size:13px; line-height:1.65; }
 @media (max-width:700px) { .ws-preview-toolbar { padding:10px; } .ws-preview-controls { width:100%; border-left:0; padding:6px 0 0; border-top:1px solid #ffffff12; } }
+
+/* Only shells belonging to the active project appear in the mini tab bar. */
+.ws-mini-tab[hidden] { display:none !important; }
+.ws-terminal-project { margin-left:auto; min-width:0; max-width:35%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#8e9bad; font-size:10px; padding:0 8px; }
+.ws-mini-tabs { min-width:0; }

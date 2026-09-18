@@ -1,8 +1,5 @@
 // ─── SESSION ──────────────────────────────────────────────────
-const session = (function() {
-    try { return JSON.parse(localStorage.getItem('educode_session')); } catch { return null; }
-})();
-if (!session || !session.token) { window.location.href = 'auth.html?action=login'; }
+const session = requireAuth();
 
 const userId      = session ? session.userId : 1;
 const userEmail   = session ? (session.email || session.name || 'user') : 'user';
@@ -267,46 +264,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const termUser = document.getElementById('term-user-name');
     if (termUser) termUser.textContent = userEmail;
 
-    // ── Terminal (first terminal, wt-1) ──────────────────────────
-    const term = new Terminal({
-        cursorBlink: true,
-        theme: {
-            // SAME background as the panel — eliminates two-tone look
-            background:  '#0d0f14',
-            foreground:  '#e2e8f0',
-            cursor:      '#38bdf8',
-            selection:   'rgba(56,189,248,0.2)',
-            black:       '#1a1c26', red:     '#f87171',
-            green:       '#34d399', yellow:  '#fbbf24',
-            blue:        '#60a5fa', magenta: '#a78bfa',
-            cyan:        '#38bdf8', white:   '#e2e8f0',
-        },
-        fontFamily: "'JetBrains Mono', 'Consolas', monospace",
-        fontSize:   14,
-        lineHeight: 1.25,
-        scrollback: 5000,
-    });
-    const fitAddon = new FitAddon.FitAddon();
-    term.loadAddon(fitAddon);
-    term.open(document.getElementById('terminal-container'));
-    fitAddon.fit();
-    // Expose globally so the panel toggle can trigger re-fit
-    window._wsFitAddon = fitAddon;
-    window.addEventListener('resize', () => {
-        fitAddon.fit();
-    });
-
+    // Program output uses its own socket; project shells are managed by workspace-terminals.js.
     const socket = io();
-    function startShell() {
-        if (!workspace?.ready || !socket.connected) return;
-        const tab = activeWorkspaceTab();
-        const projectPath = tab?.filePath ? tab.filePath.slice(0, tab.filePath.lastIndexOf('/')) : undefined;
-        socket.emit('start-terminal-session', { projectName:tab?.projectName || '', projectPath, userId, token:session.token });
-    }
-    socket.on('connect', startShell);
-    window.addEventListener('workspace-ready', startShell, {once:true});
-    term.onData(data => socket.emit('terminal-input', data));
-    socket.on('terminal-output', data => term.write(data));
 
     // ── Output panel ─────────────────────────────────────────────
     const outputContent = document.getElementById('output-content');
@@ -357,7 +316,6 @@ document.addEventListener('DOMContentLoaded', () => {
         socket.emit('run-code-interactive', {
             code: tab.model.getValue(),
             filePath,
-            token: session.token,
             lang: projectLang,
             projectName,
             userId
@@ -542,6 +500,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const data=await new Promise((resolve,reject)=>{
                 const xhr=new XMLHttpRequest();
                 xhr.open('POST','/api/fs/upload');
+                xhr.setRequestHeader('X-EduCode-Request','1');
                 xhr.setRequestHeader('Content-Type','application/json');
                 xhr.upload.addEventListener('progress',event=>{
                     if(!event.lengthComputable)return;

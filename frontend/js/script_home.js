@@ -166,7 +166,7 @@ function renderProjects(projects) {
         const dateStr = date ? date.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}) : 'Date unavailable';
         const params = new URLSearchParams({lang:project.lang,name:project.title});
         if (project.path && mainFiles[project.lang]) params.set('file', `${project.path}/${mainFiles[project.lang]}`);
-        const url = `workspace.html?${params}`;
+        const url = `workspace?${params}`;
 
         card.innerHTML = `
             <a class="project-open" href="${esc(url)}" aria-label="Open ${esc(project.title)}">
@@ -435,7 +435,7 @@ function initModal() {
             const data = await res.json();
             if (res.ok && data.success) {
                 const file = data.filePath || `${data.project?.path || projectPath}/${mainFiles[lang]}`;
-                window.location.href = `workspace.html?${new URLSearchParams({lang,name,file})}`;
+                window.location.href = `workspace?${new URLSearchParams({lang,name,file})}`;
                 navigated = true;
             } else { errEl.textContent = data.error || 'Eroare la creare.'; }
         } catch { errEl.textContent = 'Eroare de conexiune.'; }

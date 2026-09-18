@@ -51,6 +51,7 @@ function activateWorkspaceTab(id) {
     if (tab?.viewState) window.editor.restoreViewState(tab.viewState);
     renderWorkspaceTabs(); persistWorkspace();
     if (previous && previous !== tab) void workspace.save(previous);
+    if (workspace.ready) window.dispatchEvent(new Event('workspace-active-file'));
     const el = document.querySelector('.ws-file-tab.active');
     if (el) {
         const bar = el.parentElement, bounds = el.getBoundingClientRect(), viewport = bar.getBoundingClientRect();
@@ -86,8 +87,25 @@ async function initWorkspace() {
     try {
         const request = EduWorkspace.openRequest(window.location.search);
         if (request) workspace.activeId = (await workspace.open(request.filePath)).id;
-        history.replaceState(null, '', 'workspace.html');
+        history.replaceState(null, '', 'workspace');
     } catch (e) { alert('Could not open file: ' + e.message); }
+    // Resolve the owning project before starting shells, including nested/custom paths.
+    workspace.projects = [];
+    try {
+        const response = await fetch(`/api/projects/${session.userId}`, {headers:getAuthHeaders()});
+        const data = await response.json();
+        if (response.ok && data.success && Array.isArray(data.projects)) workspace.projects = data.projects;
+        for (const project of workspace.projects) {
+            const link = document.createElement('a');
+            link.textContent = project.title;
+            const params = new URLSearchParams({name:project.title, lang:project.lang});
+            const main = {python:'main.py', cpp:'main.cpp', c:'main.c'}[project.lang];
+            if (project.path && main) params.set('file', `${project.path}/${main}`);
+            link.href = `workspace?${params}`;
+            if (project.path) link.title = project.path;
+            document.getElementById('ws-project-list').appendChild(link);
+        }
+    } catch { /* File tabs remain available while project listing is unavailable. */ }
     activateWorkspaceTab(workspace.activeId);
     workspace.ready = true;
     window.dispatchEvent(new Event('workspace-ready'));
@@ -108,19 +126,5 @@ async function initWorkspace() {
     document.addEventListener('keydown', e => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void workspace.save(workspace.active); }
     });
-    // The selector stays inside the editor area so navigation and terminal remain usable.
-    try {
-        const response = await fetch(`/api/projects/${session.userId}`, {headers:getAuthHeaders()});
-        const data = await response.json();
-        for (const project of data.projects || []) {
-            const link = document.createElement('a');
-            link.textContent = project.title;
-            const params = new URLSearchParams({name:project.title, lang:project.lang});
-            const main = {python:'main.py', cpp:'main.cpp', c:'main.c'}[project.lang];
-            if (project.path && main) params.set('file', `${project.path}/${main}`);
-            link.href = `workspace.html?${params}`;
-            if (project.path) link.title = project.path;
-            document.getElementById('ws-project-list').appendChild(link);
-        }
-    } catch { /* Home remains available if project listing fails. */ }
+
 }

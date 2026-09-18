@@ -1,33 +1,23 @@
-/**
- * EduCode — Session Manager
- * Gestionează sesiunea utilizatorului în localStorage.
- */
-
-const SESSION_KEY = 'educode_session';
-
-function saveSession(data) {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(data));
-    initNavAvatar();
+/* Authentication is enforced by the server. This cache contains profile display data only. */
+const SESSION_KEY='educode_session';
+function saveSession(data){
+ const safe={userId:data.userId,name:data.name,prenume:data.prenume,email:data.email,telefon:data.telefon||'',scoala:data.scoala||''};
+ window.__EDUCODE_USER__=safe;localStorage.setItem(SESSION_KEY,JSON.stringify(safe));initNavAvatar();
 }
-
-function getSession() {
-    try { const r = localStorage.getItem(SESSION_KEY); return r ? JSON.parse(r) : null; }
-    catch { return null; }
+function getSession(){return window.__EDUCODE_USER__ || null;}
+function requireAuth(){const s=getSession();if(!s?.userId){location.replace('/auth?action=login');return null;}return s;}
+async function logout(everywhere=false){
+ try{const response=await fetch(everywhere?'/api/logout-all':'/api/logout',{method:'POST',headers:getAuthHeaders(),body:'{}'});if(!response.ok&&response.status!==401)throw Error('Sign out failed.');}
+ catch{alert('Could not sign out. Check your connection and try again.');return;}
+ localStorage.removeItem(SESSION_KEY);window.__EDUCODE_USER__=null;location.replace('/auth?action=login');
 }
-
-function requireAuth() {
-    const s = getSession();
-    if (!s || !s.token) { window.location.href = 'auth.html?action=login'; return null; }
-    return s;
-}
-
-function logout() { localStorage.removeItem(SESSION_KEY); window.location.href = 'auth.html?action=login'; }
-
-function getAuthHeaders() {
-    const s = getSession();
-    return { 'Content-Type':'application/json', 'Authorization':`Bearer ${s?.token||''}` };
-}
-
+function getAuthHeaders(){return {'Content-Type':'application/json','X-EduCode-Request':'1'};}
+// Clear legacy bearer tokens, including on public auth pages.
+try{const old=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');if(old?.token)localStorage.removeItem(SESSION_KEY);}catch{}
+if(window.__EDUCODE_USER__)localStorage.setItem(SESSION_KEY,JSON.stringify(window.__EDUCODE_USER__));
+document.addEventListener('click',event=>{const button=event.target.closest('[data-logout]');if(button){event.preventDefault();void logout(button.dataset.logout==='all');}});
+window.addEventListener('pageshow',async event=>{if(event.persisted&&getSession()){try{const response=await fetch('/api/session');if(response.status===401)location.replace('/auth?action=login');}catch{}}});
+window.addEventListener('storage',event=>{if(event.key===SESSION_KEY&&!event.newValue&&getSession())location.replace('/auth?action=login');});
 function getUserInitials() {
     const s = getSession(); if (!s) return '?';
     return ((s.name||'').charAt(0) + (s.prenume||'').charAt(0)).toUpperCase() || '?';
@@ -76,6 +66,9 @@ function initNavAvatar() {
 document.addEventListener('DOMContentLoaded', initNavAvatar);
 // Other tabs receive storage events; pageshow also refreshes a page restored by Back.
 window.addEventListener('storage', event => {
+    if(event.key===SESSION_KEY && event.newValue){
+        try{const profile=JSON.parse(event.newValue);if(profile?.userId===getSession()?.userId)window.__EDUCODE_USER__=profile;else if(getSession())location.reload();}catch{}
+    }
     if (event.key === SESSION_KEY || event.key === null) initNavAvatar();
 });
 window.addEventListener('pageshow', initNavAvatar);

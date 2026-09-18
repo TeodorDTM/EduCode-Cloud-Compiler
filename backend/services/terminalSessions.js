@@ -1,24 +1,31 @@
 // Detached shells survive page navigation; snapshots live in sessionStorage.
 // Numbered output lets a restored snapshot replay only output it has not parsed.
 const { StringDecoder } = require('node:string_decoder');
+const { WORKSPACE_ROOT, validateProjectDirectory } = require('./projectDirectories');
 class TerminalSessions {
     constructor(start) { this.start = start; this.sessions = new Map(); }
-    async attach(userId, id, after, socket) {
+    async attach(userId, id, after, socket, projectPath = WORKSPACE_ROOT) {
         if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)) throw new Error('Invalid terminal session');
+        projectPath = validateProjectDirectory(projectPath);
         const key = `${userId}:${id}`;
         let entry = this.sessions.get(key);
+        if (entry && entry.projectPath !== projectPath) throw new Error('Terminal belongs to another project');
         const fresh = !entry;
         if (!entry) {
             if ([...this.sessions.keys()].filter(k => k.startsWith(`${userId}:`)).length >= 30) throw new Error('Close an existing terminal before opening another');
-            entry = { seq:0, chunks:[], size:0, sockets:new Set(), timer:null, stream:null };
+            entry = { projectPath, seq:0, chunks:[], size:0, sockets:new Set(), timer:null, stream:null };
             this.sessions.set(key, entry);
             entry.ready = (async () => {
-                const stream = await this.start(userId, '');
+                const stream = await this.start(userId, '', projectPath);
                 if (!stream) throw new Error('Could not start terminal');
                 if (this.sessions.get(key) !== entry) { stream.end(); throw new Error('Terminal closed'); }
                 entry.stream = stream;
                 const decoder = new StringDecoder('utf8');
+                let outputWindow = Date.now(), outputBytes = 0;
                 stream.on('data', chunk => {
+                    if (Date.now() - outputWindow > 10000) { outputWindow = Date.now(); outputBytes = 0; }
+                    outputBytes += chunk.length;
+                    if (outputBytes > 16 * 1024 * 1024) { this.close(key); return; }
                     const data = decoder.write(chunk);
                     if (!data) return;
                     const packet = {seq:++entry.seq, data};
@@ -29,6 +36,7 @@ class TerminalSessions {
                 const ended = () => { if (this.sessions.get(key) === entry) this.close(key); };
                 stream.on('error', ended);
                 stream.on('end', ended);
+                stream.on('close', ended);
             })();
         }
         try { await entry.ready; } catch (e) { this.close(key); throw e; }

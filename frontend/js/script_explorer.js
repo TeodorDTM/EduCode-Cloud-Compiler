@@ -313,7 +313,7 @@ async function showDetails(f){
         prevWrap.style.display='flex';
         document.getElementById('det-preview').textContent='Loading...';
         try{
-            const res=await fetch('/api/fs/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:session.userId,filePath:`${currentPath}/${f.name}`})});
+            const res=await fetch('/api/fs/preview',{method:'POST',headers:getAuthHeaders(),body:JSON.stringify({userId:session.userId,filePath:`${currentPath}/${f.name}`})});
             const data=await res.json();
             document.getElementById('det-preview').textContent=data.success&&data.content?data.content.slice(0,2000):'(Empty file)';
         }catch{document.getElementById('det-preview').textContent='(Preview unavailable)';}
@@ -324,7 +324,7 @@ function hideDetails(){document.getElementById('details-pane').style.display='no
 function openItem(f){
     if(f.isDir){navigate(`${currentPath}/${f.name}`);return;}
     const ext=f.name.split('.').pop().toLowerCase();
-    window.location.href=`workspace.html?file=${encodeURIComponent(currentPath+'/'+f.name)}`;
+    window.location.href=`workspace?file=${encodeURIComponent(currentPath+'/'+f.name)}`;
 }
 
 // ═══════════════════════════════════════════════
@@ -686,6 +686,7 @@ function sendFileUpload(body,onProgress){
     return new Promise((resolve,reject)=>{
         const xhr=new XMLHttpRequest();
         xhr.open('POST','/api/fs/upload');
+        xhr.setRequestHeader('X-EduCode-Request','1');
         xhr.setRequestHeader('Content-Type','application/json');
         xhr.upload.addEventListener('progress',event=>{
             if(event.lengthComputable)onProgress(Math.round(event.loaded/event.total*100));
@@ -736,7 +737,7 @@ function initKeyboard(){
 // ═══════════════════════════════════════════════
 //  UTILS
 // ═══════════════════════════════════════════════
-async function api(url,body){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return await r.json();}catch(e){console.error('[API]',url,e.message);return null;}}
+async function api(url,body){try{const r=await fetch(url,{method:'POST',headers:getAuthHeaders(),body:JSON.stringify(body)});return await r.json();}catch(e){console.error('[API]',url,e.message);return null;}}
 function fmtSize(b){if(!b)return'0 B';const k=1024,u=['B','KB','MB','GB'];const i=Math.floor(Math.log(b)/Math.log(k));return(b/Math.pow(k,i)).toFixed(1)+' '+u[i];}
 function fmtDate(ts){if(!ts)return'—';const d=new Date(ts*1000);return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}

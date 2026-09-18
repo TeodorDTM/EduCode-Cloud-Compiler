@@ -4,7 +4,7 @@ const WORKSPACE_ROOT = '/home/student/workspace';
 const CLOUD_ROOT = '/home/student/cloud';
 
 function validateProjectDirectory(value) {
-    if (typeof value !== 'string' || !value.startsWith('/') || /[\x00-\x1f\x7f\\]/.test(value) || value.split('/').includes('..')) {
+    if (typeof value !== 'string' || value.length > 4096 || !value.startsWith('/') || /[\x00-\x1f\x7f\\]/.test(value) || value.split('/').includes('..')) {
         throw new Error('Invalid project destination.');
     }
     const normalized = posix.normalize(value);
