@@ -3,6 +3,8 @@ const docker = new Docker();
 const { accessFile, validateFilePath, mainFile } = require('./workspaceFiles');
 const posix = require('node:path').posix;
 const {manage}=require('./fileManagement');
+const { assertSandboxPolicy } = require('./sandboxPolicy');
+const { homeVolume, runtimeOptions, ensureNetwork, validateVolume } = require('./containerRuntime');
 const { WORKSPACE_ROOT, validateProjectDirectory, validateProjectName, accessProjectDirectory } = require('./projectDirectories');
 
 // ═══════════════════════════════════════════════════════════════
@@ -77,6 +79,7 @@ async function ensureDir(container, dirPath) {
  * In toate cazurile asteapta pana e running si creeaza /workspace.
  */
 async function createContainerForUser(userId) {
+    if(require('./accountDeletion').isDeleting(userId))throw Error('Account deletion in progress.');
     const containerName = `eccc-user-${userId}`;
     console.log(`[Docker] createContainerForUser → ${containerName}`);
 
@@ -87,12 +90,8 @@ async function createContainerForUser(userId) {
         if (found) {
             const container = docker.getContainer(containerName);
             const info      = await container.inspect();
-            if (process.env.NODE_ENV === 'production' &&
-                (!info.HostConfig.SecurityOpt?.some(value => value.startsWith('no-new-privileges')) ||
-                 !info.HostConfig.CapDrop?.includes('ALL') || info.HostConfig.NetworkMode !== 'none' ||
-                 !info.HostConfig.PidsLimit || info.HostConfig.PidsLimit > 128 || info.Config.User !== 'student')) {
-                throw new Error('Existing sandbox requires a data-preserving security migration before production use.');
-            }
+            if (process.env.NODE_ENV === 'production') assertSandboxPolicy(info, userId);
+            if (info.Config.Labels?.['educode.managed-home'] === '1') await validateVolume(docker,userId);
             const status    = info.State.Status;
 
             if (status !== 'running') {
@@ -116,14 +115,10 @@ async function createContainerForUser(userId) {
 
         // ─── Container nou ────────────────────────────────────────
         console.log(`[Docker] Creare container nou: ${containerName}`);
-        const container = await docker.createContainer({
-            Image: 'eccc-student-env',
-            name: containerName,
-            Tty: true, OpenStdin: true, StdinOnce: false,
-            Cmd: ['/bin/sh'],
-            User:'student',NetworkDisabled:true,
-            HostConfig:{Memory:256*1024*1024,MemorySwap:256*1024*1024,CpuQuota:50000,PidsLimit:128,CapDrop:['ALL'],SecurityOpt:['no-new-privileges:true'],NetworkMode:'none',Ulimits:[{Name:'nofile',Soft:1024,Hard:1024}]}
-        });
+        await ensureNetwork(docker,userId);
+        await docker.createVolume({Name:homeVolume(userId),Labels:{'educode.owner':String(userId)}});
+        await validateVolume(docker,userId);
+        const container=await docker.createContainer(runtimeOptions(userId,'eccc-student-env'));
 
         await container.start();
         await waitUntilRunning(container, 12000);
@@ -145,28 +140,28 @@ async function createContainerForUser(userId) {
  * Apelat cand contul este sters.
  */
 async function removeContainerForUser(userId) {
-    const containerName = `eccc-user-${userId}`;
-    console.log(`[Docker] Stergere container: ${containerName}`);
-    try {
-        const container = docker.getContainer(containerName);
-        try { await container.stop({ t: 3 }); } catch (e) { /* ignoram daca nu ruleaza */ }
-        await container.remove({ force: true });
-        console.log(`[Docker] Container ${containerName} sters.`);
-        return true;
-    } catch (err) {
-        // 404 = containerul nici nu exista, e ok
-        if (err.statusCode === 404) return true;
-        console.error('[Docker] removeContainer error:', err.message);
-        return false;
-    }
+    return require('./accountDeletion').removeAccountContainers(docker,userId);
 }
 
 // ═══════════════════════════════════════════════════════════════
 //  TERMINAL STREAM
 // ═══════════════════════════════════════════════════════════════
+async function getSandbox(userId) {
+    if(require('./accountDeletion').isDeleting(userId))throw Error('Account deletion in progress.');
+    const container = docker.getContainer('eccc-user-' + userId);
+    if (process.env.NODE_ENV === 'production') {
+        const info = await container.inspect();
+        assertSandboxPolicy(info, userId);
+        if (info.Config.Labels?.['educode.managed-home'] === '1') await validateVolume(docker,userId);
+        // Pin subsequent operations to the inspected ID rather than a reusable name.
+        return docker.getContainer(info.Id);
+    }
+    return container;
+}
+
 async function getContainerStream(userId, projectName, projectPath) {
     const containerName = `eccc-user-${userId}`;
-    const container     = docker.getContainer(containerName);
+    const container     = await getSandbox(userId);
     const workPath      = projectPath ? validateProjectDirectory(projectPath) : projectName
         ? posix.dirname(mainFile(projectName, 'python'))
         : `/home/student/workspace`;
@@ -185,7 +180,7 @@ unset EDUCODE_START_DIR
 PS1='\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 `;
     const shellOptions = {
-        Cmd: ['setpriv', '--no-new-privs', '--', '/bin/bash', '-c', 'exec /bin/bash --rcfile <(printf "%s\\n" "$1") -i', 'educode', bashrc],
+        Cmd: ['/bin/bash', '-c', 'exec /bin/bash --rcfile <(printf "%s\\n" "$1") -i', 'educode', bashrc],
         Env: ['TERM=xterm-256color', `EDUCODE_START_DIR=${workPath}`],
         AttachStdin: true, AttachStdout: true, AttachStderr: true,
         Tty: true
@@ -215,7 +210,7 @@ async function setupProjectInContainer(userId, projectName, lang, destination = 
     validateProjectName(projectName);
     destination = validateProjectDirectory(destination);
     const filePath = mainFile(projectName, lang, `${destination}/${projectName}`);
-    const container = docker.getContainer(`eccc-user-${userId}`);
+    const container = await getSandbox(userId);
     const template  = lang === 'python'
         ? `def main():\n    print("Hello from EduCode!")\n\nif __name__ == "__main__":\n    main()`
         : lang === 'cpp'
@@ -228,21 +223,21 @@ async function setupProjectInContainer(userId, projectName, lang, destination = 
 }
 
 async function listProjectDestinations(userId, destination = WORKSPACE_ROOT) {
-    return accessProjectDirectory(docker.getContainer(`eccc-user-${userId}`), 'list', { path: destination });
+    return accessProjectDirectory(await getSandbox(userId), 'list', { path: destination });
 }
 
 async function createProjectFolder(userId, destination, name) {
-    return accessProjectDirectory(docker.getContainer(`eccc-user-${userId}`), 'mkdir', { path: destination, name });
+    return accessProjectDirectory(await getSandbox(userId), 'mkdir', { path: destination, name });
 }
 
 // ═══════════════════════════════════════════════════════════════
 //  SAVE / READ
 // ═══════════════════════════════════════════════════════════════
 async function readWorkspaceFile(userId, filePath, operation = 'read') {
-    return accessFile(docker.getContainer(`eccc-user-${userId}`), filePath, operation);
+    return accessFile(await getSandbox(userId), filePath, operation);
 }
 async function writeWorkspaceFile(userId, filePath, content) {
-    return accessFile(docker.getContainer(`eccc-user-${userId}`), filePath, 'write', content);
+    return accessFile(await getSandbox(userId), filePath, 'write', content);
 }
 async function saveFileInContainer(userId, projectName, code, lang) {
     return writeWorkspaceFile(userId, mainFile(projectName, lang), code);
@@ -255,7 +250,7 @@ async function readFileFromContainer(userId, projectName, lang) {
 //  RUN / SYNTAX CHECK
 // ═══════════════════════════════════════════════════════════════
 async function runCodeInteractive(userId, projectName, code, lang, socket, requestedPath) {
-    const container = docker.getContainer(`eccc-user-${userId}`);
+    const container = await getSandbox(userId);
     const filePath = requestedPath ? validateFilePath(requestedPath) : mainFile(projectName, lang);
     const expected = {python:'.py', cpp:'.cpp', c:'.c'}[lang];
     if (!expected || posix.extname(filePath) !== expected) throw new Error('Unsupported executable file');
@@ -267,7 +262,7 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
         `out=$(mktemp /tmp/educode-run-XXXXXX) || exit; trap 'rm -f -- "$out"' EXIT; "$2" "$1" -o "$out" -Wall && "$out"`;
 
     try {
-        const exec   = await container.exec({ User:'student', Cmd: ['setpriv','--no-new-privs','--','/bin/bash', '-c', shellCmd, 'educode', filePath, lang === 'cpp' ? 'g++' : 'gcc'], WorkingDir: workPath, AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false });
+        const exec   = await container.exec({ User:'student', Cmd: ['/bin/bash', '-c', shellCmd, 'educode', filePath, lang === 'cpp' ? 'g++' : 'gcc'], WorkingDir: workPath, AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false });
         const stream = await exec.start({ stdin: true, hijack: true, Tty: false });
         let outputBytes = 0, limited = false;
         const forward = type => ({ write: data => {
@@ -305,7 +300,7 @@ async function checkSyntaxInContainer(userId, projectName, code, lang, requested
     if (!{python:'.py', cpp:'.cpp', c:'.c'}[lang] || posix.extname(filePath) !== {python:'.py', cpp:'.cpp', c:'.c'}[lang]) throw new Error('Unsupported source file');
     if (!requestedPath) await writeWorkspaceFile(userId, filePath, code);
     else await readWorkspaceFile(userId, filePath);
-    const container = docker.getContainer(`eccc-user-${userId}`);
+    const container = await getSandbox(userId);
     const script = `import ast,sys
 try:
     with open(sys.argv[1], encoding='utf-8') as f: ast.parse(f.read(), filename=sys.argv[1])
@@ -337,17 +332,17 @@ except SyntaxError as e:
 // ═══════════════════════════════════════════════════════════════
 //  FILE SYSTEM
 // ═══════════════════════════════════════════════════════════════
-async function listFilesInContainer(userId,dirPath){return manage(docker.getContainer('eccc-user-'+userId),'list',dirPath);}
+async function listFilesInContainer(userId,dirPath){return manage(await getSandbox(userId),'list',dirPath);}
 async function readFilePreviewFromContainer(userId,filePath){return readWorkspaceFile(userId,filePath,'snippet');}
 async function createFileInContainer(userId,dirPath,fileName,content){
  require('./projectDirectories').validateFolderName(fileName);
  if(typeof content!=='string'||Buffer.byteLength(content)>5*1024*1024)throw Error('Text file exceeds 5 MB');
- return manage(docker.getContainer('eccc-user-'+userId),'create',validateProjectDirectory(dirPath)+'/'+fileName,{content});
+ return manage(await getSandbox(userId),'create',validateProjectDirectory(dirPath)+'/'+fileName,{content});
 }
-async function deleteInContainer(userId,path){return manage(docker.getContainer('eccc-user-'+userId),'delete',path);}
-async function renameInContainer(userId,oldPath,newPath){return manage(docker.getContainer('eccc-user-'+userId),'rename',oldPath,{destination:newPath});}
-async function copyInContainer(userId,sourcePath,destPath){return manage(docker.getContainer('eccc-user-'+userId),'copy',sourcePath,{destination:destPath});}
-async function mkdirInContainer(userId,path){return manage(docker.getContainer('eccc-user-'+userId),'mkdir',path);}
+async function deleteInContainer(userId,path){return manage(await getSandbox(userId),'delete',path);}
+async function renameInContainer(userId,oldPath,newPath){return manage(await getSandbox(userId),'rename',oldPath,{destination:newPath});}
+async function copyInContainer(userId,sourcePath,destPath){return manage(await getSandbox(userId),'copy',sourcePath,{destination:destPath});}
+async function mkdirInContainer(userId,path){return manage(await getSandbox(userId),'mkdir',path);}
 
 module.exports = {
     listProjectDestinations, createProjectFolder,
@@ -364,6 +359,6 @@ async function uploadFileToContainer(userId,targetPath,fileName,base64Content){
  require('./projectDirectories').validateFolderName(fileName);
  if(typeof base64Content!=='string'||base64Content.length>200*1024*1024||base64Content.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64Content))throw Error('Invalid upload');
  const bytes=Buffer.from(base64Content,'base64');
- return manage(docker.getContainer('eccc-user-'+userId),'upload',validateProjectDirectory(targetPath)+'/'+fileName,{size:bytes.length,bytes});
+ return manage(await getSandbox(userId),'upload',validateProjectDirectory(targetPath)+'/'+fileName,{size:bytes.length,bytes});
 }
 module.exports.uploadFileToContainer=uploadFileToContainer;

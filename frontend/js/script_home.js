@@ -195,7 +195,7 @@ function renderProjects(projects) {
             if (!ok) return;
             try {
                 const res  = await fetch(`/api/projects/${project.id}`, {
-                    method: 'DELETE', headers: getAuthHeaders()
+                    method: 'DELETE', headers: getAuthHeaders(), body: '{}'
                 });
                 const data = await res.json();
                 if (data.success) { allProjects = allProjects.filter(p => p.id !== project.id); filterProjects(); }

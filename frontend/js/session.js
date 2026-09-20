@@ -8,7 +8,7 @@ function getSession(){return window.__EDUCODE_USER__ || null;}
 function requireAuth(){const s=getSession();if(!s?.userId){location.replace('/auth?action=login');return null;}return s;}
 async function logout(everywhere=false){
  try{const response=await fetch(everywhere?'/api/logout-all':'/api/logout',{method:'POST',headers:getAuthHeaders(),body:'{}'});if(!response.ok&&response.status!==401)throw Error('Sign out failed.');}
- catch{alert('Could not sign out. Check your connection and try again.');return;}
+ catch{await EduDialog.alert('Could not sign out. Check your connection and try again.');return;}
  localStorage.removeItem(SESSION_KEY);window.__EDUCODE_USER__=null;location.replace('/auth?action=login');
 }
 function getAuthHeaders(){return {'Content-Type':'application/json','X-EduCode-Request':'1'};}

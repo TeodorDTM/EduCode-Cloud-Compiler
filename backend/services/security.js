@@ -2,9 +2,9 @@ const {randomBytes,randomInt,createHash,createHmac,scrypt,timingSafeEqual}=requi
 const derive=require('node:util').promisify(scrypt);
 const bcrypt=require('bcrypt');
 const digest=value=>createHash('sha256').update(value).digest('hex');
-function email(value){if(typeof value!=='string'||value.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()))throw Error('Email invalid.');return value.trim().toLowerCase();}
+const {email}=require('../../frontend/js/contact-policy');
 function text(value,max=100,required=true){if(typeof value!=='string'||value.length>max||/[\x00-\x1f\x7f]/.test(value)||(required&&!value.trim()))throw Error('Datele introduse nu sunt valide.');return value.trim();}
-function password(value){if(typeof value!=='string'||[...value].length<15||[...value].length>128)throw Error('Folosește o parolă de 15–128 de caractere.');if(/^(.)\1+$/.test(value)||['passwordpassword','123456789012345','qwertyuiopasdfgh'].includes(value.toLowerCase()))throw Error('Alege o parolă mai greu de ghicit.');return value;}
+function password(value){return require('../../frontend/js/password-policy').validate(value);}
 async function hashPassword(value){const salt=randomBytes(16).toString('hex'),hash=await derive(value,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});return `scrypt$32768$8$3$${salt}$${hash.toString('hex')}`;}
 async function checkPassword(value,hash){
  if(typeof value!=='string'||value.length>1024||typeof hash!=='string')return false;

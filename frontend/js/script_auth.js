@@ -40,12 +40,14 @@
             telefon: data.telefon || '', scoala: data.scoala || '',
             containerId: data.containerId
         });
-        window.location.href = 'home';
+        let destination='/home';
+        try {if(sessionStorage.getItem('educode_return_to_profile')==='1'){sessionStorage.removeItem('educode_return_to_profile');destination='/profile';}} catch {}
+        window.location.href = destination;
     }
 
     function password(passwordId, confirmationId) {
         const result = $(passwordId).value;
-        if ([...result].length < 15 || [...result].length > 128) throw new Error('Use a password with 15–128 characters.');
+        PasswordPolicy.validate(result);
         if (result !== $(confirmationId).value) throw new Error('Passwords do not match.');
         return result;
     }
@@ -62,7 +64,7 @@
         if (busy) return;
         busy = true;
         ui.clearErrors();
-        const controls = Array.from(document.querySelectorAll('.auth-panel button, .auth-panel input'));
+        const controls = Array.from(document.querySelectorAll('.auth-panel button, .auth-panel input, .auth-panel select'));
         const previous = controls.map(el => el.disabled);
         controls.forEach(el => { el.disabled = true; });
         ui.setLoading(buttonId, true);
@@ -94,7 +96,7 @@
         // Preserve the existing API's first-name / last-name mapping.
         registration = {
             nume: value('reg-fname'), prenume: value('reg-lname'),
-            email: value('reg-email'), telefon: value('reg-phone'), scoala: value('reg-school')
+            email: value('reg-email'), telefon: ContactPolicy.phone(value('reg-phone'), value('reg-country')), scoala: value('reg-school')
         };
         ui.showScreen('screen-register-2');
     });
@@ -173,6 +175,7 @@
     submit('form-new-password', 'btn-set-password', 'new-pass-error', async () => {
         if (!resetEmail || !resetCode) throw new Error('Request a reset code and enter it first.');
         const newPassword = password('new-password', 'new-password-confirm');
+        if (!await EduDialog.confirm({title:'Reset password?', message:'Save this password and sign in again on your devices?', confirmLabel:'Save password'})) return;
         await post('/api/reset-password', { email: resetEmail, code: resetCode, newPassword });
         $('login-email').value = resetEmail;
         $('login-password').value = '';

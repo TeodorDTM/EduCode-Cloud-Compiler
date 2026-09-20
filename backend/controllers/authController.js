@@ -1,10 +1,11 @@
+const {phone}=require('../../frontend/js/contact-policy');
 const security=require('../security');
 const {email:normalizeEmail,text,password,hashPassword,checkPassword}=require('../services/security');
 const dummy=hashPassword(require('node:crypto').randomBytes(32).toString('hex'));
 const find=address=>security.get('SELECT * FROM users WHERE lower(email)=? ORDER BY id LIMIT 1',[address]);
 async function registerUser(data){
  const address=normalizeEmail(data.email),pass=password(data.parola);
- const values=[text(data.nume),text(data.prenume),address,text(data.telefon||'',30,false),text(data.scoala,200),await hashPassword(pass)];
+ const values=[text(data.nume),text(data.prenume),address,phone(data.telefon||'',data.phoneCountry||'RO'),text(data.scoala,200),await hashPassword(pass)];
  if(await find(address))return{email:address};
  try{await security.run('INSERT INTO users(nume,prenume,email,telefon,scoala,parola_hash) VALUES(?,?,?,?,?,?)',values);}
  catch(e){if(e.code==='SQLITE_CONSTRAINT')return{email:address};throw e;}
@@ -25,7 +26,7 @@ async function resetPassword(value,code,newPassword){
  const user=await find(address);if(!user?.is_verified)throw Error('Cod incorect sau expirat.');
  await security.run('UPDATE users SET parola_hash=?,reset_code=NULL,reset_expires=NULL WHERE id=?',[hash,user.id]);await security.revoke(user.id);await security.audit('password_reset',user.id);
 }
-async function updateProfile(userId,data){await security.run('UPDATE users SET nume=?,prenume=?,telefon=?,scoala=? WHERE id=?',[text(data.nume),text(data.prenume),text(data.telefon||'',30,false),text(data.scoala||'',200,false),userId]);}
+async function updateProfile(userId,data){await security.run('UPDATE users SET nume=?,prenume=?,telefon=?,scoala=? WHERE id=?',[text(data.nume),text(data.prenume),phone(data.telefon||'',data.phoneCountry||'RO'),text(data.scoala||'',200,false),userId]);}
 async function changePassword(userId,oldPassword,newPassword){
  password(newPassword);const user=await security.get('SELECT * FROM users WHERE id=?',[userId]);if(!user||!await checkPassword(oldPassword,user.parola_hash))throw Error('Parola curentă este incorectă.');
  await security.run('UPDATE users SET parola_hash=?,reset_code=NULL,reset_expires=NULL WHERE id=?',[await hashPassword(newPassword),userId]);

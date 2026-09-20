@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="css/page-transitions.css">
     <script src="js/page-transitions.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/dialogs.css">
+    <script src="js/dialogs.js" defer></script>
 </head>
 <body>
 <div class="bg-glow"></div>
@@ -93,7 +95,7 @@
                 </div>
                 <div class="field-group">
                     <label>New Password</label>
-                    <input type="password" id="new-password" class="profile-input" placeholder="15–128 characters">
+                    <input type="password" id="new-password" class="profile-input" placeholder="New password">
                 </div>
                 <div class="field-group">
                     <label>Confirm New Password</label>
@@ -102,6 +104,7 @@
                 <div id="pass-error" class="profile-error"></div>
                 <div id="pass-success" class="profile-success"></div>
                 <button class="btn-save" id="btn-change-pass" style="margin-top:16px;">Update Password</button>
+                <p><a class="info-link" href="/auth?action=forgot">Forgot your password or signed up with Google/GitHub? Set a password by email.</a></p>
             </div>
 
             <!-- INFORMAȚII CONT -->
@@ -122,6 +125,8 @@
                 <div class="card-header"><h2 style="color:#ef4444;">Danger Zone</h2></div>
                 <p class="danger-desc">Deleting your account will permanently remove all your projects and data. This action cannot be undone.</p>
                 <button class="btn-danger" id="btn-delete-account">Delete My Account</button>
+                <p id="delete-error" class="profile-error" role="alert"></p>
+                <a id="delete-reauth" class="info-link" href="/auth?action=login" hidden>Sign in again and return to Profile</a>
             </div>
 
         </div>
@@ -129,6 +134,7 @@
 </div>
 
 <script src="js/session.js"></script>
+<script src="js/password-policy.js"></script>
 <script src="js/script_profile.js"></script>
 </body>
 </html>

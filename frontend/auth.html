@@ -20,9 +20,12 @@
       href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
     />
     <link rel="stylesheet" href="css/style_auth.css" />
+    <link rel="stylesheet" href="css/custom-select.css" />
     <link rel="stylesheet" href="css/page-transitions.css" />
     <script src="js/page-transitions.js"></script>
-  </head>
+      <link rel="stylesheet" href="css/dialogs.css">
+    <script src="js/dialogs.js" defer></script>
+</head>
 
   <body>
     <a class="skip-link" href="#auth-panel">Skip to form</a>
@@ -126,10 +129,10 @@
 
             <div class="divider"><span class="mono">or continue with email</span></div>
 
-            <form id="form-login" novalidate>
+            <form id="form-login" autocomplete="off" novalidate>
               <div class="field">
                 <label for="login-email">Email</label>
-                <input type="email" id="login-email" name="email" autocomplete="email" placeholder="you@school.edu" required />
+                <input data-lpignore="true" data-1p-ignore type="email" maxlength="254" autocapitalize="none" spellcheck="false" id="login-email" name="email" autocomplete="off" placeholder="Email" required />
               </div>
               <div class="field">
                 <div class="field-head">
@@ -137,7 +140,7 @@
                   <button type="button" class="link-btn" data-goto-screen="screen-forgot">Forgot password?</button>
                 </div>
                 <div class="field-control">
-                  <input type="password" id="login-password" name="password" autocomplete="current-password" placeholder="••••••••" required />
+                  <input data-lpignore="true" data-1p-ignore type="password" id="login-password" name="password" autocomplete="off" placeholder="Password" required />
                   <button type="button" class="reveal-btn" data-toggle-password="login-password" aria-label="Show password" aria-pressed="false"></button>
                 </div>
               </div>
@@ -188,28 +191,28 @@
 
             <div class="divider"><span class="mono">or continue with email</span></div>
 
-            <form id="form-register-1" novalidate>
+            <form id="form-register-1" autocomplete="off" novalidate>
               <div class="field-row">
                 <div class="field">
                   <label for="reg-fname">First name</label>
-                  <input type="text" id="reg-fname" name="given-name" autocomplete="given-name" placeholder="Ada" required />
+                  <input data-lpignore="true" data-1p-ignore type="text" id="reg-fname" maxlength="100" name="given-name" autocomplete="off" placeholder="First name" required />
                 </div>
                 <div class="field">
                   <label for="reg-lname">Last name</label>
-                  <input type="text" id="reg-lname" name="family-name" autocomplete="family-name" placeholder="Lovelace" required />
+                  <input data-lpignore="true" data-1p-ignore type="text" id="reg-lname" maxlength="100" name="family-name" autocomplete="off" placeholder="Last name" required />
                 </div>
               </div>
               <div class="field">
                 <label for="reg-email">Email</label>
-                <input type="email" id="reg-email" name="email" autocomplete="email" placeholder="you@school.edu" required />
+                <input data-lpignore="true" data-1p-ignore type="email" maxlength="254" autocapitalize="none" spellcheck="false" id="reg-email" name="email" autocomplete="off" placeholder="Email" required />
               </div>
               <div class="field">
                 <label for="reg-phone">Phone number <span class="label-hint mono">OPTIONAL</span></label>
-                <input type="tel" id="reg-phone" name="tel" autocomplete="tel" placeholder="+40 700 000 000" />
+                <div class="phone-control"><select id="reg-country" name="country" aria-label="Phone country" autocomplete="off"></select><input data-lpignore="true" data-1p-ignore type="tel" id="reg-phone" name="tel" autocomplete="off" inputmode="tel" placeholder="Phone number" maxlength="40" /></div>
               </div>
               <div class="field">
                 <label for="reg-school">School</label>
-                <input type="text" id="reg-school" name="organization" autocomplete="organization" placeholder="Your school or university" required />
+                <input data-lpignore="true" data-1p-ignore type="text" id="reg-school" maxlength="200" name="organization" autocomplete="off" placeholder="School" required />
               </div>
               <p id="reg1-error" class="error-msg" role="alert" aria-live="polite"></p>
               <button type="submit" class="btn btn-primary btn-block magnetic" id="btn-register-continue">
@@ -237,11 +240,11 @@
               <span class="progress-dot" data-progress-dot="2"></span>
             </div>
 
-            <form id="form-register-2" novalidate>
+            <form id="form-register-2" autocomplete="off" novalidate>
               <div class="field">
                 <label for="reg-password">Password</label>
                 <div class="field-control">
-                  <input type="password" id="reg-password" name="new-password" autocomplete="new-password" placeholder="15–128 characters" required data-strength-input />
+                  <input data-lpignore="true" data-1p-ignore type="password" id="reg-password" name="new-password" autocomplete="off" placeholder="Create a password" required data-strength-input />
                   <button type="button" class="reveal-btn" data-toggle-password="reg-password" aria-label="Show password" aria-pressed="false"></button>
                 </div>
                 <div class="strength" data-strength aria-hidden="true">
@@ -253,7 +256,7 @@
               <div class="field">
                 <label for="reg-password-confirm">Confirm password</label>
                 <div class="field-control">
-                  <input type="password" id="reg-password-confirm" name="confirm-password" autocomplete="new-password" placeholder="Repeat your password" required />
+                  <input data-lpignore="true" data-1p-ignore type="password" id="reg-password-confirm" name="confirm-password" autocomplete="off" placeholder="Repeat your password" required />
                   <button type="button" class="reveal-btn" data-toggle-password="reg-password-confirm" aria-label="Show password" aria-pressed="false"></button>
                 </div>
               </div>
@@ -277,12 +280,12 @@
               </p>
             </header>
 
-            <form id="form-verify" novalidate>
+            <form id="form-verify" autocomplete="off" novalidate>
               <div class="field">
                 <label for="verify-code">Verification code</label>
                 <div class="code-field">
                   <input
-                    type="text" id="verify-code" name="one-time-code" inputmode="numeric" autocomplete="one-time-code"
+                    type="text" id="verify-code" name="one-time-code" inputmode="numeric" autocomplete="off"
                     maxlength="6" pattern="[0-9]{6}" spellcheck="false" aria-describedby="verify-code-hint" required
                     data-code-input
                   />
@@ -315,10 +318,10 @@
               <p class="screen-subtitle">Enter your email and we'll send a reset code.</p>
             </header>
 
-            <form id="form-forgot" novalidate>
+            <form id="form-forgot" autocomplete="off" novalidate>
               <div class="field">
                 <label for="forgot-email">Email</label>
-                <input type="email" id="forgot-email" name="email" autocomplete="email" placeholder="you@school.edu" required />
+                <input data-lpignore="true" data-1p-ignore type="email" maxlength="254" autocapitalize="none" spellcheck="false" id="forgot-email" name="email" autocomplete="off" placeholder="Email" required />
               </div>
               <p id="forgot-error" class="error-msg" role="alert" aria-live="polite"></p>
               <button type="submit" class="btn btn-primary btn-block magnetic" id="btn-forgot">
@@ -341,12 +344,12 @@
               </p>
             </header>
 
-            <form id="form-reset-verify" novalidate>
+            <form id="form-reset-verify" autocomplete="off" novalidate>
               <div class="field">
                 <label for="reset-code">Reset code</label>
                 <div class="code-field">
                   <input
-                    type="text" id="reset-code" name="one-time-code" inputmode="numeric" autocomplete="one-time-code"
+                    type="text" id="reset-code" name="one-time-code" inputmode="numeric" autocomplete="off"
                     maxlength="6" pattern="[0-9]{6}" spellcheck="false" aria-describedby="reset-code-hint" required
                     data-code-input
                   />
@@ -379,11 +382,11 @@
               <p class="screen-subtitle">Choose a strong password for your account.</p>
             </header>
 
-            <form id="form-new-password" novalidate>
+            <form id="form-new-password" autocomplete="off" novalidate>
               <div class="field">
                 <label for="new-password">New password</label>
                 <div class="field-control">
-                  <input type="password" id="new-password" name="new-password" autocomplete="new-password" placeholder="15–128 characters" required data-strength-input />
+                  <input data-lpignore="true" data-1p-ignore type="password" id="new-password" name="new-password" autocomplete="off" placeholder="Create a new password" required data-strength-input />
                   <button type="button" class="reveal-btn" data-toggle-password="new-password" aria-label="Show password" aria-pressed="false"></button>
                 </div>
                 <div class="strength" data-strength aria-hidden="true">
@@ -394,7 +397,7 @@
               <div class="field">
                 <label for="new-password-confirm">Confirm new password</label>
                 <div class="field-control">
-                  <input type="password" id="new-password-confirm" name="confirm-password" autocomplete="new-password" placeholder="Repeat your new password" required />
+                  <input data-lpignore="true" data-1p-ignore type="password" id="new-password-confirm" name="confirm-password" autocomplete="off" placeholder="Repeat your new password" required />
                   <button type="button" class="reveal-btn" data-toggle-password="new-password-confirm" aria-label="Show password" aria-pressed="false"></button>
                 </div>
               </div>
@@ -417,8 +420,13 @@
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script>
+    <script src="js/password-policy.js" defer></script>
     <script src="js/auth-ui.js" defer></script>
     <script src="js/session.js" defer></script>
+    <script src="vendor/libphonenumber-max.js" defer></script>
+    <script src="js/contact-policy.js" defer></script>
+    <script src="js/custom-select.js" defer></script>
+    <script src="js/auth-contact.js" defer></script>
     <script src="js/script_auth.js" defer></script>
   </body>
 </html>

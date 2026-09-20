@@ -1,0 +1,11 @@
+.edu-dialog { box-sizing:border-box; width:min(440px,calc(100vw - 32px)); padding:28px; border:1px solid #ffffff26; border-radius:18px; background:#11161f; color:#f3f4f6; box-shadow:0 24px 100px #0009; font-family:Inter,'Space Grotesk',sans-serif; }
+.edu-dialog::backdrop { background:#03070dbb; backdrop-filter:blur(5px); }
+.edu-dialog h2 { margin:0 0 12px; font-size:20px; letter-spacing:-.4px; }
+.edu-dialog p { margin:0; color:#aeb8c7; font-size:14px; line-height:1.65; white-space:pre-line; overflow-wrap:anywhere; }
+.edu-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:26px; }
+.edu-dialog button { padding:11px 16px; border:1px solid #ffffff26; border-radius:9px; background:#ffffff08; color:#e5e7eb; font:inherit; font-size:13px; cursor:pointer; }
+.edu-dialog button.primary { background:#b4e6fa; color:#092331; border-color:#b4e6fa; }
+.edu-dialog button.danger { background:#c83949; color:white; border-color:#f26472; }
+.edu-dialog button:hover { filter:brightness(1.13); }
+.edu-dialog button:focus-visible { outline:2px solid #7dd3fc; outline-offset:3px; }
+@media(prefers-reduced-motion:no-preference) { .edu-dialog[open] { animation:edu-dialog-in .16s ease-out; } @keyframes edu-dialog-in { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} } }

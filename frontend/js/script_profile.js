@@ -118,10 +118,13 @@ document.getElementById('btn-change-pass').addEventListener('click', async () =>
 
     errEl.textContent = ''; sucEl.textContent = '';
     if (!oldPass) { errEl.textContent = 'Enter your current password.'; return; }
-    if ([...newPass].length < 15 || [...newPass].length > 128) { errEl.textContent = 'New password must be 15–128 characters.'; return; }
+    try { PasswordPolicy.validate(newPass); } catch(error) { errEl.textContent=error.message;return; }
     if (newPass !== confirmPass) { errEl.textContent = 'Passwords do not match.'; return; }
 
-    btn.textContent = 'Updating...'; btn.disabled = true;
+    if (btn.disabled) return;
+    btn.disabled=true;
+    if (!await EduDialog.confirm({title:'Change password?',message:'Your other sessions will end. Sign in again using the new password.',confirmLabel:'Change password'})) {btn.disabled=false;btn.focus();return;}
+    btn.textContent = 'Updating...';
     try {
         const res  = await fetch('/api/change-password', {
             method: 'POST', headers: getAuthHeaders(),
@@ -139,14 +142,30 @@ document.getElementById('btn-change-pass').addEventListener('click', async () =>
 
 // ─── DELETE ACCOUNT ─────────────────────────────────
 document.getElementById('btn-delete-account').addEventListener('click', async () => {
-    if (!confirm('Are you sure you want to permanently delete your account?\nAll your projects and data will be lost.')) return;
-    if (!confirm('Last warning: this will DELETE everything. Continue?')) return;
+    const btn=document.getElementById('btn-delete-account');
+    const error=document.getElementById('delete-error');
+    const reauth=document.getElementById('delete-reauth');
+    error.textContent='';reauth.hidden=true;
+    if (btn.disabled) return;
+    btn.disabled=true;
+    if (!await EduDialog.confirm({title:'Delete your account?',message:'This permanently deletes your projects, files, container and account data. This cannot be undone.',confirmLabel:'Delete account',danger:true})) { btn.disabled=false; btn.focus(); return; }
+    btn.disabled=true;btn.textContent='Deleting account…';
     try {
-        const res  = await fetch(`/api/account/${session.userId}`, { method:'DELETE', headers: getAuthHeaders() });
+        const res  = await fetch(`/api/account/${session.userId}`, { method:'DELETE', headers: getAuthHeaders(), body:'{}' });
         const data = await res.json();
-        if (data.success) logout();
-        else alert('Error: ' + (data.error || 'Could not delete account.'));
-    } catch { alert('Network error. Try again.'); }
+        if (data.success) {
+            localStorage.removeItem('educode_session');window.__EDUCODE_USER__=null;
+            localStorage.removeItem('educode_editor_settings');localStorage.removeItem('educode_ws_active');
+            sessionStorage.clear();location.replace('/auth?action=login');
+        } else {
+            error.textContent=data.error || 'Could not delete account. Please retry.';
+            if(data.code==='REAUTH_REQUIRED'||res.status===401)reauth.hidden=false;
+        }
+    } catch { error.textContent='Connection interrupted. Reload the page to check whether deletion completed before retrying.'; }
+    finally {btn.disabled=false;btn.textContent='Delete My Account';}
+});
+document.getElementById('delete-reauth').addEventListener('click',()=>{
+    sessionStorage.setItem('educode_return_to_profile','1');
 });
 
 // ─── TOAST ──────────────────────────────────────────

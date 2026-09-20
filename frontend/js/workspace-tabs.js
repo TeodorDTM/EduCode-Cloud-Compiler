@@ -62,7 +62,7 @@ function activateWorkspaceTab(id) {
 async function closeWorkspaceTab(tab) {
     const ids = [...workspace.tabs.keys()], index = ids.indexOf(tab.id);
     if (!await workspace.close(tab)) {
-        alert('The file could not be saved. Its tab and edits have been kept. Retry saving before closing.'); return;
+        await EduDialog.alert('The file could not be saved. Its tab and edits have been kept. Retry saving before closing.'); return;
     }
     activateWorkspaceTab(workspace.activeId === tab.id ? (ids[index + 1] || ids[index - 1]) : workspace.activeId);
 }
@@ -88,7 +88,7 @@ async function initWorkspace() {
         const request = EduWorkspace.openRequest(window.location.search);
         if (request) workspace.activeId = (await workspace.open(request.filePath)).id;
         history.replaceState(null, '', 'workspace');
-    } catch (e) { alert('Could not open file: ' + e.message); }
+    } catch (e) { await EduDialog.alert('Could not open file: ' + e.message); }
     // Resolve the owning project before starting shells, including nested/custom paths.
     workspace.projects = [];
     try {

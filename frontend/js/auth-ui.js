@@ -218,8 +218,8 @@
   function scorePassword(value) {
     if (!value) return 0;
     var score = 0;
-    if ([...value].length < 15) return 1;
-    if (value.length >= 15) score++;
+    if ([...value].length < 12) return 1;
+    if (value.length >= 12) score++;
     if (value.length >= 20) score++;
     if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score++;
     if (/\d/.test(value) && /[^A-Za-z0-9]/.test(value)) score++;
@@ -231,7 +231,14 @@
     var meter = field && field.querySelector("[data-strength]");
     if (!meter) return;
     var label = meter.querySelector("[data-strength-label]");
+    var checklist=document.createElement('ul');
+    checklist.className='password-checklist';checklist.hidden=true;
+    checklist.id=input.id+'-requirements';input.setAttribute('aria-describedby',checklist.id);
+    var items=PasswordPolicy.rules.map(function(rule){var item=document.createElement('li');item.textContent=rule.label;checklist.appendChild(item);return item;});
+    meter.hidden=true;meter.style.display='none';field.appendChild(checklist);
     input.addEventListener("input", function () {
+      checklist.hidden=!input.value.length;
+      PasswordPolicy.rules.forEach(function(rule,i){items[i].classList.toggle('is-met',rule.test(input.value));});
       var level = scorePassword(input.value);
       meter.setAttribute("data-level", String(level));
       if (label) label.textContent = STRENGTH_LABEL[level];
@@ -247,6 +254,7 @@
     function paint() {
       var len = input.value.length;
       cells.forEach(function (cell, i) {
+        cell.textContent=input.value[i]||'';
         cell.classList.toggle("is-filled", i < len);
         cell.classList.toggle("is-next", i === len);
       });
@@ -256,6 +264,12 @@
       var digits = input.value.replace(/\D/g, "").slice(0, 6);
       if (digits !== input.value) input.value = digits;
       paint();
+    });
+    input.addEventListener('paste',function(event){
+      var text=event.clipboardData && event.clipboardData.getData('text');
+      if(typeof text!=='string')return;
+      event.preventDefault();input.value=text.replace(/\D/g,'').slice(0,6);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
     });
     input.addEventListener("focus", function () {
       if (wrap) wrap.classList.add("is-focus");
@@ -383,6 +397,7 @@
 
     var action = (params.get("action") || "").toLowerCase();
     if (action === "register") return "screen-register-1";
+    if (action === "forgot") return "screen-forgot";
     return "screen-login";
   }
 

@@ -97,7 +97,7 @@ app.get('/api/profile/:userId', authMiddleware, (req, res) => {
 app.put('/api/profile/:userId', authMiddleware, async (req, res) => {
     const { nume, prenume, telefon, scoala } = req.body;
     try { await updateProfile(req.params.userId, { nume, prenume, telefon, scoala }); res.json({ success: true }); }
-    catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
+    catch (err) { res.status(err.code ? 500 : 400).json({ success: false, error: err.code ? 'Could not save profile. Try again.' : err.message }); }
 });
 
 app.post('/api/change-password', authMiddleware, async (req, res) => {
@@ -109,22 +109,20 @@ app.post('/api/change-password', authMiddleware, async (req, res) => {
 // Sterge contul + containerul Docker
 app.delete('/api/account/:userId', authMiddleware, async (req, res) => {
     const userId = req.user.userId;
-    if(Date.now()-req.user.sessionCreated>5*60000)return res.status(403).json({success:false,error:'Sign in again before deleting your account.'});
+    if(Date.now()-req.user.sessionCreated>5*60000)return res.status(403).json({success:false,code:'REAUTH_REQUIRED',error:'For your security, sign in again, then return to Profile to delete your account.'});
     try {
-        await security.revoke(userId);
+        await require('./services/accountDeletion').withAccountDeletion(userId,async()=>{
         // 1. Stergem containerul Docker
         if (!await removeContainerForUser(userId)) throw Error('Could not remove workspace data.');
 
         // 2. Stergem datele din DB
-        db.run(`DELETE FROM projects WHERE user_id = ?`, [userId]);
-        db.run(`DELETE FROM user_settings WHERE user_id = ?`, [userId]);
-        db.run(`DELETE FROM oauth_identities WHERE user_id = ?`, [userId]);
-        db.run(`DELETE FROM users WHERE id = ?`, [userId], function(err) {
-            if (err) return res.status(500).json({ success: false, error: 'Operation failed.' });
-            res.json({ success: true });
+        await require('./services/accountDeletion').deleteAccountRows(security,userId);
         });
+        await security.logout(req,res);
+        res.json({success:true});
     } catch (err) {
-        res.status(500).json({ success: false, error: 'Operation failed.' });
+        console.error('[Account] Deletion failed:',err.code || err.message);
+        res.status(503).json({ success: false, error: 'Account deletion could not finish. Your account remains available. Check that Docker is running and no package installation is active, then retry.' });
     }
 });
 

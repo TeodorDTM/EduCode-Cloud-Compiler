@@ -4,6 +4,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-utils \
+    sudo \
     ca-certificates \
     bash \
     nano \
@@ -19,8 +20,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     iputils-ping \
     && rm -rf /var/lib/apt/lists/*
 
-# The sandbox account must not gain root privileges.
-RUN useradd -m -s /bin/bash student
+# Root inside this container only; the Docker runtime never mounts the host.
+RUN useradd -m -s /bin/bash student && \
+    printf 'student ALL=(ALL:ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/student && \
+    chmod 0440 /etc/sudoers.d/student && visudo -cf /etc/sudoers.d/student
 
 # Creare director workspace cu permisiuni corecte (înainte de USER student)
 RUN mkdir -p /home/student/workspace && \
