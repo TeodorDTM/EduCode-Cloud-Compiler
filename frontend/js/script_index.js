@@ -26,6 +26,7 @@
   var reduced = false;
   var finePointer = false;
   var lenis = null;
+  var scrollTicker = null;
 
   var CHAPTERS = [
     { id: "intro", index: "01", label: "Intro" },
@@ -38,11 +39,8 @@
   /* --------------------------------------------------------------------- */
   function initMotionPreferences() {
     var motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    reduced = motionQuery.matches;
+    reduced = motionQuery.matches || window.matchMedia('(max-width:1023px), (max-height:649px)').matches;
     document.documentElement.classList.toggle("reduce-motion", reduced);
-    motionQuery.addEventListener("change", function () {
-      window.location.reload();
-    });
 
     var pointerQuery = window.matchMedia("(pointer: fine) and (min-width: 1024px)");
     finePointer = pointerQuery.matches;
@@ -55,14 +53,14 @@
 
     lenis = new Lenis({ lerp: 0.09, smoothWheel: true, syncTouch: false });
     lenis.on("scroll", ScrollTrigger.update);
-    gsap.ticker.add(function (time) {
-      lenis.raf(time * 1000);
-    });
+    scrollTicker = function(time) { if(lenis)lenis.raf(time * 1000); };
+    gsap.ticker.add(scrollTicker);
     gsap.ticker.lagSmoothing(0);
   }
 
   function scrollToElement(el) {
     if (!el) return;
+    if(reduced && el.id==='cloud')el=document.querySelector('.cloud-copy') || el;
     var y = el.getBoundingClientRect().top + window.scrollY;
     if (lenis) lenis.scrollTo(y, { duration: 1.4 });
     else window.scrollTo({ top: y, behavior: "smooth" });
@@ -122,7 +120,7 @@
       var probe = window.scrollY + window.innerHeight * 0.45;
       var current = CHAPTERS[0];
       CHAPTERS.forEach(function (ch) {
-        var el = document.getElementById(ch.id);
+        var el = reduced && ch.id==='cloud' ? document.querySelector('.cloud-copy') : document.getElementById(ch.id);
         if (!el) return;
         var top = el.getBoundingClientRect().top + window.scrollY;
         if (top <= probe) current = ch;
@@ -410,14 +408,25 @@
   /* --------------------------------------------------------------------- */
   function init() {
     initMotionPreferences();
-    initSmoothScroll();
     initNavigation();
     initScrollProgress();
     initCursorEffects();
-    initHeroAnimations();
-    initPinnedSections();
     initParallax();
-    initReveals();
+    if (hasGsap) {
+      // Revert desktop timelines on rotation/resizing; compact screens use normal document flow.
+      gsap.matchMedia().add({desktop:'(min-width:1024px) and (min-height:650px)', compact:'(max-width:1023px), (max-height:649px)', motion:'(prefers-reduced-motion:reduce)'}, function(context) {
+        reduced = !context.conditions.desktop || context.conditions.motion;
+        document.documentElement.classList.toggle('reduce-motion',reduced);
+        document.querySelector('.cloud-copy')?.setAttribute('aria-hidden',String(!reduced));
+        if (!reduced) {
+          initSmoothScroll();
+          initHeroAnimations();
+          initPinnedSections();
+          initReveals();
+        }
+        return function() { if(scrollTicker){gsap.ticker.remove(scrollTicker);scrollTicker=null;} if(lenis){lenis.destroy();lenis=null;} };
+      });
+    } else document.documentElement.classList.add('reduce-motion');
     if (hasGsap) {
       ScrollTrigger.refresh();
       window.addEventListener("load", function () {

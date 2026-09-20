@@ -2,7 +2,7 @@
 <html lang="en" data-scene="begin">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Sign in — EduCode Cloud Compiler</title>
     <meta
       name="description"
@@ -25,6 +25,8 @@
     <script src="js/page-transitions.js"></script>
       <link rel="stylesheet" href="css/dialogs.css">
     <script src="js/dialogs.js" defer></script>
+    <link rel="stylesheet" href="css/responsive.css">
+    <script src="js/responsive.js" defer></script>
 </head>
 
   <body>
@@ -132,7 +134,7 @@
             <form id="form-login" autocomplete="off" novalidate>
               <div class="field">
                 <label for="login-email">Email</label>
-                <input data-lpignore="true" data-1p-ignore type="email" maxlength="254" autocapitalize="none" spellcheck="false" id="login-email" name="email" autocomplete="off" placeholder="Email" required />
+                <input type="email" maxlength="254" autocapitalize="none" spellcheck="false" id="login-email" name="email" autocomplete="email" placeholder="Email" required />
               </div>
               <div class="field">
                 <div class="field-head">

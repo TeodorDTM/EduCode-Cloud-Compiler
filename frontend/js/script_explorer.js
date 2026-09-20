@@ -301,8 +301,8 @@ async function showDetails(f){
     document.getElementById('det-modified').textContent=f.mtime?fmtDate(f.mtime):'—';
     document.getElementById('det-location').textContent=currentPath.replace('/home/student/','~/');
     const openBtn=document.getElementById('det-btn-open');
-    const canOpen=!f.isDir;
-    openBtn.style.display=canOpen?'block':'none';
+    openBtn.style.display='block';
+    openBtn.textContent=f.isDir?'Open folder':'Open in Workspace';
     openBtn.onclick=()=>openItem(f);
     document.getElementById('det-btn-rename').onclick=()=>startRename(f);
     document.getElementById('det-btn-delete').onclick=()=>deleteSelected();
@@ -353,8 +353,13 @@ function initToolbar(){
         const dd=document.getElementById('create-dropdown');
         if(dd.classList.contains('open')){closeDd();return;}
         const rect=e.currentTarget.getBoundingClientRect();
-        dd.style.top=(rect.bottom+6)+'px'; dd.style.right=(window.innerWidth-rect.right)+'px'; dd.style.left='auto';
+        const height=window.visualViewport?.height || window.innerHeight;
+        const below=height-rect.bottom-14,above=rect.top-14;
+        const upwards=below<200 && above>below;
+        dd.style.maxHeight=Math.max(80,Math.min(420,upwards?above:below))+'px';
+        dd.style.right=Math.max(8,window.innerWidth-rect.right)+'px'; dd.style.left='auto';
         dd.classList.add('open');
+        dd.style.top=Math.max(8,upwards?rect.top-dd.offsetHeight-6:rect.bottom+6)+'px';
     });
     document.querySelectorAll('.cd-item').forEach(item=>{
         item.addEventListener('click', e=>{e.stopPropagation();closeDd();openCreateModal(item.dataset.action,item.dataset.ext||'');});
@@ -477,9 +482,9 @@ function initContextMenu(){
 }
 function showCtxMenu(e,f){
     const m=document.getElementById('ctx-menu');m.classList.add('open');
-    const vw=window.innerWidth,vh=window.innerHeight;
-    let x=e.clientX,y=e.clientY;
-    if(x+200>vw)x=vw-210;if(y+270>vh)y=vh-280;
+    const vw=window.innerWidth,vh=window.visualViewport?.height || window.innerHeight;
+    const x=Math.max(8,Math.min(e.clientX,vw-m.offsetWidth-8));
+    const y=Math.max(8,Math.min(e.clientY,vh-m.offsetHeight-8));
     m.style.left=x+'px';m.style.top=y+'px';
     document.getElementById('ctx-paste').style.opacity=clipboard.items.length?'1':'0.4';
 }

@@ -286,3 +286,9 @@ function cycleTabs(dir) {
 window.addEventListener('resize', () => {
     if (activeId && tabs.has(activeId)) tabs.get(activeId).fitAddon.fit();
 });
+window.addEventListener('educode-terminal-key',event=>{
+    const tab=tabs.get(activeId);
+    if(tab?.socket.connected && ['\t','\u001b','\u0003','\u001b[A','\u001b[B'].includes(event.detail)) {
+        tab.socket.emit('terminal-input',event.detail);tab.term.focus();
+    }
+});

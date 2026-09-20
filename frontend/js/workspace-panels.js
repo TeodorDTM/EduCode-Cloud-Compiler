@@ -23,6 +23,7 @@
     const center       = document.querySelector('.ws-center');
     const chevron      = document.getElementById('toggle-chevron');
     const PANEL_H      = 240;
+    const fittedHeight = height => Math.max(80, Math.min(height, Math.max(80,center.clientHeight - 130)));
     let panelVisible   = true;
 
     // ↓ = visible (click to hide)
@@ -30,7 +31,7 @@
     function setPanelVisible(vis) {
         panelVisible = vis;
         if (vis) {
-            bottomPanel.style.height = PANEL_H + 'px';
+            bottomPanel.style.height = fittedHeight(PANEL_H) + 'px';
             chevron.setAttribute('points', '6 9 12 15 18 9');   // ↓ visible = click to hide
             document.getElementById('btn-panel-toggle').title = 'Hide panel';
             // Fire fit multiple times — xterm.js needs the container to be
@@ -53,22 +54,44 @@
     const handle = document.getElementById('ws-resize-handle');
     let isResizing = false, startY = 0, startH = 0;
 
-    handle.addEventListener('mousedown', e => {
+    handle.setAttribute('role','separator');
+    handle.setAttribute('aria-label','Resize terminal panel');
+    handle.setAttribute('aria-orientation','horizontal');
+    handle.tabIndex=0;
+    handle.style.touchAction='none';
+    handle.addEventListener('pointerdown', e => {
+        if(e.button!==0)return;
+        e.preventDefault();handle.setPointerCapture(e.pointerId);
         isResizing = true; startY = e.clientY; startH = bottomPanel.offsetHeight;
         document.body.style.cursor = 'row-resize'; document.body.style.userSelect = 'none';
     });
-    document.addEventListener('mousemove', e => {
+    handle.addEventListener('pointermove', e => {
         if (!isResizing) return;
-        const newH = Math.max(80, Math.min(startH + (startY - e.clientY), center.offsetHeight - 120));
+        const newH = fittedHeight(startH + startY - e.clientY);
         bottomPanel.style.height = newH + 'px';
         panelVisible = newH > 50;
         chevron.setAttribute('points', panelVisible ? '6 9 12 15 18 9' : '18 15 12 9 6 15');
         if (window._wsFitAddon) window._wsFitAddon.fit();
         window.dispatchEvent(new Event('resize'));
     });
-    document.addEventListener('mouseup', () => {
+    const finishResize = () => {
         if (!isResizing) return;
         isResizing = false; document.body.style.cursor = ''; document.body.style.userSelect = '';
+    };
+    handle.addEventListener('pointerup',finishResize);
+    handle.addEventListener('pointercancel',finishResize);
+    handle.addEventListener('lostpointercapture',finishResize);
+    handle.addEventListener('keydown', e=>{
+        if(!['ArrowUp','ArrowDown'].includes(e.key))return;
+        e.preventDefault();const previous=bottomPanel.offsetHeight;setPanelVisible(true);
+        bottomPanel.style.height=fittedHeight(previous+(e.key==='ArrowUp'?20:-20))+'px';
+        window.dispatchEvent(new Event('resize'));
     });
+    new ResizeObserver(()=>{
+        if(panelVisible && !matchMedia('(max-width:700px), (max-width:1000px) and (max-height:500px)').matches) {
+            const height=fittedHeight(bottomPanel.offsetHeight);
+            if(Math.abs(height-bottomPanel.offsetHeight)>1)bottomPanel.style.height=height+'px';
+        }
+    }).observe(center);
 
 })();
