@@ -121,3 +121,9 @@
     transition: all 0.18s; font-family: inherit;
 }
 .btn-reset-default:hover { border-color: #f59e0b; color: #f59e0b; }
+
+.theme-preview {
+    margin: 0; padding: 20px; border: 1px solid var(--glass-border);
+    border-radius: 10px; overflow-x: auto; font: 13px/1.7 Consolas, monospace;
+    tab-size: 4; transition: background-color .15s, color .15s;
+}

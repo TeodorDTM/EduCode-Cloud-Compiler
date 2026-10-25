@@ -2,18 +2,33 @@
 (function () {
     'use strict';
     let frame;
+    const viewportHeights = new Map();
     const updateHeight = () => {
         const viewport=window.visualViewport;
         if (viewport && Math.abs(viewport.scale-1)>=0.01) return;
         const height=`${Math.round(viewport?.height || innerHeight)}px`;
-        if(document.documentElement.style.getPropertyValue('--app-height')===height)return;
+        const root=document.documentElement;
+        const orientation=screen.orientation?.type?.split('-')[0] || (innerWidth>innerHeight?'landscape':'portrait');
+        const available=viewport?.height || innerHeight;
+        const baseline=Math.max(viewportHeights.get(orientation)||0,available,innerHeight);
+        viewportHeights.set(orientation,baseline);
+        const editing=!!document.activeElement?.matches('input,textarea,[contenteditable="true"]');
+        const keyboard=editing && baseline-available>120 && matchMedia('(pointer:coarse)').matches;
+        const offset=`${Math.round(viewport?.offsetTop || 0)}px`;
+        const changed=root.style.getPropertyValue('--app-height')!==height || root.style.getPropertyValue('--app-offset-top')!==offset || document.body.classList.contains('keyboard-open')!==keyboard;
+        if(!changed)return;
+        document.body.classList.toggle('keyboard-open',keyboard);
+        root.style.setProperty('--app-offset-top',offset);
         document.documentElement.style.setProperty('--app-height',height);
         cancelAnimationFrame(frame);
         frame=requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));
     };
     updateHeight();
     window.visualViewport?.addEventListener('resize',updateHeight);
+    window.visualViewport?.addEventListener('scroll',updateHeight);
     window.addEventListener('resize',updateHeight);
+    document.addEventListener('focusin',updateHeight);
+    document.addEventListener('focusout',()=>setTimeout(updateHeight,0));
     const compact=matchMedia('(max-width:700px), (max-width:1000px) and (max-height:500px)');
     const terminalHost=document.getElementById('pane-terminal') || document.querySelector('.terminal-window');
     if(terminalHost) {

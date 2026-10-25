@@ -14,6 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip \
     gcc \
     g++ \
+    clangd \
+    clang-format \
     build-essential \
     curl \
     wget \

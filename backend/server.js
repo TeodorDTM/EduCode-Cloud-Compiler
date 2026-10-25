@@ -141,7 +141,7 @@ app.get('/api/settings/:userId', authMiddleware, (req, res) => {
 
 app.put('/api/settings/:userId', authMiddleware, (req, res) => {
     const { editor_font_size, editor_theme, tab_size, word_wrap, autosave_interval } = req.body;
-    if(!Number.isInteger(editor_font_size)||editor_font_size<10||editor_font_size>30||!['vs-dark','monokai','github-dark','one-dark','dracula','vs','github-light','solarized-light','hc-black','hc-light'].includes(editor_theme)||![2,4,8].includes(tab_size)||!['on','off','wordWrapColumn'].includes(word_wrap)||![2000,5000,10000,30000].includes(autosave_interval))return res.status(400).json({success:false,error:'Invalid editor settings.'});
+    if(!Number.isInteger(editor_font_size)||editor_font_size<10||editor_font_size>30||!require('../frontend/js/editor-themes').ids.includes(editor_theme)||![2,4,8].includes(tab_size)||!['on','off','wordWrapColumn'].includes(word_wrap)||![2000,5000,10000,30000].includes(autosave_interval))return res.status(400).json({success:false,error:'Invalid editor settings.'});
     db.run(`INSERT OR REPLACE INTO user_settings
             (user_id, editor_font_size, editor_theme, tab_size, word_wrap, autosave_interval)
             VALUES (?,?,?,?,?,?)`,
@@ -371,6 +371,13 @@ io.on('connection', (socket) => {
     }catch{socket.disconnect(true);}});
     const expiry=setInterval(async()=>{try{if(!await security.resolve(socket.request,false))socket.disconnect(true);}catch{socket.disconnect(true);}},60000);expiry.unref();
     socket.on('disconnect',()=>clearInterval(expiry));
+    require('./services/languageServer').attachLanguageSocket(socket,{
+        start:async(userId,root)=>{
+            if(await security.limit('language-start:'+userId,20,60000))throw Error('Too many analysis starts. Retry shortly.');
+            return require('./services/dockerService').startLanguageServer(userId,root);
+        },
+        projects:userId=>security.all('SELECT title,path FROM projects WHERE user_id=?',[userId])
+    });
     let terminalHandle = null;
     let startingTerminal=false;
     let startingRun=false;

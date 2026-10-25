@@ -6,7 +6,8 @@ body:has(.dashboard-layout),body.workspace-body { height:100dvh; height:var(--ap
 .profile-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .profile-hero-info,.profile-card,.field-group,.info-value { min-width:0; overflow-wrap:anywhere; }
 .profile-main,.settings-main { width:100%; }
-.profile-main > *, .settings-main > * { max-width:1400px; }
+/* Fill the content area, including padding and borders, at every viewport size. */
+.profile-main > *, .settings-main > * { box-sizing:border-box; min-width:0; max-width:100%; }
 .ws-breadcrumb { overflow:hidden; }
 .ws-bc-project,.ws-bc-file { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ws-topbar-left { flex:1; }
@@ -41,6 +42,23 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible { outline:2px soli
     .debug-status { max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 }
 @media (max-width:700px), (max-width:1000px) and (max-height:500px) {
+    html:has(body.terminal-body),html:has(body.workspace-body) { overflow:hidden; }
+    body.terminal-body,body.workspace-body { position:fixed; top:var(--app-offset-top,0px); left:0; width:100%; overflow:hidden; }
+    .terminal-main { flex:1; height:auto; }
+    .ws-center,.ws-layout,.ws-editor-area,.ws-bottom-panel,.ws-pane { min-height:0; min-width:0; }
+    .keyboard-open .ws-activitybar,.keyboard-open .sidebar,.keyboard-open .terminal-header-top { display:none !important; }
+    .keyboard-open .terminal-main { padding:4px; }
+    .keyboard-open .top-nav,.keyboard-open .ws-topbar { display:none; }
+    .keyboard-open .ws-panel-tabbar { display:none; }
+    .monaco-editor .iPadShowKeyboard {
+        width:40px !important; height:36px !important;
+        border:1px solid #38bdf84d !important; border-radius:8px;
+        background-color:#18232d !important; background-size:24px 24px !important;
+        background-position:center !important; background-repeat:no-repeat !important;
+        -webkit-appearance:none; appearance:none;
+        background-image:url("../assets/keyboard.svg") !important;
+        box-shadow:0 2px 8px #0004;
+    }
     .top-nav { height:48px; padding:0 max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left)); box-sizing:border-box; }
     .topnav-greeting { display:none; }
     .dashboard-layout { flex-direction:column; }
@@ -168,6 +186,29 @@ html.reduce-motion .hero-asset-wrap { max-width:320px; }
 html.reduce-motion .stage-inner { gap:20px; padding-top:0; }
 html.reduce-motion .env-headings { display:block; }
 html.reduce-motion .env-dots { display:none; }
+@media (max-width:1023px) {
+    html.reduce-motion .hero-stage > .stage-inner {
+        display:grid;
+        grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+        column-gap:12px;
+        align-items:center;
+    }
+    html.reduce-motion .hero-copy { display:contents; }
+    html.reduce-motion .hero-wordmark { grid-column:1 / -1; margin-bottom:4px; }
+    html.reduce-motion .hero-title { grid-column:1; grid-row:2; font-size:clamp(3rem,11vw,5rem); }
+    html.reduce-motion .hero-stage .hero-asset-wrap {
+        grid-column:2;
+        grid-row:2;
+        width:100%;
+        max-width:240px;
+        margin:0;
+        justify-self:center;
+    }
+    html.reduce-motion .hero-desc,
+    html.reduce-motion .hero-copy > .btn-row,
+    html.reduce-motion .hero-stage .cloud-copy { grid-column:1 / -1; }
+    html.reduce-motion .hero-desc { margin-top:12px; }
+}
 @media (max-width:639px) {
     .site-header { padding:10px 10px 0; }
     .site-nav,.site-nav.compact { padding:8px 10px; gap:6px; }

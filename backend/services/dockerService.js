@@ -159,6 +159,61 @@ async function getSandbox(userId) {
     return container;
 }
 
+// Keep LSP on binary stdio, without a PTY or a shell interpreting project paths.
+// The supervisor kills clangd's process group when the browser stream closes.
+const LANGUAGE_SUPERVISOR = String.raw`
+import os, sys, subprocess, selectors, signal
+child = subprocess.Popen(['/usr/bin/clangd', '--background-index', '--limit-results=60',
+    '--pch-storage=memory', '--clang-tidy=false', '--completion-style=detailed', '--function-arg-placeholders=false',
+    '--query-driver=/usr/bin/gcc,/usr/bin/g++', '-j=1'],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+selector = selectors.DefaultSelector()
+selector.register(0, selectors.EVENT_READ)
+selector.register(child.stdout, selectors.EVENT_READ)
+try:
+    while child.poll() is None:
+        for key, _ in selector.select(1):
+            data = os.read(key.fd, 65536)
+            if not data: sys.exit(0)
+            if key.fd == 0:
+                child.stdin.write(data)
+                child.stdin.flush()
+            else:
+                sys.stdout.buffer.write(data)
+                sys.stdout.buffer.flush()
+finally:
+    selector.close()
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+        child.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)
+        child.wait()
+    except ProcessLookupError:
+        pass
+`;
+async function startLanguageServer(userId, projectPath) {
+    const container = await getSandbox(userId);
+    const directory = validateProjectDirectory(projectPath);
+    await accessProjectDirectory(container, 'inspect', {path:directory});
+    const exec = await container.exec({User:'student', WorkingDir:directory,
+        Cmd:['timeout','--kill-after=5s','1800','python3','-u','-c',LANGUAGE_SUPERVISOR],
+        AttachStdin:true,AttachStdout:true,AttachStderr:true,Tty:false});
+    const raw = await exec.start({stdin:true,hijack:true,Tty:false});
+    const {Duplex} = require('node:stream');
+    const channel = new Duplex({
+        read(){raw.resume();},
+        write(chunk,encoding,done){raw.write(chunk,encoding,done);},
+        final(done){raw.end();done();},
+        destroy(error,done){raw.end();raw.destroy();done(error);}
+    });
+    container.modem.demuxStream(raw,{write:data=>{if(!channel.push(data))raw.pause();}},{write(){}});
+    raw.on('error',error=>channel.destroy(error));
+    raw.on('end',()=>channel.push(null));
+    raw.on('close',()=>channel.destroy());
+    return channel;
+}
+
 async function getContainerStream(userId, projectName, projectPath) {
     const containerName = `eccc-user-${userId}`;
     const container     = await getSandbox(userId);
@@ -345,6 +400,7 @@ async function copyInContainer(userId,sourcePath,destPath){return manage(await g
 async function mkdirInContainer(userId,path){return manage(await getSandbox(userId),'mkdir',path);}
 
 module.exports = {
+    startLanguageServer,
     listProjectDestinations, createProjectFolder,
     createContainerForUser, removeContainerForUser,
     getContainerStream, setupProjectInContainer,

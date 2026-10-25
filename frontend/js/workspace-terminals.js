@@ -142,6 +142,11 @@
     window.addEventListener('workspace-ready',syncProject);
     window.addEventListener('workspace-active-file',syncProject);
     window.addEventListener('resize',() => fitActive());
+    let fitFrame;
+    new ResizeObserver(() => {
+        cancelAnimationFrame(fitFrame);
+        fitFrame=requestAnimationFrame(() => fitActive());
+    }).observe(panels);
     window.addEventListener('educode-terminal-key',event=>{
         const shell=activeGroup?.shells.get(activeGroup.active);
         if(shell?.attached && shell.socket.connected && ['\t','\u001b','\u0003','\u001b[A','\u001b[B'].includes(event.detail)) {

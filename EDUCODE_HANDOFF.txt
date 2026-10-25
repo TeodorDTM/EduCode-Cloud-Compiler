@@ -1,0 +1,606 @@
+EDUCODE — DOCUMENT DE PREDARE PENTRU UN ALT AI / DEZVOLTATOR
+Data: 21 septembrie 2026
+Proiect principal: C:\Users\dragu\educode-cloud-compiler
+Limba conversației cu proprietarul: română. Interfața existentă este predominant în engleză.
+
+0. CUM SE FOLOSEȘTE ACEST DOCUMENT
+================================
+Acesta este contextul de continuitate: cerințe, decizii tehnice explicabile,
+arhitectură, fișiere, verificări și limite. Nu este un dump de raționament intern
+și nu conține parole, tokenuri, coduri de verificare sau conținutul bazei de date.
+Explicațiile de proiectare descriu obiectivele, mecanismele și compromisurile.
+
+Surse: cerințele disponibile din conversație, istoricul Git și codul consultat.
+Nu toate răspunsurile și operațiile istorice ale asistentului sunt disponibile.
+Nu atribui fiecărei linii din repository un autor pe baza acestui document.
+Pentru adevărul executabil, codul actual are prioritate; pentru intenția produsului,
+ultima cerință explicită a utilizatorului are prioritate față de cerințe mai vechi.
+Un rezultat istoric de test nu certifică o versiune modificată ulterior.
+
+La preluare:
+1) Citește acest document, SECURITY.md și docker/CONTAINERS.md.
+2) Rulează git status --short, git log și git diff. Nu șterge lucrul necomis.
+3) Identifică procesele active înainte de a porni alte servere/tuneluri.
+4) Citește fișierele efectiv implicate în cerința nouă și regulile locale AGENTS.md,
+   dacă există. Nu presupune că acest document înlocuiește instrucțiunile curente.
+5) Folosește date fictive și containere temporare pentru teste distructive.
+6) Nu face commit/push/deploy fără să se afle în scopul autorizat de utilizator.
+
+1. PRODUSUL ȘI PREFERINȚELE UTILIZATORULUI
+========================================
+EduCode este o platformă de programare în browser: conturi, proiecte Python/C/C++,
+editor Monaco, execuție într-un container Linux personal, terminale, gestionarea
+fișierelor și preview pentru fișiere cloud. Nu este un simplu site static.
+
+Utilizatorul a copiat modificările dintr-o copie fără GitHub în proiectul principal.
+De atunci lucrul se face aici. A cerut verificări înainte să facă el commit/push.
+Preferă acțiuni concrete, implementări complete și comunicare scurtă în română.
+La „cuvinte cheie de la ultimul commit”, verifică Git, nu enumera toate cerințele
+istorice. Nu promite „zero buguri”; delimitează verificările reale.
+
+Preferințe importante, în forma finală:
+- Meniuri/selectoare/dialoguri custom, în stilul aplicației.
+- Fără window.confirm/alert ca experiență normală de produs.
+- Fără sugestii gestionate de aplicație pentru câmpurile de autentificare.
+- Autofill permis doar la emailul de login; restul câmpurilor încearcă să-l dezactiveze.
+  Browserul/password managerul poate ignora unele indicații autocomplete.
+- Placeholder-e descriptive, fără nume și emailuri demonstrative.
+- Setările contului/editorului se trimit imediat la schimbare.
+- Logo-uri pentru limbaje din assets, nu înlocuitori aleatori.
+- Pe Home: grilă discretă, forme luminoase difuze, fără exces de albastru/cerc mare.
+- Telefonul este o platformă de utilizare reală, nu doar o versiune care încape vizual.
+- Sudo complet în containerul personal este autorizat explicit, deși inițial s-au
+  cerut restricții. Nu reintroduce un broker de pachete pe baza cerinței vechi.
+- Datele utilizatorului și fișierele din containere trebuie păstrate la migrare.
+
+2. ISTORICUL CERINȚELOR, ÎN ORDINE
+=================================
+A. Mutarea proiectului și primele verificări
+   S-a cerut testarea platformei după copierea fișierelor în proiectul principal.
+   tests și IMPLEMENTATION.md nu trebuiau urcate pe GitHub. Ulterior au fost
+   excluse FILE_SUPPORT.md, AUTH_UI_INTEGRATION.md și OAUTH_SETUP.md.
+   Utilizatorul a cerut eliminarea .env.example. Nu îl recrea implicit.
+
+B. Setări
+   Se colorau simultan vechea și noua opțiune până la refresh. S-a urmărit o singură
+   selecție activă și salvare imediată. Nu confunda salvarea imediată a setărilor cu
+   intervalul configurabil de autosalvare a codului din editor.
+
+C. Workspace și compatibilitate fișiere
+   S-au cerut repararea PDF, zoom, navigare și preview profesional.
+   Au fost adăugate preview-uri dedicate, navigare Ctrl/Cmd+scroll, stare de preview,
+   player audio cu waveform și controale. Au fost reparate regresii de inițializare
+   care împiedicau deschiderea proiectelor și fișierelor din Home/Explorer.
+   Avatarul a fost uniformizat între workspace și celelalte pagini.
+
+D. Terminal și File Explorer
+   Ultima linie din terminal era prea aproape de marginea de jos: spațiere și fit.
+   Explorer a primit Workspace și Cloud, corespunzătoare folderelor studentului.
+   Uploadul și fișierele cloud trebuie să funcționeze și pentru fișiere binare.
+
+E. Autentificare OAuth
+   Au fost implementate Google și GitHub, flux de completare/asociere cont și erori.
+   Configurația se face în .env și consolele providerilor; simpla existență a
+   butoanelor nu configurează un OAuth App la Google/GitHub.
+
+F. Redesign Home și interfață comună
+   Home a primit carduri cu fragment real de cod ușor blurat, limbaj mai vizibil,
+   logo-uri din assets, grilă și lumini discrete. Textele decorative cerute inițial
+   au fost reduse la cererea utilizatorului: fără subtitlu suplimentar sub salut,
+   fără „ideas in progress”. Intensitatea fundalului a fost redusă în Explorer
+   și Terminal. Delimitatoarele Home/Explorer au fost aliniate cu grila și accentuate.
+   Sortarea a primit meniu custom și mai multe criterii.
+
+G. New Project și navigare
+   Selector de limbaj custom cu logo, aliniere text/pictogramă și nume fără sugestii.
+   Destinația implicită este workspace, dar există explorator de directoare cu
+   navigare spre părinți și creare folder. Proiectele pot avea căi personalizate.
+   Butoanele mari Workspace/Cloud din alegerea destinației au fost înlocuite.
+   S-au introdus tranziții pentru schimbarea navbarului compact al workspace-ului.
+   Iconița Cloud a fost corectată, Workspace a primit o reprezentare de editor,
+   iar fișierele au extensii și culori distincte.
+
+H. Idei discutate, NU considerate implementate
+   Clase/grupuri create de profesor, invitații, taskuri/teme și acces la proiectele
+   elevilor au fost discutate în brainstorming, cu cerința de a nu edita fișiere.
+   Integrarea pbinfo, conectarea contului pbinfo și probleme „Try yourself” pe
+   capitole au fost discutate. Nu există aici dovada unei integrări funcționale.
+   Nu presupune API oficial, permisiune de republicare sau autentificare comună.
+
+I. Terminale per proiect
+   La schimbarea proiectului rămânea shellul primului proiect; apărea și „jwt must
+   be provided”. Arhitectura curentă are grupuri de shelluri per cale de proiect,
+   taburi independente, restaurare/reattach și autentificare prin sesiune cookie.
+
+J. Revizie de securitate
+   Utilizatorul a cerut securizarea autentificării, paginilor, linkurilor și Docker.
+   S-au adăugat sesiuni revocabile, protecție server-side, validări și limite.
+   URL-urile publice nu mai includ .html. Vezi capitolul dedicat și SECURITY.md.
+
+K. Evoluția sudo
+   Inițial: acces restrâns și blocarea comenzilor periculoase.
+   Apoi: update/install printr-o soluție administrată cu educode-managed-packages.
+   În final: utilizatorul a autorizat sudo complet în container, izolat de host.
+   Soluția de pachete administrate a fost eliminată. Au fost adăugate mecanisme
+   de runtime/migrare cu păstrarea datelor și verificarea proprietății resurselor.
+
+L. Conturi și formulare
+   Au fost reparate acțiunile de profil/ștergere și curățarea resurselor asociate.
+   OTP: cifre încadrate și lipire a întregului cod. Parola: checklist la tastare,
+   minimum 12 caractere, majuscule/minuscule, cifre și simbol. Validare email și
+   telefon în browser și server; selector de țară/prefix, normalizare număr local.
+   Exemplul cerut: România +40 acceptă forma cu 0 inițial sau fără, dacă numărul
+   este valid. Preferința finală de autofill este numai emailul de login.
+
+M. Responsive, 20–21 septembrie 2026
+   Strat CSS/JS comun pe toate cele 8 pagini. Navigare jos pe mobil, formulare și
+   dialoguri flexibile, workspace Editor/Terminal/Output, controale tactile terminal,
+   panouri redimensionabile cu pointer/tastatură, index static pe ecrane compacte.
+   Au fost verificate 13 viewporturi între 320x568 și 2560x1440, inclusiv landscape.
+
+N. Acces remote și feedback real de pe iPhone
+   A fost pornit serverul local și, după confirmare explicită a expunerii publice,
+   un Quick Tunnel Cloudflare. APP_URL a fost transmis ca variabilă de proces,
+   cu TRUST_PROXY=loopback. Nu s-a transformat proiectul într-un deployment permanent.
+   Home/index și handshake-ul Socket.IO au răspuns prin HTTPS.
+   Google/GitHub necesită callbackuri pentru originea externă.
+   Ulterior imaginea Python/C++ din index a fost micșorată și mutată lângă titlu
+   pe <=1023px. S-au corectat înălțimea terminalului, panarea visualViewport și
+   barele când tastatura este deschisă. Butonul Monaco de tastatură a fost stilizat.
+   După o fotografie cu buton gol, iconița a fost mutată într-un SVG local și s-a
+   aplicat appearance:none. Servirea SVG a fost verificată HTTP 200; confirmarea
+   finală de pe iPhone NU fusese primită la scrierea acestui document.
+
+3. REPERE GIT ȘI STAREA DE PREDARE
+=================================
+Commituri observate (scurt, de la recent la vechi):
+669df85 — adaptarea responsive a celor 8 pagini.
+01252fc — ștergere cont, sudo complet, migrare, OTP, parole, telefon, dialoguri.
+c8025d4 — securitate, sesiuni, URL-uri curate, socketuri și Docker.
+8f789bd — Home, grilă, sortare, destinații, selectoare și iconițe.
+33f4879 — OAuth Google/GitHub.
+fb95428 — Workspace/Cloud, upload, terminal, auth.
+08e8544 — preview fișiere, audio, PDF/DOCX, avatar, setări.
+fcea5e8 — taburi și consistența workspace/terminale.
+
+La inspecția din această predare, HEAD era 669df85. Modificări încă necomise:
+frontend/css/responsive.css
+frontend/js/responsive.js
+frontend/js/script_terminal.js
+frontend/js/workspace-terminals.js
+frontend/assets/keyboard.svg (fișier nou)
+Acest document este de asemenea nou. Nu s-a făcut commit/push de către asistent.
+Starea se poate schimba după predare: verifică Git din nou.
+
+.gitignore exclude: node_modules/, .env, data/, tests/, IMPLEMENTATION.md,
+FILE_SUPPORT.md, AUTH_UI_INTEGRATION.md, OAUTH_SETUP.md și fișiere OS uzuale.
+Acest document NU a fost adăugat automat în .gitignore. Nu include secrete, dar
+descrie implementarea internă; proprietarul decide dacă îl păstrează privat.
+
+4. ARHITECTURA GENERALĂ ȘI PORNIRE
+=================================
+Frontend: HTML/CSS/JavaScript direct, fără framework SPA și fără build obligatoriu.
+Backend: Node.js CommonJS, Express 5, HTTP + Socket.IO, SQLite, Dockerode.
+Biblioteci importante: scrypt nativ, bcrypt pentru parole vechi, Nodemailer,
+libphonenumber-js. Unele dependențe istorice pot rămâne în package.json fără să
+descrie mecanismul actual: jsonwebtoken prezent NU înseamnă JWT client curent.
+
+Flux: browser -> Express (sesiune/validare) -> SQLite sau serviciu Docker ->
+containerul deținut de cont -> răspuns HTTP/Socket.IO -> UI.
+Browserul nu trebuie să aleagă identitatea sau containerul altui utilizator.
+Proiectele implicite se află în /home/student/workspace, iar fișierele personale
+cloud în /home/student/cloud. Cloud aici înseamnă stocarea din mediul personal al
+platformei, nu o integrare implementată cu Google Drive/Dropbox/S3.
+
+Pornire locală uzuală, din rădăcina proiectului:
+  npm install
+  docker build -f docker/Dockerfile -t eccc-student-env .
+  node backend/server.js
+Nu presupune existența unui npm start: nu există în package.json inspectat.
+Docker Desktop trebuie pornit, cu engine Linux disponibil. Verifică separat dacă
+o eroare Docker provine din sandboxul uneltei sau din engine; nu reseta Docker.
+Folderul data și baza trebuie păstrate; fă backup înainte de migrări importante.
+Backendul încarcă .env din rădăcină. PORT implicit 3000. În dezvoltare bind127.0.0.1;
+în production bind0.0.0.0 și acces prin reverse proxy HTTPS.
+
+Configurație, NUME de variabile, fără valori secrete:
+PORT, NODE_ENV, APP_URL, JWT_SECRET, TRUST_PROXY,
+GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
+EMAIL_USER, EMAIL_PASS. Verifică oauthService.js pentru numele providerilor dacă
+implementarea se schimbă. SMTP actual folosește serviciul Gmail prin Nodemailer.
+APP_URL este doar originea, fără path/query/userinfo. În producție este HTTPS și
+JWT_SECRET trebuie să aibă cel puțin 32 de caractere. Numele JWT_SECRET a rămas
+pentru compatibilitatea configurației, nu pentru JWT-uri în browser.
+
+Remote temporar: cloudflared tunnel --url http://127.0.0.1:3000 --no-autoupdate.
+Executabilul folosit a fost descărcat oficial în TEMP, nu în repository.
+URL-ul Quick Tunnel este efemer. Nu îl hardcoda și nu presupune că încă funcționează.
+După obținerea URL-ului, procesul Node trebuie pornit cu APP_URL egal cu acea origine.
+TRUST_PROXY=loopback a fost potrivit pentru acest tunel local, nu orice deployment.
+Nu seta încredere în orice proxy. Nu deschide Docker API sau porturi de administrare.
+Un localhost deschis pe telefon reprezintă telefonul, nu PC-ul de dezvoltare.
+PC-ul, serverul și cloudflared trebuie să rămână active pentru linkul temporar.
+
+5. FRONTEND — FIȘIERE ȘI RESPONSABILITĂȚI
+=======================================
+Pagini și stiluri specifice:
+index.html / style_index.css / script_index.js: landing, poveste în secțiuni,
+  GSAP, Lenis, progres/navigare între secțiuni, efecte și reduced motion.
+auth.html / style_auth.css / script_auth.js: login, register în pași, verificare,
+  forgot/reset, resend, fluxuri OAuth și feedback.
+home.html / style_home.css / script_home.js: proiecte, căutare/filtrare/sortare,
+  carduri cu preview și crearea/ștergerea proiectelor.
+explorer.html / style_explorer.css / script_explorer.js: navigare Workspace/Cloud,
+  grid/list, breadcrumb, detalii, operații, upload și deschidere în workspace.
+workspace.html / style_workspace.css / script_workspace.js: Monaco, rulare,
+  verificarea sintaxei, panouri, taburi și preview.
+terminal.html / style_terminal.css / script_terminal.js: terminale independente
+  pe pagina dedicată, restaurare, taburi, input și conexiuni.
+settings.html / style_settings.css / script_settings.js: opțiuni editor/setări.
+profile.html / style_profile.css / script_profile.js: date cont, editare, parole,
+  logout global și ștergere cu reautentificare când este necesar.
+
+Module comune:
+style_global.css: culori, layout de dashboard, navbar, tipografie și elemente comune.
+session.js: profil bootstrap, antete API, logout, avatar, curățarea tokenurilor vechi.
+dialogs.js + dialogs.css: confirmare/alertă custom. Păstrează comportamentul async.
+custom-select.js + custom-select.css: selector custom, opțiuni/logo-uri/focus.
+auth-ui.js: comportamente de formular și prezentarea autentificării.
+auth-contact.js + contact-policy.js: țări, prefixe și validare/normalizare contact.
+password-policy.js: politică comună de parolă, folosită și de backend.
+project-destination.js: exploratorul destinației New Project și creare folder.
+page-transitions.js + page-transitions.css: trecerea între configurațiile navbarului.
+responsive.js + responsive.css: ultimul strat comun de adaptare la viewport.
+
+Workspace, separat pe responsabilități:
+workspace-state.js: stare, căi, modele, drafturi, salvare, restaurare, clasificare.
+workspace-tabs.js: UI pentru fișiere/taburi și integrarea cu starea editorului.
+workspace-panels.js: Terminal/Output, toggle, redimensionare pointer/tastatură.
+workspace-terminals.js: grup de shelluri pentru proiectul activ, identități stabile.
+file-preview.js: orchestrator preview, citire binară, toolbar, download, cleanup.
+preview-navigation.js: zoom/fit/rotație/navigare și interacțiuni comune.
+document-preview.js: randare documente și sanitizare.
+file-preview-worker.js: conversie Office/foi de calcul în worker.
+audio-preview.js + audio-preview.css: player/waveform și controale.
+
+Dependințe browser: Monaco 0.39.0 din CDN în configurația inspectată; scripturi
+suplimentare din CDN și frontend/vendor. Workerul folosește Mammoth și SheetJS
+locale; document-preview importă DOMPurify local. PDF folosește PDF.js.
+Verifică efectiv vendor și URL-urile înainte de upgrade; nu schimba simultan
+versiuni, worker paths și CSP fără testarea preview/editorului.
+
+6. REGULI DE DESIGN ȘI ADAPTARE RESPONSIVE
+========================================
+Estetică: fundal foarte închis, panouri discrete, borduri subțiri, colțuri rotunjite,
+accent cyan/albastru, text gri deschis, monospace pentru cod/terminal și fontul UI
+existent pentru rest. Nu adăuga emoji ca substitut pentru iconițele produsului.
+Păstrează stilul iconițelor SVG și logo-urile C/C++/Python existente în assets.
+Fundalul de dashboard are grilă și lumini difuze, nu cercuri puternice/saturate.
+Headerul și delimitatoarele trebuie să se distingă de grilă fără contrast agresiv.
+Avatarul curent este cerc cu inițiale și gradient determinist bazat pe nume.
+Deși utilizatorul îl numește „poză de profil”, nu presupune că uploadul unei
+fotografii reale este implementat: session.js inspectat generează inițiale/culoare.
+
+CSS responsive este încărcat după stilul paginii. Nu corecta un element global
+cu selectori care afectează accidental landing/auth sau preview-ul documentelor.
+Pragul principal compact: <=700px sau <=1000px cu înălțime <=500px.
+Index folosește mod static la <=1023px, înălțime <=649px sau reduced motion.
+GSAP matchMedia trebuie să curețe pinning/stiluri la schimbarea pragului, fără reload.
+
+Mobil dashboard: navbar jos; safe-area pentru iPhone; controale de aproximativ
+40–44px; inputuri de 16px ca să limiteze zoom-ul automat la focus în Safari.
+Workspace: Editor/Terminal/Output aleg panoul principal, ca să nu se împartă un
+ecran foarte mic în două suprafețe inutilizabile. Desktop păstrează layoutul cu panouri.
+Terminal: Tab, Esc, Ctrl+C și săgeți prin evenimentul educode-terminal-key.
+Acestea transmit numai secvențele allowlist către shellul activ.
+
+Corecții mobile recente:
+- responsive.js urmărește visualViewport.height și offsetTop, resize și scroll.
+- --app-height și --app-offset-top dimensionează cadrul disponibil.
+- Nu resetează cadrul la pinch zoom (scale diferit de 1).
+- keyboard-open folosește focus editabil, pointer coarse și reducere >120px față
+  de înălțimea de referință pe orientare. Este o euristică, nu API de tastatură iOS.
+- Când keyboard-open: barele de navigare/top și antete redundante sunt ascunse.
+- Terminal/workspace compact au body fix și overflow controlat. Aceasta împiedică
+  și elementul invizibil de măsurare Monaco, de 50000px, să lărgească documentul.
+- terminal-main este flex:1/height:auto, nu height100% plus navbar sub el.
+- ResizeObserver pe containerele terminalelor reprogramează fit în animation frame.
+- Butonul nativ Monaco .iPadShowKeyboard își păstrează mecanismul de focus, dar are
+  iconiță assets/keyboard.svg, background centrat și appearance:none.
+- Pe index, grid compact așază titlul și imaginea Python/C++ pe același rând;
+  hero-copy folosește display:contents numai în acel context, descrierea/CTA ocupă
+  ambele coloane; imaginea are maximum240px și nu mai stă sub butoane.
+
+De verificat pe dispozitiv real: iOS Safari și browserul integrat din aplicații,
+deschidere/închidere repetată a tastaturii, rotire cu focus activ, zoom, selecție,
+ultima linie terminal, revenire editor/preview. Simularea viewportului nu simulează
+complet tastatura OS sau comportamentul focusului Monaco pe iPhone.
+
+7. STAREA PROIECTELOR, FIȘIERELOR ȘI PREVIEW
+==========================================
+Proiectele sunt în SQLite; conținutul lor este în container. Nu confunda cele două.
+O cale exactă este identitatea fișierului; titlul proiectului nu este o cale sigură.
+Linkurile workspace pot transmite file cu calea absolută în container.
+Restaurarea taburilor și salvarea trebuie să rămână asociate fișierului original,
+chiar dacă utilizatorul schimbă tabul în timpul unei cereri asincrone.
+Drafturile și view state se păstrează per utilizator; erorile de salvare nu trebuie
+să fie tratate ca succes și nu trebuie să distrugă draftul.
+
+Binarele/preview-urile nu sunt modele editabile Monaco și nu se salvează ca text.
+Clasificarea extensiei nu înlocuiește inspectarea conținutului. Necunoscut binar:
+read-only/download; necunoscut UTF-8: poate fi text. Tipurile fără renderer nu trebuie
+prezentate ca suportate complet. DOCX nu înseamnă toate formatele Word, nici preview
+generic Office nu înseamnă randare fidelă a oricărui PowerPoint.
+Maparea curentă din workspace-state.js:
+  image: png jpg jpeg gif webp avif bmp ico svg
+  audio: mp3 wav ogg oga m4a aac flac opus
+  video: mp4 webm ogv mov m4v
+  pdf: pdf; word: docx; sheet: xlsx xls xlsb xlsm ods
+  binary/fallback explicit: doc ppt pptx odt zip rar 7z tar gz exe dll wasm ttf
+                           woff woff2 heic tiff tif
+Aceasta selectează rendererul sau fallbackul, nu certifică decodarea fiecărui fișier.
+
+PDF: pagini, zoom/fit, rotire, fullscreen. Imagini: zoom/navigare.
+DOCX: conversie Mammoth, DOMPurify, izolare prin Shadow DOM.
+Foi de calcul: conversie cu SheetJS/worker și selectarea foii.
+Audio: waveform, play/pause, seek, volum, viteză, loop și zoom temporal.
+Video/audio depind și de codec-urile browserului, nu doar de extensie.
+Preview-uri Office mari au fallback de download (pragul inspectat20MB).
+La schimbarea preview-ului: abort fetch, închidere worker, oprire media, revocare
+Blob URLs, protecție generation pentru a evita rezultate vechi în tabul nou.
+Persistă poziția/zoomul/pagina, nu întregul binar în storage-ul browserului.
+
+Upload: coadă, progres, deduplicare, anulare și mesaje de eroare. Transportul curent
+folosește JSON/base64; limită documentată150MB și parser201MB pentru overhead.
+Nu considera această soluție streaming de fișiere mari. Testează memoria/concurența.
+
+8. BACKEND — MODULE ȘI CONTRACTE
+================================
+backend/server.js: compune aplicația, middleware, API și evenimentele Socket.IO;
+  pornește numai după security.ready. Nu servi frontend direct cu server static.
+backend/security.js: instanța de securitate conectată la DB.
+backend/services/security.js: hashing, sesiuni, coduri, rate limiting, audit.
+backend/middleware/auth.js: identitate și verificări de proprietar.
+backend/middleware/httpSecurity.js: headers, origin/JSON, limite, pagini protejate.
+backend/controllers/authController.js: register/login/verify/reset/update parole/profil.
+backend/services/oauthService.js: provider state/PKCE, callback, completare/asociere.
+backend/services/emailService.js: emailuri verificare/reset cu Nodemailer.
+backend/models/db.js: deschidere data/database.sqlite și schema/migrările inițiale.
+backend/models/projectPathMigration.js: coloana/căile proiectelor existente.
+backend/services/dockerService.js: operațiile de container, shell, execuție și fișiere.
+backend/services/containerRuntime.js: rețea/volum personal, opțiuni și ownership.
+backend/services/sandboxPolicy.js: verificarea configurației Docker efective.
+backend/services/workspaceFiles.js: validarea căilor/fișierelor workspace.
+backend/services/projectDirectories.js: nume și directoare de proiect/destinație.
+backend/services/fileManagement.js: operații de fișiere sigure în container.
+backend/services/terminalSessions.js: reatașare shell, buffer, secvențe și limite.
+backend/services/accountDeletion.js: blocare ștergere concurentă, rânduri și resurse.
+backend/scripts/migrateSudoRuntime.js: migrarea containerelor eligibile cu snapshot.
+
+API autentificare:
+POST /api/register, /api/resend-verification, /api/verify, /api/login,
+     /api/forgot-password, /api/reset-password, /api/logout, /api/logout-all.
+GET /api/session.
+OAuth este montat la /api/oauth; start/callback pentru google și github și complete.
+
+API profil/setări:
+GET/PUT /api/profile/:userId; POST /api/change-password;
+DELETE /api/account/:userId; GET/PUT /api/settings/:userId.
+ID-ul din URL NU autorizează operația; se validează față de sesiune.
+
+API proiecte:
+POST /api/projects; GET /api/projects/:userId;
+GET /api/projects/destinations; POST /api/projects/destinations/folders;
+GET /api/projects/:projectId/preview; DELETE /api/projects/:projectId.
+Atenție la ordinea rutelor statice față de parametri și la semnificația ID-urilor.
+
+API cod/fișiere:
+POST /api/save, /api/read, /api/debug; GET /api/fs/list;
+POST /api/fs/read, /api/fs/inspect, /api/fs/content, /api/fs/write, /api/fs/preview,
+     /api/fs/create-file, /api/fs/delete, /api/fs/rename, /api/fs/copy,
+     /api/fs/mkdir, /api/fs/upload.
+Unele handlere nu au authMiddleware local deoarece protecția este globală pe /api.
+Nu trage concluzia că sunt publice fără să urmărești middleware-ul anterior.
+
+Socket.IO: start-terminal-session, close-terminal-session, terminal-input,
+run-code-interactive, run-input, disconnect; serverul emite date/rezumare/stare.
+Reatașarea terminalului folosește identitate și secvență pentru a nu dubla outputul.
+Grupul workspace se determină din cel mai specific root de proiect înregistrat;
+există fallback pentru fișiere fără proiect. Nu schimba shellul prin simplu cd în
+același proces global când se schimbă proiectul.
+
+9. BAZA DE DATE ȘI AUTENTIFICAREA
+================================
+SQLite: data/database.sqlite, exclusă din Git.
+users: id, nume, prenume, email, telefon, scoala, parola_hash, container_id,
+is_verified, created_at și coloane legacy pentru coduri/resetare.
+projects: id, user_id, title, lang, created_at și path adăugat prin migrare.
+user_settings: user_id, editor_font_size, editor_theme, tab_size, word_wrap,
+autosave_interval. Valori DB implicite inspectate:15, vs-dark,4,on,5000.
+oauth_identities: provider,subject -> user_id.
+sessions: hash ID, user_id, created, expires,last_seen.
+auth_challenges: email,purpose,hash,expires,attempts.
+security_limits: cheie hash,count,expires.
+security_events: id,event,user_id,created.
+
+Nu deduce că orice FOREIGN KEY declarat este activ/face cascade: verifică PRAGMA
+și curățarea explicită. Ștergerea rândurilor contului folosește un trigger SQLite
+BEFORE DELETE ON users pentru tabelele asociate, astfel încât operația SQL să fie
+atomică. Eliminarea resurselor Docker este separată: nu există tranzacție distribuită
+unică între SQLite și Docker. Verifică erorile și ordinea din ruta de ștergere.
+DB startup invalidează codurile legacy și așteaptă migrările. Nu șterge DB pentru
+a „repara schema”. Backupul trebuie făcut consistent, inclusiv jurnale dacă există.
+
+Parole noi: scrypt N32768,r8,p3, salt aleator; bcrypt legacy verificat și migrabil.
+Sesiune:32bytes aleatorii, numai SHA256 în DB; cookie HttpOnly, SameSite=Lax,
+Secure pe HTTPS, Path=/; nume __Host-educode_session pe HTTPS.
+Expirare absolută12ore, inactivitate1oră, maximum10sesiuni/cont.
+localStorage educode_session este cache de afișare, NU dovadă de autentificare.
+Serverul injectează window.__EDUCODE_USER__ în paginile autorizate.
+Logout/revocare acționează pe DB și socketuri; nu doar pe cacheul browserului.
+
+OTP verificare/reset:6cifre, HMAC cu scop/email,15minute,maximum5încercări,
+consumare unică inclusiv la concurență. Recuperarea evită divulgarea existenței
+emailului. Nu pune coduri/tokenuri/parole în logurile de diagnostic.
+OAuth: state, PKCE și legare la browser; verifică emailul furnizorului; asocierea
+la cont existent nu trebuie făcută doar pe email fără verificarea cerută de flux.
+Callbackuri: /api/oauth/google/callback și /api/oauth/github/callback.
+
+10. SECURITATE HTTP, FIȘIERE ȘI CONTAINERE
+========================================
+API cu mutații: origine validată, Content-Type JSON, X-EduCode-Request:1.
+Sesiunea este autoritatea pentru user/container, nu ID-urile furnizate de client.
+Rate limiting în SQLite; 429 cu Retry-After. Protecții și pe socket/execuție/upload.
+Pagini private verificate server-side, redirect login; *.html redirecționează308
+spre rutele curate, păstrând query-ul. Public: / și /auth.
+CSP cu nonce, anti-framing, nosniff, no-referrer, no-store și HSTS pe HTTPS.
+CSP încă permite unsafe-eval pentru Monaco. Nu o descrie ca politică strictă ideală.
+
+Operații fișiere: validare de căi/nume, refuz traversal și componente symlink,
+operații fără concatenare shell de input neîncrezut. Python cu argumente/descriptori
+pentru operațiile sensibile; upload ca student, nu extracție tar cu root.
+Aceste controale API NU limitează root-ul permis în terminalul personal.
+
+Container: Ubuntu22.04, userstudent, Python3, GCC/G++, bash, git și sudo.
+Imagine eccc-student-env. Container eccc-user-ID, rețea educode-user-ID,
+volum educode-home-ID pentru /home/student în runtime-ul nou.
+512MB RAM/swap configurat,0.5CPU,256PID; fără privileged, fără CapAdd,
+fără bindmount host/Docker socket/dispozitive/namespace host/porturi publicate.
+Label-uri de owner/runtime sunt verificate; numai volumul personal validat e permis.
+no-new-privileges NU trebuie reactivat dacă se cere sudo real: ar împiedica elevarea.
+
+Sudo NOPASSWD complet în container este cerința finală. Student poate inclusiv
+strica propriul sistem. Izolarea Docker NU garantează imunitate la container escape.
+Bridge separat NU blochează automat host/LAN/metadata. Pentru producție: host/VM
+de execuție separat, firewall egress, actualizări, cote disc, monitorizare/backup.
+Nu există încă o garanție „enterprise”, MFA/passkeys sau pentest independent.
+
+Migrare sudo: întâi salvează editorul, oprește backendul și verifică backupul.
+Scriptul cu ID păstrează un snapshot și containerul vechi oprit. Refuză anumite
+configurații cu volume care au nevoie de backup separat. Nu șterge backupul înainte
+de verificarea restaurării, inclusiv căile personalizate din afara home.
+Ștergerea contului curăță resursele recunoscute și validate ale contului; snapshoturi
+exportate/copiate manual rămân responsabilitatea administratorului.
+
+Limite cunoscute: SMTP fără coadă durabilă/retry la restart; state OAuth/terminale
+în memorie; SQLite și coordonarea actuală sunt orientate spre o instanță Node;
+upload JSON/base64 consumă memorie; cote globale/disc și protecție DDoS externe
+nu sunt furnizate complet de aplicație. Nu elimina aceste limite din raportare.
+
+11. TESTE, DOVEZI ȘI CE NU TREBUIE CONFUNDAT
+==========================================
+tests este intenționat ignorat. Clonele Git nu primesc automat suitele locale.
+Pentru mutare la alt AI, transferă separat testele utile dacă sunt necesare, după
+verificarea conținutului. Nu transfera .env, DB, backupuri sau snapshoturi la un
+serviciu extern doar pentru a-i da context.
+
+Scripturi package.json:
+npm test -> node --test workspace-state și terminal-sessions.
+npm run test:docker -> teste docker-files.
+npm run test:browser -> server de test browser.
+Rularea directă node tests/NUME.test.js a fost folosită când runnerul --test nu
+putea crea procese în sandbox (spawn EPERM). Aceasta nu era o eroare a produsului.
+
+Suite locale relevante:
+workspace-state, workspace-terminals, terminal-sessions;
+security, auth-controller, auth-integration, oauth;
+password-policy, contact-policy, settings, account-settings, profile-actions;
+project-destinations, project-preview, sandbox-policy;
+docker-files, file-security-docker, project-destinations-docker,
+project-snippet-docker, project-terminal-docker, sudo-runtime-docker,
+account-deletion-docker; mobile-viewport.
+Există și pagini/servere browser pentru avatar, selectoare, preview, audio, Home,
+destinații și tranziții. Scripturile apply-/refine-/fix- din tests sunt utilitare
+istorice: NU le rula în bloc ca și cum toate ar fi teste. Pot modifica sursele.
+
+tests/security-fixture.cjs: SQLite în memorie, email capturat, Docker simulat,
+conturi/proiect fictive. Poate fi pornit pe127.0.0.1:3108.
+Nu demonstrează execuție Linux reală: shellul simulat reflectă inputul.
+Datele de conectare ale fixture-ului sunt în fișier; nu folosi contul real în test.
+Nu porni fixture-ul sub tunelul public al aplicației.
+
+Verificări recente realizate:
+-13viewporturi:320x568,360x800,390x844,430x932,768x1024,820x1180,1024x768,
+ 1280x720,1366x768,1440x900,1920x1080,2560x1440,844x390.
+- Home, Explorer, Settings, Profile, Terminal, Workspace și index/auth inspectate
+ în browser Chromium; ferestre New Project/New Folder, selector țară, detalii.
+-18teste workspace-state/terminale trecute la finalul reviziei responsive inițiale.
+- Redimensionare terminal recentă la320x360,390x440,430x520,844x300,390x844,
+ fără overflow lateral după fixarea bodyului. Workspace verificat la înălțime redusă.
+- mobile-viewport testează reducerea înălțimii, offsetTop, pinch zoom și revenirea.
+-3teste workspace-terminals au trecut după modificarea ResizeObserver.
+- Verificări node --check și git diff --check trecute pentru schimbările recente.
+- Ultimul SVG keyboard a fost servit cuHTTP200; NU există încă confirmare vizuală
+ finală de pe telefonul utilizatorului după acel ultim fix.
+
+SECURITY.md conține rezultate istorice mai largi. Unele descriu faza brokerului
+eliminat; nu prezenta acele teste drept dovadă a runtime-ului actual.
+Browserul desktop cu viewport mic nu este Safari/iOS real. Nicio verificare de
+aici nu garantează „toate rezoluțiile” sau absența totală a erorilor.
+
+12. CONTINUAREA RECOMANDATĂ PENTRU NOUL AI
+========================================
+Mai întâi rezolvă cerința nouă a utilizatorului, nu iniția o rescriere totală.
+Dacă se continuă problema tastaturii:
+1) Confirmă cacheul CSS și încărcarea assets/keyboard.svg.
+2) Verifică .iPadShowKeyboard real din Monaco pe iOS, computed background/appearance,
+   dimensiuni și focus. Nu înlocui mecanismul textarea cu un buton care nu deschide
+   tastatura în gestul direct al utilizatorului.
+3) Verifică keyboard-open, visualViewport.height/offsetTop și safe-area.
+4) Testează scroll în terminal și ultima linie când tastatura este deja deschisă.
+5) Testează schimbarea proiectului/panoului, landscape și revenire fără tastatură.
+
+Pentru orice modificare:
+- Nu pierde drafturi, starea taburilor sau terminalele proiectelor.
+- Nu modifica setări de securitate doar ca să treacă un test vizual.
+- Nu reseta baze sau containere reale pentru comoditate.
+- Nu publica fișierele personale, secretele sau backupurile în contextul unui AI.
+- Păstrează UI-ul simplu, întunecat, cu accent discret și componente custom.
+- Explică rezultatul și limitele în română; separă implementat/testat/discutat.
+
+PROMPT SCURT DE PRELUARE
+=======================
+„Acesta este proiectul meu EduCode. Citește EDUCODE_HANDOFF.txt, SECURITY.md și
+docker/CONTAINERS.md, apoi verifică starea Git și fișierele relevante. Continuă
+implementarea existentă, păstrând datele, designul și cerințele finale documentate.
+Nu presupune că clasele/pbinfo sunt implementate și nu reintroduce restricțiile
+sudo abandonate. Testează cu date izolate. Spune precis ce ai verificat și ce
+necesită încă un dispozitiv real. Nu face commit sau push decât dacă îți cer.”
+
+Sfârșitul documentului. Actualizează-l când arhitectura sau cerințele se schimbă.
+
+
+ACTUALIZARE — 25 OCTOMBRIE 2026: ASISTENȚĂ SEMANTICĂ C/C++
+========================================================
+Începerea direcției VS Code + CLion: Monaco păstrat, conectat la clangd din
+containerul personal. Vezi SEMANTIC_EDITOR.md pentru funcții, instalare și limite.
+backend/services/languageServer.js: transport LSP, versiuni, buffer-e separate pe
+fereastră, limite, anulare și legare la socketul autentificat.
+frontend/js/semantic-editor.js: completare, hover, parametri, diagnostice, definiții,
+referințe, formatare și simboluri. Modificările nesalvate sunt analizate în memorie.
+Completarea textuală code-completion.js a rămas numai pentru Python.
+Dockerfile include clangd și clang-format; containerele existente se actualizează
+cu backend/scripts/installLanguageTools.js ID, fără ștergerea datelor.
+Pentru testare: npm test și npm run test:language (ultima necesită Docker).
+Testele noi folosesc baze în memorie și containere temporare; tests/ rămâne ignorat.
+Nu sunt încă implementate rename semantic, quick fixes, inlay hints, Pyright sau AI.
+Repornește backendul după modificări; reîncarcă pagina Workspace.
+
+25 octombrie 2026 — Teme editor
+- Adăugate zece palete dark locale: Tokyo Night, Night Owl, Ayu Dark, Nord,
+  Catppuccin Mocha, Gruvbox Dark, Solarized Dark, Cobalt2, SynthWave ’84,
+  Winter Is Coming. Temele existente și identificatorii salvați sunt păstrați.
+- Catalog comun frontend/js/editor-themes.js: înregistrare Monaco și validare API.
+- Settings include previzualizare de cod; preferința se salvează imediat ca înainte.
+- EDITOR_THEMES.md explică sursele și limitele adaptărilor Monaco.
+- Șase teste trecute (catalog, salvare API pentru toate cele zece, settings).
+  Verificate vizual Settings și aplicarea celor 10 teme în Monaco 0.39.0.
+- Serverul de test temporar a fost oprit; serverul principal și tunelul nu au fost pornite.
+
+25 octombrie 2026 — Aspect Settings/Profile
+- Eliminată limita de 1400px pentru copiii direcți ai paginilor din responsive.css.
+- Secțiunile folosesc lățimea disponibilă; box-sizing:border-box aliniază antetul
+  Profile cu grila și include bordurile/paddingul în lățimea maximă de 100%.
+- Verificare în browser cu pagini reale și date fictive: Settings și Profile,
+  fiecare la 1920, 1440, 900 și 390px; toate cele 8 verificări de aliniere și
+  absență overflow orizontal au trecut. Serverul temporar de test a fost oprit.

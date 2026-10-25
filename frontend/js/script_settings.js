@@ -53,6 +53,7 @@ function applyToUI(s) {
         document.getElementById('font-size-display').textContent = `${s.editor_font_size}px`;
         updateSliderFill(slider);
     }
+    window.EduEditorThemes?.preview(document.getElementById('theme-preview'), s.editor_theme);
     setActive('theme-group', String(s.editor_theme));
     // Also check all secondary theme buttons
     document.querySelectorAll('[data-group="theme-group"]').forEach(btn => {
@@ -105,6 +106,7 @@ function initControls() {
         document.querySelectorAll('[data-group="theme-group"]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         currentSettings.editor_theme = btn.dataset.value;
+        window.EduEditorThemes?.preview(document.getElementById('theme-preview'), btn.dataset.value);
         saveSettings();
     }
 

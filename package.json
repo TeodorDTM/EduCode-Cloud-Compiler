@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test tests/workspace-state.test.js tests/terminal-sessions.test.js",
+    "test": "node --test tests/workspace-state.test.js tests/terminal-sessions.test.js tests/code-completion.test.js tests/language-server.test.js tests/semantic-editor.test.js",
+    "test:language": "node --test tests/language-server.test.js tests/semantic-editor.test.js tests/language-server-socket.test.js tests/language-server-docker.test.js",
     "test:docker": "node --test tests/docker-files.test.js",
     "test:browser": "node tests/browser-server.js"
   },

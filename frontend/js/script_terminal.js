@@ -286,6 +286,14 @@ function cycleTabs(dir) {
 window.addEventListener('resize', () => {
     if (activeId && tabs.has(activeId)) tabs.get(activeId).fitAddon.fit();
 });
+let terminalFitFrame;
+new ResizeObserver(() => {
+    cancelAnimationFrame(terminalFitFrame);
+    terminalFitFrame=requestAnimationFrame(() => {
+        const tab=tabs.get(activeId);
+        if(tab && tab.panelEl.getClientRects().length) tab.fitAddon.fit();
+    });
+}).observe(document.querySelector('.term-panels-wrap'));
 window.addEventListener('educode-terminal-key',event=>{
     const tab=tabs.get(activeId);
     if(tab?.socket.connected && ['\t','\u001b','\u0003','\u001b[A','\u001b[B'].includes(event.detail)) {
