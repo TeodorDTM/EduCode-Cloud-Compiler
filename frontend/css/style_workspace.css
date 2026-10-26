@@ -452,3 +452,13 @@
 .ws-mini-tab[hidden] { display:none !important; }
 .ws-terminal-project { margin-left:auto; min-width:0; max-width:35%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#8e9bad; font-size:10px; padding:0 8px; }
 .ws-mini-tabs { min-width:0; }
+
+/* Tab reordering: show the insertion edge without changing tab widths. */
+.ws-file-tab { user-select: none; }
+.ws-file-tab.dragging { opacity: .45; }
+.ws-file-tab.drop-before::after, .ws-file-tab.drop-after::after {
+    content: ''; position: absolute; top: 0; bottom: 0; width: 2px;
+    background: #38bdf8; border-radius: 2px; pointer-events: none;
+}
+.ws-file-tab.drop-before::after { left: -2px; }
+.ws-file-tab.drop-after::after { right: -2px; }

@@ -312,12 +312,18 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
     if (!requestedPath) await writeWorkspaceFile(userId, filePath, code);
     else await readWorkspaceFile(userId, filePath); // reject symlinks/non-text/non-files
     const workPath = posix.dirname(filePath);
-    // Shell program is constant. Paths are separate positional arguments.
+    // Use the same build as Debug, then execute only a successful artifact.
+    const artifact = lang === 'python' ? null : '/tmp/educode-run-' + require('node:crypto').randomUUID();
+    const build = await checkSyntaxInContainer(userId, projectName, null, lang, filePath, {report:true, artifact});
+    const errorCount = build.exitCode === 0 ? 0 : Math.max(1, (build.output.match(/(?:fatal )?error:|[A-Za-z]*Error:/gi) || []).length);
+    socket.emit('run-build', {...build, errorCount});
+    if (build.output) socket.emit('run-output', {type:'stderr',text:build.output});
+    if (build.exitCode !== 0) { socket.emit('run-finished', {exitCode:build.exitCode}); return null; }
     const shellCmd = lang === 'python' ? 'exec python3 -u "$1"' :
-        `out=$(mktemp /tmp/educode-run-XXXXXX) || exit; trap 'rm -f -- "$out"' EXIT; "$2" "$1" -o "$out" -Wall && "$out"`;
+        `trap 'rm -f -- "$1"' EXIT; "$1"`;
 
     try {
-        const exec   = await container.exec({ User:'student', Cmd: ['/bin/bash', '-c', shellCmd, 'educode', filePath, lang === 'cpp' ? 'g++' : 'gcc'], WorkingDir: workPath, AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false });
+        const exec   = await container.exec({ User:'student', Cmd: ['/bin/bash', '-c', shellCmd, 'educode', artifact || filePath], WorkingDir: workPath, AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false });
         const stream = await exec.start({ stdin: true, hijack: true, Tty: false });
         let outputBytes = 0, limited = false;
         const forward = type => ({ write: data => {
@@ -335,9 +341,12 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
             forward('stdout'), forward('stderr')
         );
         let finished = false;
-        const finish = () => {
-            if (!finished) { finished = true; socket.emit('run-finished'); }
+        const finish = async () => {
+            if (finished) return;
+            finished = true;
             stream.destroy();
+            try { socket.emit('run-finished', {exitCode:(await exec.inspect()).ExitCode}); }
+            catch { socket.emit('run-finished', {exitCode:null}); }
         };
         stream.on('end', finish);
         stream.on('close', finish);
@@ -350,35 +359,41 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
     }
 }
 
-async function checkSyntaxInContainer(userId, projectName, code, lang, requestedPath) {
+async function checkSyntaxInContainer(userId, projectName, code, lang, requestedPath, options = {}) {
     const filePath = requestedPath ? validateFilePath(requestedPath) : mainFile(projectName, lang);
     if (!{python:'.py', cpp:'.cpp', c:'.c'}[lang] || posix.extname(filePath) !== {python:'.py', cpp:'.cpp', c:'.c'}[lang]) throw new Error('Unsupported source file');
+    if (options.artifact && !/^\/tmp\/educode-run-[a-f0-9-]+$/.test(options.artifact)) throw new Error('Invalid build artifact');
+    if (options.draft && (lang !== 'python' || typeof code !== 'string' || Buffer.byteLength(code) > 1024 * 1024)) throw new Error('Unsupported draft');
     if (!requestedPath) await writeWorkspaceFile(userId, filePath, code);
     else await readWorkspaceFile(userId, filePath);
     const container = await getSandbox(userId);
-    const script = `import ast,sys
+    const script = `import sys
 try:
-    with open(sys.argv[1], encoding='utf-8') as f: ast.parse(f.read(), filename=sys.argv[1])
+    if len(sys.argv) > 2: source = sys.stdin.read()
+    else:
+        with open(sys.argv[1], encoding='utf-8') as f: source = f.read()
+    compile(source, sys.argv[1], 'exec')
 except SyntaxError as e:
     print(f"{sys.argv[1]}:{e.lineno}:{e.offset or 1}: error: {e.msg}")
     sys.exit(1)
 `;
-    const Cmd = lang === 'python' ? ['python3', '-c', script, filePath] :
-        [lang === 'cpp' ? 'g++' : 'gcc', '-fsyntax-only', '-Wall', '-fmax-errors=0', filePath];
-    const exec = await container.exec({Cmd, User:'student', WorkingDir:posix.dirname(filePath), AttachStdout:true, AttachStderr:true, Tty:false});
-    const stream = await exec.start({detach:false});
+    const Cmd = lang === 'python' ? ['python3', '-c', script, filePath, ...(options.draft ? ['--draft'] : [])] :
+        ['/bin/bash', '-c', `out="\${3:-}"; if [ -z "$out" ]; then out=$(mktemp /tmp/educode-build-XXXXXX) || exit; fi; trap 'if [ -z "$3" ] || [ "$built" != yes ]; then rm -f -- "$out"; fi' EXIT; "$2" "$1" -o "$out" -Wall && built=yes`, 'educode', filePath, lang === 'cpp' ? 'g++' : 'gcc', options.artifact || ''];
+    const exec = await container.exec({Cmd, User:'student', WorkingDir:posix.dirname(filePath), AttachStdin:!!options.draft, AttachStdout:true, AttachStderr:true, Tty:false});
+    const stream = await exec.start(options.draft ? {stdin:true,hijack:true,Tty:false} : {detach:false});
     return new Promise((resolve, reject) => {
         const chunks = [];
         const sink = {write:d => chunks.push(Buffer.from(d))};
         container.modem.demuxStream(stream, sink, sink);
         stream.on('error', reject);
+        if (options.draft) stream.end(code);
         stream.on('end', async () => {
             stream.destroy();
             try {
                 const output = Buffer.concat(chunks).toString('utf8');
                 const result = await exec.inspect();
                 if (result.ExitCode && !output) throw new Error('Syntax check failed');
-                resolve(output);
+                resolve(options.report ? {output, exitCode:result.ExitCode} : output);
             } catch (e) { reject(e); }
         });
     });

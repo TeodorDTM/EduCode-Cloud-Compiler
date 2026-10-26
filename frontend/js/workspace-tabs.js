@@ -5,14 +5,70 @@ function rememberView() {
     if (workspace?.active && window.editor?.getModel()) workspace.active.viewState = window.editor.saveViewState();
 }
 function persistWorkspace() { rememberView(); workspace?.persist(); }
+let draggedWorkspaceTab = null;
+function clearTabDropIndicators(bar) {
+    for (const tab of bar.children) tab.classList.remove('drop-before', 'drop-after');
+}
+function enableWorkspaceTabDragging(bar) {
+    if (bar.dataset.reorderReady) return;
+    bar.dataset.reorderReady = 'true';
+    function dropTarget(event) {
+        for (const target of bar.children) {
+            const bounds = target.getBoundingClientRect();
+            if (event.clientX < bounds.right) return {target, after:event.clientX > bounds.left + bounds.width / 2};
+        }
+        const last = bar.lastElementChild;
+        return last ? {target:last, after:true} : null;
+    }
+    bar.addEventListener('dragover', event => {
+        if (!workspace.tabs.has(draggedWorkspaceTab)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        clearTabDropIndicators(bar);
+        const drop = dropTarget(event);
+        if (drop && drop.target.dataset.tabId !== draggedWorkspaceTab) drop.target.classList.add(drop.after ? 'drop-after' : 'drop-before');
+        const bounds = bar.getBoundingClientRect();
+        if (event.clientX < bounds.left + 32) bar.scrollLeft -= 24;
+        else if (event.clientX > bounds.right - 32) bar.scrollLeft += 24;
+    });
+    bar.addEventListener('dragleave', event => {
+        if (!bar.contains(event.relatedTarget)) clearTabDropIndicators(bar);
+    });
+    bar.addEventListener('drop', event => {
+        if (!workspace.tabs.has(draggedWorkspaceTab)) return;
+        event.preventDefault();
+        const id = draggedWorkspaceTab, drop = dropTarget(event);
+        draggedWorkspaceTab = null;
+        clearTabDropIndicators(bar);
+        if (drop) workspace.moveTab(id, drop.target.dataset.tabId, drop.after);
+        for (const tab of bar.children) tab.classList.remove('dragging');
+    });
+    bar.addEventListener('dragend', () => {
+        draggedWorkspaceTab = null;
+        clearTabDropIndicators(bar);
+        for (const tab of bar.children) tab.classList.remove('dragging');
+    });
+}
 function renderWorkspaceTabs() {
     const bar = document.getElementById('ws-editor-tabs');
+    enableWorkspaceTabDragging(bar);
+    draggedWorkspaceTab = null;
     const scrollLeft = bar.scrollLeft;
     bar.replaceChildren();
     for (const tab of workspace.tabs.values()) {
+        window.buildDiagnostics?.track(tab);
         const el = document.createElement('div');
         el.className = 'ws-file-tab' + (tab.id === workspace.activeId ? ' active' : '');
         el.setAttribute('role', 'tab'); el.setAttribute('aria-selected', tab.id === workspace.activeId);
+        el.dataset.tabId = tab.id;
+        el.draggable = true;
+        el.addEventListener('dragstart', event => {
+            if (event.target.closest('button')) { event.preventDefault(); return; }
+            draggedWorkspaceTab = tab.id;
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', tab.id);
+            el.classList.add('dragging');
+        });
         el.tabIndex = 0; el.title = tab.filePath + (tab.error ? '\n' + tab.error : '');
         const dot = document.createElement('span'); dot.className = 'ws-tab-dot';
         dot.style.background = {python:'#3b82f6', cpp:'#8b5cf6', c:'#10b981'}[tab.language] || '#94a3b8';
@@ -21,6 +77,7 @@ function renderWorkspaceTabs() {
         const modified = document.createElement('span'); modified.className = 'ws-tab-modified';
         modified.textContent = tab.dirty ? '●' : '';
         const close = document.createElement('button'); close.className = 'ws-file-close'; close.textContent = '×';
+        close.draggable = false;
         close.title = `Close ${tab.fileName}`; close.setAttribute('aria-label', close.title);
         close.onclick = e => { e.stopPropagation(); closeWorkspaceTab(tab); };
         el.onclick = () => activateWorkspaceTab(tab.id);

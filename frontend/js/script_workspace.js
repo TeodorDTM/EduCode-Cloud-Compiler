@@ -96,7 +96,7 @@ function setEditorMarkers(output, tab = activeWorkspaceTab()) {
     const decors   = [];
 
     output.split('\n').forEach(line => {
-        const m = line.match(/^(.+?):(\d+):(?:(\d+):)?\s*(error|warning):\s*(.+)/i);
+        const m = line.match(/^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning):\s*(.+)/i);
         if (!m) return;
         if (m[1] !== tab.filePath && m[1] !== tab.fileName) return;
         const ln     = Math.min(parseInt(m[2]), lc);
@@ -105,12 +105,12 @@ function setEditorMarkers(output, tab = activeWorkspaceTab()) {
         const msg    = m[5].trim();
         if (ln < 1) return;
 
-        const isErr = sev === 'error';
+        const isErr = sev.includes('error');
         markers.push({
             severity:        isErr ? window.monaco.MarkerSeverity.Error : window.monaco.MarkerSeverity.Warning,
             startLineNumber: ln, startColumn: col,
             endLineNumber:   ln, endColumn: model.getLineLength(ln) + 1,
-            message:         msg, source: 'EduCode Debug'
+            message:         msg, source: 'EduCode Build'
         });
 
         // Background highlight decoration
@@ -136,8 +136,8 @@ function setEditorMarkers(output, tab = activeWorkspaceTab()) {
 function clearEditorMarkers(tab = activeWorkspaceTab()) {
     if (!window.editor || !window.monaco) return;
     const model = tab?.model;
-    if (model) window.monaco.editor.setModelMarkers(model, 'educode', []);
-    if (tab?.model) tab.decorations = tab.model.deltaDecorations(tab.decorations || [], []);
+    if (model && !model.isDisposed()) window.monaco.editor.setModelMarkers(model, 'educode', []);
+    if (tab?.model && !tab.model.isDisposed()) tab.decorations = tab.model.deltaDecorations(tab.decorations || [], []);
 }
 
 // ─── DOM READY ─────────────────────────────────────────────────
@@ -155,8 +155,18 @@ document.addEventListener('DOMContentLoaded', () => {
     let isProgramRunning = false;
     let currentInputLine = '';
     let inputSpan        = null;
-    let runTab = null;
-    let runStderr        = '';   // collect stderr for Monaco markers
+    let runTicket = null;
+    window.buildDiagnostics = EduBuildDiagnostics.initialize({
+        status:document.getElementById('debug-status'), clear:clearEditorMarkers, apply:setEditorMarkers, active:activeWorkspaceTab,
+        request:async (tab, signal) => {
+            const response = await fetch('/api/diagnostics', {method:'POST', headers:getAuthHeaders(), signal,
+                body:JSON.stringify({filePath:tab.filePath, lang:tab.language, projectName:tab.projectName, code:tab.model.getValue()})});
+            const data = await response.json();
+            if (!response.ok || !data.success) throw Error(data.error || 'Analysis failed');
+            return data;
+        }
+    });
+    window.addEventListener('workspace-active-file', () => window.buildDiagnostics.render(activeWorkspaceTab()));
 
     function printToOutput(text, cls = 'normal') {
         const span = document.createElement('span');
@@ -185,11 +195,13 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-run').addEventListener('click', async () => {
         const tab = activeWorkspaceTab();
         if (!tab?.model || !/\.(py|cpp|c)$/.test(tab.fileName) || isProgramRunning) return;
-        if (!await workspace.save(tab) || tab.dirty) return;
-        runTab = tab;
+        isProgramRunning = true;
+        try {
+            if (!await workspace.save(tab) || tab.dirty || tab.model.isDisposed()) { isProgramRunning = false; return; }
+        } catch { isProgramRunning = false; return; }
+        runTicket = window.buildDiagnostics.begin(tab);
         const {projectName, language:projectLang, filePath} = tab;
         clearEditorMarkers(tab);
-        runStderr = '';
         outputContent.innerHTML = '';
         printToOutput(`[EduCode] Running ${projectName} (${projectLang})...\n\n`, 'system-msg');
         isProgramRunning = true;
@@ -206,19 +218,22 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     socket.on('run-output', data => {
-        if (data.type === 'stderr') runStderr += data.text;
         printToOutput(stripAnsiCodes(data.text), data.type === 'stderr' ? 'error' : 'normal');
     });
 
-    socket.on('run-finished', () => {
+    socket.on('run-build', data => {
+        if (runTicket) {
+            window.buildDiagnostics.finish(runTicket, data);
+            if (data.errorCount) runTicket = null;
+        }
+    });
+
+    socket.on('run-finished', (result = {}) => {
         isProgramRunning = false;
         if (inputSpan) { inputSpan.textContent = currentInputLine; inputSpan = null; }
         printToOutput('\n\n>> Execution finished.\n', 'system-msg');
-        // Set Monaco markers from compilation/runtime errors
-        if (runStderr.trim()) {
-            setEditorMarkers(runStderr, runTab);
-            runStderr = '';
-        }
+        if (runTicket && result.exitCode !== 0) window.buildDiagnostics.fail(runTicket, 'Build or execution failed');
+        runTicket = null;
     });
 
     outputContent.addEventListener('keydown', e => {
@@ -250,44 +265,24 @@ document.addEventListener('DOMContentLoaded', () => {
         updateInputLine();
     });
 
-    // ── Debug (with Monaco error markers) ───────────────────────
+    // Debug builds the saved source without executing it.
     document.getElementById('btn-debug').addEventListener('click', async () => {
         const tab = activeWorkspaceTab();
-        if (!tab?.model || !/\.(py|cpp|c)$/.test(tab.fileName) || !await workspace.save(tab) || tab.dirty) return;
-        const {projectName, language:projectLang, filePath} = tab;
-        const debugStatus = document.getElementById('debug-status');
-        debugStatus.style.display = 'flex';
-        debugStatus.className     = 'debug-status checking';
-        debugStatus.innerHTML     = '<svg class="spin-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg> Checking...';
-        clearEditorMarkers(tab);
-
-        // Switch to output tab to show errors
+        if (!tab?.model || !/\.(py|cpp|c)$/.test(tab.fileName)) return;
+        if (!await workspace.save(tab) || tab.dirty || tab.model.isDisposed()) return;
+        const ticket = window.buildDiagnostics.begin(tab);
         document.getElementById('ptab-output')?.click();
-
         try {
-            const res  = await fetch('/api/debug', {
-                method: 'POST', headers: getAuthHeaders(),
-                body: JSON.stringify({ filePath, lang: projectLang, projectName })
+            const res = await fetch('/api/debug', {
+                method:'POST', headers:getAuthHeaders(),
+                body:JSON.stringify({filePath:tab.filePath, lang:tab.language, projectName:tab.projectName})
             });
             const data = await res.json();
-
-            if (!res.ok || !data.success) throw new Error(data.error || 'Debug failed');
-            if (data.errorCount === 0) {
-                debugStatus.className = 'debug-status success';
-                debugStatus.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> No errors';
-                setTimeout(() => { debugStatus.style.display = 'none'; }, 4000);
-            } else {
-                debugStatus.className = 'debug-status error';
-                debugStatus.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> ${data.errorCount} error(s)`;
-                printToOutput(`\n[Debug] ${data.errorCount} syntax error(s) found:\n`, 'system-msg');
-                printToOutput(stripAnsiCodes(data.output) + '\n', 'error');
-                // ── Highlight errors in Monaco editor ──
-                setEditorMarkers(data.output, tab);
-            }
-        } catch {
-            debugStatus.className = 'debug-status error';
-            debugStatus.innerHTML = 'Server error';
-        }
+            if (!res.ok || !data.success) throw Error(data.error || 'Build failed');
+            if (!window.buildDiagnostics.finish(ticket, data)) return;
+            printToOutput(`\n[Build] ${data.errorCount ? data.errorCount + ' error(s)' : 'Successful'}\n`, 'system-msg');
+            if (data.output) printToOutput(stripAnsiCodes(data.output) + '\n', data.errorCount ? 'error' : 'normal');
+        } catch { window.buildDiagnostics.fail(ticket); }
     });
 
     // ── Upload File ──────────────────────────────────────────────

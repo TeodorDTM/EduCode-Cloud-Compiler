@@ -248,18 +248,18 @@ app.post('/api/read', async (req, res) => {
     catch { res.status(500).json({ success: false }); }
 });
 
-app.post('/api/debug', authMiddleware, async (req, res) => {
-    const { code, lang, userId, projectName } = req.body;
+async function sourceDiagnostics(req, res, draft = false) {
+    const {code, lang, projectName, filePath} = req.body;
     try {
-        const output = await checkSyntaxInContainer(req.user.userId, projectName, code, lang, req.body.filePath);
-        if (!output || !output.trim()) {
-            res.json({ success: true, errorCount: 0, output: '' });
-        } else {
-            const matches = output.match(/error:|Error:/gi);
-            res.json({ success: true, errorCount: matches ? matches.length : 1, output });
-        }
-    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
-});
+        if (await security.limit('build:' + req.user.userId, 120, 60000)) return res.status(429).json({success:false,error:'Too many build requests.'});
+        if (draft && (!filePath || lang !== 'python')) return res.status(400).json({success:false,error:'Unsupported live analysis.'});
+        const result = await checkSyntaxInContainer(req.user.userId, projectName, code, lang, filePath, {draft, report:true});
+        const matches = result.output.match(/(?:fatal )?error:|[A-Za-z]*Error:/gi);
+        res.json({success:true, ...result, errorCount:result.exitCode === 0 ? 0 : Math.max(1, matches?.length || 0)});
+    } catch { res.status(500).json({success:false,error:'Operation failed.'}); }
+}
+app.post('/api/debug', authMiddleware, (req,res) => sourceDiagnostics(req,res));
+app.post('/api/diagnostics', authMiddleware, (req,res) => sourceDiagnostics(req,res,true));
 
 // ═══════════════════════════════════════════════════════════════
 //  FILE SYSTEM

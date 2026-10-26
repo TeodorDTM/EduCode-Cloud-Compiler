@@ -38,6 +38,18 @@
             this.storageError = null;
         }
         get active() { return this.tabs.get(this.activeId) || null; }
+        moveTab(id, targetId, after = false) {
+            if (id === targetId || !this.tabs.has(id) || !this.tabs.has(targetId)) return false;
+            const order = [...this.tabs.keys()], next = order.filter(key => key !== id);
+            next.splice(next.indexOf(targetId) + (after ? 1 : 0), 0, id);
+            if (next.every((key, index) => key === order[index])) return false;
+            const entries = next.map(key => [key, this.tabs.get(key)]);
+            this.tabs.clear();
+            for (const [key, tab] of entries) this.tabs.set(key, tab);
+            this.persist();
+            this.changed(this.active);
+            return true;
+        }
         persist() {
             if (this.restoring) return;
             try {
