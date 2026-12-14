@@ -3,11 +3,5 @@ node_modules/
 data/
 .DS_Store
 Thumbs.db
-/tests/*
-!/tests/build-diagnostics.test.js
-!/tests/build-diagnostics-docker.test.js
-!/tests/workspace-tab-order.test.js
-/IMPLEMENTATION.md
-/FILE_SUPPORT.md
-/AUTH_UI_INTEGRATION.md
-/OAUTH_SETUP.md
+tests/
+
