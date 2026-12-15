@@ -1,0 +1,473 @@
+"""Bounded checks for a dedicated local test host. Never store guest output."""
+import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+INFRA = HERE.parent
+ROOT = Path(os.environ["EDUCODE_DATA_ROOT"])
+LOOP = Path(os.environ["EDUCODE_LOOP_FILE"])
+HOME = os.environ["EDUCODE_HOME"]
+IMAGE = os.environ["EDUCODE_IMAGE"]
+MIB = 1024**2
+DOCKER = ["docker", "--context", "default"]
+
+
+def check(ok, reason):
+    if not ok:
+        raise AssertionError(reason)
+
+
+def diagnostic(p):
+    # Classify stderr locally. Never put guest strings or terminal controls in Markdown.
+    errors = (
+        ("effective uid is not 0", "sudo nu a obținut UID 0"),
+        ("no new privileges", "NoNewPrivs activ"),
+        ("nosuid", "nosuid"),
+        ("no such key", "cheie pip absentă"),
+        ("modulenotfounderror", "modul Python absent"),
+        ("temporary failure resolving", "DNS indisponibil"),
+        ("failed to fetch", "descărcare APT eșuată"),
+        ("disk quota exceeded", "EDQUOT"),
+        ("no space left", "ENOSPC"),
+        ("cannot allocate memory", "ENOMEM"),
+        ("permission denied", "acces refuzat"),
+        ("operation not permitted", "operație interzisă"),
+        ("oci runtime exec failed", "eșec OCI la exec"),
+        ("is not running", "container oprit"),
+        ("command not found", "comandă absentă"),
+    )
+    stderr = p.stderr[:4096].lower()
+    reason = next((name for token, name in errors if token in stderr), "fără detalii recunoscute")
+    return f"cod {p.returncode}, {reason}"
+
+
+def command(*args, seconds=100, optional=False, label=None):
+    p = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=seconds)
+    if not optional:
+        verb = args[3] if args[0] == "docker" else args[1]
+        step = label or f"{Path(args[0]).name} {verb}"
+        check(p.returncode == 0, f"{step} a eșuat ({diagnostic(p)}).")
+    return p
+
+
+def student(action, sid, *args):
+    p = command(INFRA / f"student-{action}.sh", sid, *args, "--json", optional=True)
+    data = json.loads(p.stdout)
+    check(p.returncode == 0, f"{action}: {data.get('error', 'eroare')}")
+    return data
+
+
+def inspect(cid):
+    return json.loads(command(*DOCKER, "container", "inspect", cid).stdout)[0]
+
+
+def guest(cid, script, seconds=45, optional=False, label=None):
+    return command(*DOCKER, "exec", cid, "bash", "-euc", script,
+                   seconds=seconds, optional=optional, label=label)
+
+
+def healthy(cid):
+    guest(cid, 'printf ok > "$HOME/peer"; test "$(cat "$HOME/peer")" = ok', label="Scriere de control în home")
+
+
+def disk_used():
+    command("sync", "-f", ROOT)
+    return shutil.disk_usage(ROOT).used
+
+
+def room(amount):
+    for path in [ROOT] + ([LOOP.parent] if LOOP.is_file() else []):
+        check(shutil.disk_usage(path).free > amount + 2048 * MIB, "Spațiu liber insuficient.")
+
+
+# Write at most quota + 4 MiB even if the quota is broken.
+FILL = """
+import errno, os, sys
+chunk = b'x' * 65536
+try:
+    with open(sys.argv[1], 'wb', buffering=0) as f:
+        for i in range((int(sys.argv[2]) + 4) * 16):
+            remaining = memoryview(chunk)
+            while remaining:
+                n = f.write(remaining)
+                if not n:
+                    sys.exit(2)
+                remaining = remaining[n:]
+            if (i + 1) % 64 == 0:
+                os.fsync(f.fileno())
+        os.fsync(f.fileno())
+except OSError as exc:
+    if exc.errno in (errno.EDQUOT, errno.ENOSPC):
+        print(errno.errorcode[exc.errno])
+        sys.exit(0)
+    raise
+sys.exit(1)
+"""
+
+
+def fill(row, which):
+    limit = row[which]["limit_bytes"]
+    check(16 * MIB <= limit <= 2048 * MIB, "Pentru test folosește cote între 16 și 2048 MiB.")
+    room(limit)
+    path = "/var/lib/educode-fill" if which == "sys" else HOME + "/fill"
+    prefix = ["sudo", "-n"] if which == "sys" else []
+    cid = row["container_id"]
+    p = command(*DOCKER, "exec", cid, *prefix, "python3", "-c",
+                FILL, path, str(limit // MIB), seconds=180, optional=True)
+    state = inspect(cid)["State"]
+    current = student("usage", row["id"])[which]
+    details = (f"{which} {current['used_bytes']}/{limit} B, activ={state['Running']}, "
+               f"OOM={state['OOMKilled']}, ieșire container={state['ExitCode']}")
+    check(p.returncode == 0 and state["Running"] and not state["OOMKilled"],
+          f"Scriere {details}. Exec: {diagnostic(p)}.")
+    reason = p.stdout.strip()
+    check(reason in ("EDQUOT", "ENOSPC"), f"Lipsește eroarea de cotă. {details}")
+    check(limit * 0.9 <= current["used_bytes"] <= limit, f"Umplere neconfirmată. {details}")
+    return f"{reason}, {details}"
+
+
+PIP_PROBE = "python3 -m pip config --global get global.break-system-packages | grep -ix true"
+
+# Build in a fresh directory in the guest. No repository, network or cached .deb needed.
+BUILD_PACKAGE = """
+mkdir -p pkg/DEBIAN pkg/usr/share/educode-persistence
+cat > pkg/DEBIAN/control <<'EOF'
+Package: educode-persistence
+Version: 1.0
+Architecture: all
+Maintainer: EduCode <lab@example.invalid>
+Description: EduCode disposable persistence probe
+EOF
+echo installed > pkg/usr/share/educode-persistence/marker
+dpkg-deb --root-owner-group --build pkg probe.deb
+"""
+
+INSTALL_PACKAGE = """
+test ! -e /usr/share/educode-persistence/marker
+dir=$(mktemp -d /tmp/educode-persistence.XXXXXXXX)
+trap 'rm -f -- "$dir/probe.deb"' EXIT
+chmod 755 "$dir"
+cd "$dir"
+""" + BUILD_PACKAGE + """
+sudo -n apt-get install -y --no-install-recommends ./probe.deb
+"""
+
+CHECK_PACKAGE = """
+test "$(dpkg-query -W -f='${Status} ${Version}' educode-persistence)" = 'install ok installed 1.0'
+test "$(cat /usr/share/educode-persistence/marker)" = installed
+"""
+
+
+def pid_result(p, events, kills):
+    # A guest errno alone cannot establish that the host PID controller intervened.
+    match = re.fullmatch(r"([0-9]{1,3}) (EAGAIN|ENOMEM|NONE)", p.stdout.strip())
+    count, reason = (int(match[1]), match[2]) if match else (0, "necunoscut")
+    passed = (p.returncode == 0 and 0 < count < 256 and reason in ("EAGAIN", "ENOMEM")
+              and events > 0 and kills == 0)
+    return passed, f"copii={count}, rezultat={reason}, exec={p.returncode}, Δpids.events.max={events}, Δoom_kill={kills}"
+
+
+class Lab:
+    def __init__(self):
+        self.ids = []
+        self.notes = []
+
+    def create(self, plan="free", start=True):
+        sid = "zz-test-" + secrets.token_hex(10)
+        check(not os.path.lexists(ROOT / "students" / sid), "ID de test deja folosit.")
+        self.ids.append(sid)
+        row = student("create", sid, plan)
+        check(row["status"] == "created", "Containerul nou trebuie să fie oprit.")
+        if start:
+            row = student("start", sid)
+        return row
+
+    def clean(self):
+        for sid in reversed(self.ids):
+            try:
+                student("delete", sid, "--yes")
+            except Exception:
+                self.notes.append(f"Curățare eșuată pentru {sid}.")
+        return not any(note.startswith("Curățare") for note in self.notes)
+
+    def gvisor(self):
+        cid = self.create()["container_id"]
+        container = inspect(cid)
+        check(container["HostConfig"]["Runtime"] == "runsc" and container["State"]["Running"],
+              "Containerul nu rulează cu runsc.")
+        release = guest(cid, "uname -r", label="Versiune kernel invitat").stdout.strip()
+        # Modern runsc advertises its own kernel release. Reading dmesg may be forbidden.
+        check(re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}-gvisor", release),
+              "Docker confirmă runsc, dar uname -r nu confirmă un kernel gVisor.")
+        self.notes.append(f"Docker confirmă runsc. Kernel invitat `{release}`.")
+
+    def persistence(self):
+        row = self.create()
+        sid, cid = row["id"], row["container_id"]
+        guest(cid, INSTALL_PACKAGE, 180, label="Instalare APT din pachetul local")
+        guest(cid, CHECK_PACKAGE, label="Verificare pachet instalat")
+        guest(cid, "echo persistent | sudo -n tee /var/lib/educode-test; echo home > ~/marker",
+              label="Creare fișiere martor")
+        before = inspect(cid)["State"]["StartedAt"]
+        student("stop", sid)
+        check(not inspect(cid)["State"]["Running"], "Oprire eșuată.")
+        after = student("start", sid)
+        check(cid == after["container_id"] and before != inspect(cid)["State"]["StartedAt"],
+              "Nu s-a repornit același container.")
+        guest(cid, CHECK_PACKAGE, label="Pachet și stare dpkg după repornire")
+        guest(cid, 'test "$(cat /var/lib/educode-test)" = persistent; test "$(cat ~/marker)" = home',
+              label="Fișiere după repornire")
+        self.notes.append("Același container a păstrat pachetul instalat local prin APT și fișierele din sys și home.")
+
+    def system(self):
+        row, other = self.create(), self.create()
+        self.notes.append(fill(row, "sys"))
+        healthy(row["container_id"])
+        healthy(other["container_id"])
+        guest(other["container_id"], "sudo -n touch /var/lib/educode-test")
+
+    def home(self):
+        row, peer = self.create(), self.create()
+        sid, cid = row["id"], row["container_id"]
+        before = inspect(cid)["State"]["StartedAt"]
+        self.notes.append(fill(row, "home"))
+        healthy(peer["container_id"])
+        after = student("set-plan", sid, "plus")
+        check(cid == after["container_id"] and before == inspect(cid)["State"]["StartedAt"]
+              and after["plan"] == "plus" and after["home"]["limit_bytes"] > row["home"]["limit_bytes"]
+              and row["sys"]["limit_bytes"] == after["sys"]["limit_bytes"],
+              "Schimbarea live nu a păstrat containerul și cota sys.")
+        guest(cid, 'dd if=/dev/zero of="$HOME/after" bs=1M count=4 conv=fsync',
+              label="Scriere după upgrade live")
+
+    def compat(self):
+        row = self.create()
+        cid = row["container_id"]
+        dns = {"configured": "servere IPv4 scrise sau deja actualizate",
+               "preserved": "configurație personalizată păstrată",
+               "unavailable": "gazda nu oferă servere IPv4 utilizabile",
+               "error": "actualizarea în invitat a eșuat"}.get(row.get("dns"), "stare necunoscută")
+        self.notes.extend([f"DNS la pornire — {dns}.", ""])
+        archive = "archive.ubuntu.com" if os.uname().machine == "x86_64" else "ports.ubuntu.com"
+        # One local loopback port only. No external scan or capability changes.
+        probes = [
+            ("gcc", "echo 'int main(void){return 0;}' | gcc -x c - -o /tmp/c && /tmp/c", True),
+            ("g++", "echo 'int main(){return 0;}' | g++ -x c++ - -o /tmp/cpp && /tmp/cpp", True),
+            ("clangd", "clangd --version", True),
+            ("Python", "python3 -c 'import pytest, IPython, venv'", True),
+            ("pip global", PIP_PROBE, True),
+            ("gdb", "gdb -nx -batch -ex starti /bin/true | grep -F 'Program stopped'", False),
+            ("strace", "strace -o /tmp/trace /bin/true; test -s /tmp/trace", False),
+            ("nmap connect", "nmap -n -Pn -sT -p 1 127.0.0.1 | grep '^1/tcp'", False),
+            ("nmap SYN", "sudo -n nmap -n -Pn -sS -p 1 127.0.0.1 | grep '^1/tcp'", False),
+            ("tcpdump (lo)", "sudo -n tcpdump -i lo -L", False),
+            ("pwntools", "python3 -c 'import pwn'", False),
+            ("sudo", 'test "$(sudo -n id -u)" = 0', True),
+            ("DNS Ubuntu", f"timeout 20 getent ahostsv4 {archive} >/dev/null", True),
+            ("apt install", "sudo -n apt-get install -y --no-install-recommends hello; hello", True),
+        ]
+        self.notes.extend(["| Probă | Rezultat | Diagnostic |", "|---|---|---|"])
+        failed = False
+        for name, script, required in probes:
+            try:
+                result = guest(cid, "set -o pipefail; " + script, 180 if required else 25, True)
+                ok = result.returncode == 0
+                details = "" if ok else diagnostic(result)
+                if name == "DNS Ubuntu" and not ok:
+                    host = command("timeout", "20", "getent", "ahostsv4", archive, seconds=25, optional=True)
+                    details = ("Rezolvare reușită doar pe gazdă" if host.returncode == 0
+                               else "Rezolvare eșuată și pe gazdă")
+            except subprocess.TimeoutExpired:
+                ok, details = False, "Timp expirat"
+            status = "PASS" if ok else "FAIL" if required else "WARN"
+            failed |= status == "FAIL"
+            self.notes.append(f"| {name} | {status} | {details} |")
+        self.notes.append("")
+        check(not failed, "A eșuat o probă obligatorie.")
+
+    def limits(self):
+        cid = self.create()["container_id"]
+        peer = self.create()["container_id"]
+        pid = inspect(cid)["State"]["Pid"]
+        check(type(pid) is int and pid > 0, "Lipsește PID-ul gazdă.")
+        group = Path(os.environ["EDUCODE_CGROUP"])
+        raw = (Path(os.environ["EDUCODE_PROC"]) / str(pid) / "cgroup").read_text()
+        path = next((line[3:] for line in raw.splitlines() if line.startswith("0::/")), "")
+        check(cid in path and ".." not in path, "Este necesar cgroup v2 per container.")
+        group = group / path.lstrip("/")
+        # A runtime can place its tasks one level below the Docker scope.
+        while cid not in group.name:
+            group = group.parent
+
+        def value(name):
+            return (group / name).read_text().strip()
+
+        def event(name, field):
+            return int(dict(line.split() for line in value(name).splitlines())[field])
+
+        check(value("cpu.max").split() == ["50000", "100000"] and value("pids.max") == "256"
+              and value("memory.max") == str(512 * MIB) and value("memory.swap.max") == "0",
+              "Limitele cgroup nu sunt active. Sarcina de test nu a pornit.")
+        before = event("cpu.stat", "nr_throttled")
+        guest(cid, "python3 -c 'import time; end=time.monotonic()+4\nwhile time.monotonic()<end: pass'")
+        check(event("cpu.stat", "nr_throttled") > before, "CPU nu a fost limitat sub sarcină.")
+        self.notes.append("CPU limitat la 0,5.")
+        # A finite, nonrecursive workload, never a self-replicating fork bomb.
+        before = event("pids.events", "max")
+        kills = event("memory.events", "oom_kill")
+        p = guest(cid, """exec python3 -c '
+import errno, subprocess
+children=[]
+reason="NONE"
+try:
+    for _ in range(270):
+        try:
+            children.append(subprocess.Popen(["sleep","45"]))
+        except OSError as e:
+            if e.errno not in (errno.EAGAIN, errno.ENOMEM): raise
+            reason=errno.errorcode[e.errno]
+            break
+    print(len(children),reason,flush=True)
+finally:
+    for p in children: p.terminate()
+    for p in children: p.wait()
+'""", optional=True)
+        bounded, details = pid_result(p, event("pids.events", "max") - before,
+                                     event("memory.events", "oom_kill") - kills)
+        self.notes.append("Procese: " + ("PASS" if bounded else "FAIL") + f" ({details}).")
+        healthy(peer)
+        check(inspect(cid)["State"]["Running"], "Containerul s-a oprit în proba de procese.")
+        # Bound guest allocation even if the kernel does not signal OOM.
+        guest(cid, "python3 -c 'x=[bytearray(1048576) for _ in range(600)]'", optional=True)
+        for _ in range(20):
+            state = inspect(cid)["State"]
+            if not state["Running"]:
+                break
+            time.sleep(0.5)
+        healthy(peer)
+        check(not state["Running"] and state["OOMKilled"], "OOM nu a oprit doar containerul testat.")
+        self.notes.append("OOM confirmat. Al doilea elev încă poate scrie.")
+        check(bounded, "Cota de procese nu a fost demonstrată.")
+
+    def sparse(self):
+        room(256 * MIB)
+        before = disk_used()
+        loop_before = LOOP.stat().st_blocks * 512 if LOOP.is_file() else None
+        rows = [self.create("pro", start=False) for _ in range(10)]
+        projects = [r[k]["project_id"] for r in rows for k in ("sys", "home")]
+        check(len(set(projects)) == 20, "Coliziune între proiectele XFS.")
+        reserved = sum(r[k]["limit_bytes"] for r in rows for k in ("sys", "home"))
+        actual = sum(r[k]["used_bytes"] for r in rows for k in ("sys", "home"))
+        delta = disk_used() - before
+        self.notes.append(f"Cote însumate {reserved} B, consum proiecte {actual} B, variație XFS {delta} B.")
+        if loop_before is not None:
+            backing = LOOP.stat().st_blocks * 512 - loop_before
+            self.notes.append(f"Variație fișier rar {backing} B.")
+            check(backing < reserved // 10, "Fișierul loop a crescut prea mult.")
+        check(0 <= actual < reserved // 10 and abs(delta - actual) < 128 * MIB,
+              "Diferență de peste 128 MiB față de datele reale sau alocare excesivă.")
+
+    def isolation(self):
+        row = self.create()
+        cid = row["container_id"]
+        c = inspect(cid)
+        h = c["HostConfig"]
+        mounts = c["Mounts"]
+        check(not h["Privileged"] and not h.get("CapAdd") and not h.get("Devices")
+              and not h.get("Binds") and len(mounts) == 1 and mounts[0]["Type"] == "bind"
+              and mounts[0]["Source"] == str(ROOT / "students" / row["id"] / "home")
+              and mounts[0]["Destination"] == HOME and mounts[0]["RW"], "Montare sau privilegii incorecte.")
+        marker = ".educode-canary-" + secrets.token_hex(12)
+        with (ROOT / marker).open("x"):
+            try:
+                guest(cid, 'test "$(id -u)" = 1000', label="UID student")
+                guest(cid, 'test "$(sudo -n id -u)" = 0', label="sudo în invitat")
+                guest(cid, f'sudo -n test ! -e "{ROOT / marker}"', label="Izolarea fișierului gazdei")
+                guest(cid, 'sudo -n test ! -e /run/docker.sock; sudo -n test ! -e /var/run/docker.sock',
+                      label="Absența socketului Docker")
+            finally:
+                (ROOT / marker).unlink()
+
+
+TESTS = dict(zip(["t01-gvisor","t02-persistence","t03-sys-quota","t04-home-quota","t05-compat","t06-limits","t07-sparse","t08-isolation-smoke"],
+                 (Lab.gvisor, Lab.persistence, Lab.system, Lab.home, Lab.compat, Lab.limits,
+                  Lab.sparse, Lab.isolation), strict=True))
+
+
+def image_stats():
+    image = json.loads(command(*DOCKER, "image", "inspect", IMAGE).stdout)[0]
+    history = command(*DOCKER, "image", "history", "--human=false", "--no-trunc",
+                      "--format", "{{json .}}", IMAGE).stdout.splitlines()
+    layers = []
+    for index, line in enumerate(history):
+        item = json.loads(line)
+        size = int(str(item["Size"]).removesuffix("B").strip())
+        # Report layer position and size only. Build arguments may contain secrets.
+        layers.append((size, index + 1))
+    top = ", ".join(f"#{i} ({s} B)" for s, i in sorted(layers, reverse=True)[:3])
+    return f"Imagine {image['Size']} B. Straturi mari, numerotate dinspre vârf: {top}."
+
+
+def write_report(lines):
+    with tempfile.NamedTemporaryFile(mode="w", dir=HERE, delete=False) as out:
+        out.write("\n".join(lines) + "\n")
+        os.fchmod(out.fileno(), 0o644)
+    os.replace(out.name, HERE / "RESULTS.md")
+
+
+def main():
+    name, *args = sys.argv[1:]
+    selected = TESTS if name == "run-all" else {name: TESTS[name]}
+    if args == ["--dry-run"]:
+        print("Simulare cu elevi temporari zz-test-*: " + ", ".join(selected))
+        return 0
+    if args or os.geteuid() != 0:
+        print("Rulează cu sudo, fără argumente, sau folosește --dry-run.", file=sys.stderr)
+        return 2
+    lock = os.open(HERE, os.O_DIRECTORY)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    lines = ["# EduCode · verificare locală", "", datetime.datetime.now().astimezone().isoformat(), ""]
+    if name != "run-all" and (HERE / "RESULTS.md").is_file() and not (HERE / "RESULTS.md").is_symlink():
+        lines.insert(0, (HERE / "RESULTS.md").read_text() + "\n")
+    failed = False
+    try:
+        lines.extend([image_stats(), ""])
+    except Exception:
+        lines.extend(["Imaginea nu a putut fi măsurată.", ""])
+        failed = True
+    for test, fn in selected.items():
+        lab = Lab()
+        success = False
+        try:
+            fn(lab)
+            success = True
+        except AssertionError as error:
+            lab.notes.append(str(error))
+        except subprocess.TimeoutExpired:
+            lab.notes.append("Timpul de așteptare a expirat.")
+        except Exception as error:
+            lab.notes.append(f"Eroare locală în verificare ({type(error).__name__}).")
+        finally:
+            success = lab.clean() and success
+            status = "ran: passed" if success else "ran: failed"
+            failed |= not success
+            print(test, status, flush=True)
+            lines.extend([f"## {test} — {status}", "", *lab.notes, ""])
+            write_report(lines)
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

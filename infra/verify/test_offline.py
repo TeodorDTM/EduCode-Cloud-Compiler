@@ -1,0 +1,381 @@
+"""Run with python3 -IB infra/verify/test_offline.py. No host configuration."""
+import copy
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+INFRA = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("student", INFRA / "student.py")
+ops = importlib.util.module_from_spec(spec)
+verify_spec = importlib.util.spec_from_file_location("checks", INFRA / "verify" / "checks.py")
+checks = importlib.util.module_from_spec(verify_spec)
+with patch.dict(os.environ, EDUCODE_DATA_ROOT="/srv/educode", EDUCODE_IMAGE="eccc-student-env",
+                EDUCODE_HOME="/home/student", EDUCODE_UID="1000", EDUCODE_RUNTIME="runsc",
+                EDUCODE_LOOP_FILE="/srv/educode.xfs"):
+    spec.loader.exec_module(ops)
+    verify_spec.loader.exec_module(checks)
+
+
+def cli(op, *args):
+    return subprocess.run([INFRA / f"student-{op}.sh", *args, "--json"],
+                          capture_output=True, text=True, timeout=5)
+
+
+class Offline(unittest.TestCase):
+    def test_upstream_dns_selection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host, upstream = Path(temp, "host"), Path(temp, "upstream")
+            host.write_text("nameserver 127.0.0.53\noptions edns0\n")
+            upstream.write_text("search private.invalid\nnameserver 100.64.0.1\nnameserver 100.64.0.1\n"
+                                "nameserver ::1\nnameserver 169.254.1.1\nnameserver 10.1.1.1 # local\n")
+            with patch.dict(os.environ, EDUCODE_DNS_SERVERS="auto", EDUCODE_HOST_RESOLV=str(host),
+                            EDUCODE_RESOLVED_UPSTREAM=str(upstream)):
+                self.assertEqual(ops.dns_servers(), ["100.64.0.1", "10.1.1.1"])
+                host.write_text("nameserver 192.168.10.1\n")
+                self.assertEqual(ops.dns_servers(), ["192.168.10.1"])
+                host.write_text("nameserver 127.0.0.1\n")
+                self.assertEqual(ops.dns_servers(), [])
+                os.environ["EDUCODE_DNS_SERVERS"] = "10.0.1.1 10.0.1.2"
+                self.assertEqual(ops.dns_servers(), ["10.0.1.1", "10.0.1.2"])
+                for bad in ["127.0.0.11", "169.254.169.254", "0.0.0.0", "224.1.2.3", "::1",
+                            "10.0.0.1 --extra", "192.168.0.1 192.168.0.1", "10.0.0.1;echo"]:
+                    os.environ["EDUCODE_DNS_SERVERS"] = bad
+                    with self.assertRaises(ValueError):
+                        ops.dns_servers()
+
+    def test_guest_dns_replaces_only_docker_or_unchanged_managed_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp, "resolv.conf")
+            def edit(*ips):
+                return subprocess.run([sys.executable, "-ISB", "-c", ops.GUEST_DNS, target, *ips],
+                                      timeout=5, capture_output=True).returncode
+            target.write_text("# Docker\nnameserver 127.0.0.11\noptions ndots:0\n")
+            inode = target.stat().st_ino
+            self.assertEqual(edit("192.168.1.1", "10.1.2.3"), 0)
+            content = target.read_text()
+            self.assertIn("nameserver 192.168.1.1\nnameserver 10.1.2.3\n", content)
+            self.assertIn("options ndots:0", content)
+            self.assertNotIn("127.0.0.11", content)
+            self.assertEqual(edit("192.168.1.1", "10.1.2.3"), 0)
+            self.assertEqual(target.read_text(), content)
+            self.assertEqual(edit("10.2.2.2"), 0)
+            self.assertNotIn("10.1.2.3", target.read_text())
+            self.assertIn("nameserver 10.2.2.2", target.read_text())
+            self.assertEqual(target.stat().st_ino, inode)
+            for custom in [content + "search changed.invalid\n", "nameserver 10.1.1.1\n",
+                           "nameserver 127.0.0.11\nnameserver 10.1.1.1\n", "# " * 5000]:
+                target.write_text(custom)
+                self.assertEqual(edit("10.2.2.2"), 10)
+                self.assertEqual(target.read_text(), custom)
+            other = Path(temp, "other")
+            target.rename(other)
+            target.symlink_to(other)
+            self.assertNotEqual(edit("10.2.2.2"), 0)
+
+    def test_dns_hook_is_scoped_and_output_is_discarded(self):
+        with patch.object(ops.subprocess, "run") as run:
+            self.assertEqual(ops.configure_dns("cid", []), "unavailable")
+            run.assert_not_called()
+            run.return_value.returncode = 0
+            self.assertEqual(ops.configure_dns("cid", ["10.1.1.1"]), "configured")
+            argv, = run.call_args.args
+            self.assertEqual(argv[:9], ["docker", "--context", "default", "exec", "--workdir", "/",
+                                        "cid", "sudo", "-n"])
+            self.assertEqual(argv[-2:], ["/etc/resolv.conf", "10.1.1.1"])
+            for stream in ("stdin", "stdout", "stderr"):
+                self.assertEqual(run.call_args.kwargs[stream], subprocess.DEVNULL)
+            run.side_effect = subprocess.TimeoutExpired("exec", 10)
+            self.assertEqual(ops.configure_dns("cid", ["10.1.1.1"]), "error")
+
+    def test_compat_still_requires_both_dns_and_online_install(self):
+        row = dict(container_id="id", dns="configured")
+        for failure in ("getent", "apt-get"):
+            lab = checks.Lab()
+            def result(_cid, script, *_args):
+                return subprocess.CompletedProcess([], int(failure in script), "", "guest text")
+            with patch.object(lab, "create", return_value=row), patch.object(checks, "guest", side_effect=result), \
+                    patch.object(checks, "command", return_value=subprocess.CompletedProcess([], 0)):
+                with self.assertRaises(AssertionError):
+                    lab.compat()
+            text = "\n".join(lab.notes)
+            self.assertIn("| DNS Ubuntu | " + ("FAIL" if failure == "getent" else "PASS"), text)
+            self.assertIn("| apt install | " + ("FAIL" if failure == "apt-get" else "PASS"), text)
+            self.assertNotIn("guest text", text)
+
+    @unittest.skipUnless(shutil.which("dpkg-deb") and shutil.which("apt-get"), "APT indisponibil")
+    def test_persistence_fixture_is_a_local_installable_package(self):
+        with tempfile.TemporaryDirectory() as temp:
+            def local(*args):
+                return subprocess.run(args, cwd=temp, capture_output=True, text=True,
+                                      check=True, timeout=15, env={"PATH": os.environ["PATH"], "LC_ALL": "C"})
+            local("bash", "-euc", checks.BUILD_PACKAGE)
+            self.assertEqual(local("dpkg-deb", "-f", "probe.deb", "Package").stdout.strip(),
+                             "educode-persistence")
+            local("dpkg-deb", "-x", "probe.deb", "contents")
+            marker = Path(temp, "contents/usr/share/educode-persistence/marker")
+            self.assertEqual(marker.read_text(), "installed\n")
+            simulation = local("apt-get", "-s", "install", "--no-install-recommends", "./probe.deb")
+            self.assertIn("Inst educode-persistence ", simulation.stdout)
+            for script in (checks.INSTALL_PACKAGE, checks.CHECK_PACKAGE):
+                local("bash", "-n", "-c", script)
+
+    def test_gvisor_needs_both_runtime_and_guest_kernel(self):
+        lab = checks.Lab()
+        container = {"HostConfig": {"Runtime": "runsc"}, "State": {"Running": True}}
+        with patch.object(lab, "create", return_value={"container_id": "id"}), \
+                patch.object(checks, "inspect", return_value=container), \
+                patch.object(checks, "guest") as guest:
+            for release in ("4.19.0-gvisor", "5.15.0-gvisor"):
+                guest.return_value.stdout = release + "\n"
+                lab.gvisor()
+                guest.assert_called_with("id", "uname -r", label="Versiune kernel invitat")
+            for release in ("6.8.0-generic", "4.19.0-gvisor\n## PASS", "", "foo-gvisor"):
+                guest.return_value.stdout = release
+                with self.assertRaises(AssertionError):
+                    lab.gvisor()
+            guest.return_value.stdout = "4.19.0-gvisor"
+            for runtime, running in [("runc", True), ("runsc", False)]:
+                container["HostConfig"]["Runtime"] = runtime
+                container["State"]["Running"] = running
+                with self.assertRaises(AssertionError):
+                    lab.gvisor()
+
+    def test_loop_identity_before_direct_io(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            backing = root / "educode.xfs"
+            backing.touch()
+            for name, response in [("findmnt", "/dev/loop42"), ("losetup", str(backing))]:
+                stub = root / name
+                stub.write_text(f"#!/bin/sh\necho '{response}'\n")
+                stub.chmod(0o700)
+            env = {"PATH": f"{root}:{os.environ['PATH']}"}
+            args = [INFRA / "loop-io.sh", "--dry-run", root, backing]
+            subprocess.run(args, env=env, check=True, capture_output=True, timeout=5)
+            other = root / "unrelated.xfs"
+            other.touch()
+            p = subprocess.run([*args[:-1], other], env=env, capture_output=True, timeout=5)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("nu corespunde", p.stderr.decode())
+
+    @unittest.skipUnless(importlib.util.find_spec("pip"), "pip indisponibil pe gazda de test")
+    def test_global_pip_configuration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / "pip" / "pip.conf"
+            config.parent.mkdir()
+            config.write_text("[global]\nbreak-system-packages = true\n")
+            env = {"HOME": temp, "XDG_CONFIG_DIRS": temp, "PATH": os.environ["PATH"]}
+            subprocess.run(["bash", "-euc", "set -o pipefail; " + checks.PIP_PROBE],
+                           env=env, timeout=10, capture_output=True, check=True)
+
+    def test_pid_evidence(self):
+        for err, events, kills, success in [
+                ("110 EAGAIN", 1, 0, True), ("110 ENOMEM", 1, 0, True),
+                ("110 ENOMEM", 0, 0, False), ("110 ENOMEM", 1, 1, False),
+                ("270 NONE", 1, 0, False), ("256 EAGAIN", 1, 0, False),
+                ("untrusted", 1, 0, False)]:
+            p = subprocess.CompletedProcess([], 0, err, "")
+            self.assertEqual(checks.pid_result(p, events, kills)[0], success)
+
+    def test_quota_probe_is_bounded(self):
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / "fill"
+            p = subprocess.run([sys.executable, "-IB", "-c", checks.FILL, file, "1"],
+                               timeout=10, capture_output=True)
+            self.assertEqual(p.returncode, 1)
+            self.assertEqual(file.stat().st_size, 5 * checks.MIB)
+
+    def test_quota_error_needs_live_container_and_xfs_confirmation(self):
+        limit = 16 * checks.MIB
+        row = dict(id="demo", container_id="abc", home=dict(limit_bytes=limit))
+        state = {"Running": True, "OOMKilled": False, "ExitCode": 0}
+        with patch.object(checks, "room"), patch.object(checks, "command") as command, \
+                patch.object(checks, "inspect", return_value={"State": state}), \
+                patch.object(checks, "student") as usage:
+            usage.return_value = {"home": {"used_bytes": limit}}
+            command.return_value = subprocess.CompletedProcess([], 0, "EDQUOT", "")
+            self.assertIn("EDQUOT", checks.fill(row, "home"))
+            usage.return_value = {"home": {"used_bytes": 0}}
+            with self.assertRaises(AssertionError):
+                checks.fill(row, "home")
+            state.update(Running=False, OOMKilled=True, ExitCode=137)
+            command.return_value = subprocess.CompletedProcess([], 128, "", "private guest data")
+            with self.assertRaisesRegex(AssertionError, "OOM=True.*128") as caught:
+                checks.fill(row, "home")
+            self.assertNotIn("private guest data", str(caught.exception))
+
+    def test_diagnostics_do_not_repeat_guest_output(self):
+        p = subprocess.CompletedProcess([], 1, "", "sudo: effective uid is not 0, secret\n## PASS")
+        self.assertIn("sudo", checks.diagnostic(p))
+        self.assertNotIn("secret", checks.diagnostic(p))
+        self.assertNotIn("PASS", checks.diagnostic(p))
+
+    def test_runtime_requires_active_guest_sudo_and_persistence(self):
+        args = ["--overlay2=none", "--allow-suid=true"]
+        runtime = {"path": "/usr/bin/runsc", "runtimeArgs": args}
+        config = {"runtimes": {"runsc": runtime}}
+        info = {"DefaultRuntime": "runc", "Runtimes": {"runsc": runtime}}
+        with patch.object(ops.shutil, "which", return_value="/usr/bin/runsc"):
+            ops.check_runtime(info, config)
+            for value in ([], args[:1], args[1:], args + ["--debug"]):
+                drift = {"runsc": {**runtime, "runtimeArgs": value}}
+                with self.assertRaises(ValueError):
+                    ops.check_runtime({**info, "Runtimes": drift}, config)
+                with self.assertRaises(ValueError):
+                    ops.check_runtime(info, {"runtimes": drift})
+            with self.assertRaises(ValueError):
+                ops.check_runtime({**info, "DefaultRuntime": "runsc"}, config)
+            with self.assertRaises(ValueError):
+                ops.check_runtime({**info, "Runtimes": {"runsc": {"path": runtime["path"]}}}, config)
+
+    def test_strict_inputs_before_access(self):
+        for op, args in [("delete", ["a"]), ("delete", ["../../etc", "--yes"]),
+                         ("usage", ["a", "b"]), ("start", ["A"]), ("stop", ["a\n"]),
+                         ("create", ["a", "vip"]), ("set-plan", ["a", "-p"]),
+                         ("start", ["a" * 33]), ("usage", ["--unknown"])]:
+            p = cli(op, *args, "--dry-run")
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("error", json.loads(p.stdout))
+
+    def test_dry_runs(self):
+        for op, args in [("create", ["a-1", "free"]), ("set-plan", ["a-1", "pro"]),
+                         ("start", ["1"]), ("stop", ["s_1"]), ("usage", []),
+                         ("usage", ["a" * 32]), ("delete", ["a", "--yes"])]:
+            p = cli(op, "--dry-run", *args)
+            self.assertEqual(p.returncode, 0)
+            self.assertTrue(json.loads(p.stdout)["dry_run"])
+
+    def test_storage_options(self):
+        for args in [["--dev", "--device", "/dev/example"], ["--prod"],
+                     ["--prod", "--device", "/dev/example", "--format-empty-device", "/dev/wrong"],
+                     ["--apply", "--dry-run"]]:
+            p = subprocess.run([INFRA / "setup-storage.sh", *args, "--dry-run"], capture_output=True)
+            self.assertNotEqual(p.returncode, 0)
+
+    def test_quota_units(self):
+        rows = ops.parse_report("#102     4 0 262144   00 [------]\n103 0 0 512 00 [------]")
+        self.assertEqual(rows[102]["used_bytes"], 4096)
+        self.assertEqual(rows[102]["limit_bytes"], 256 * 1024**2)
+        self.assertEqual(rows[103]["limit_bytes"], 524288)
+        for text in ("bad data", "#1 0 0 0\n#1 0 0 0"):
+            with self.assertRaises(ValueError):
+                ops.parse_report(text)
+
+    def test_project_collision(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(ops, "STUDENTS", Path(temp)), \
+                patch.object(ops, "quota", return_value="#100000000 4 0 0 00 [-]"):
+            self.assertEqual(ops.allocate(), 100000001)
+            self.assertEqual(ops.allocate(), 100000002)
+
+    def test_symlink_refused(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(ops, "STUDENTS", Path(temp)):
+            (Path(temp) / "demo").symlink_to(temp)
+            with self.assertRaises(ValueError):
+                ops.Student("demo")
+
+    def test_policy_and_drift(self):
+        home = ops.STUDENTS / "demo" / "home"
+        c = dict(Config=dict(User="student"), NetworkSettings=dict(Networks={"bridge-demo": {}}),
+                 Mounts=[dict(Type="bind", Source=str(home), Destination=ops.TARGET,
+                              RW=True, Propagation="rprivate")],
+                 GraphDriver=dict(Data=dict(UpperDir=str(ops.ROOT / "docker/overlay2/layer/diff"))),
+                 HostConfig=dict(Mounts=[dict(Type="bind", Source=str(home), Target=ops.TARGET)],
+                                 Runtime="runsc", Privileged=False, AutoRemove=False,
+                                 NetworkMode="bridge-demo", StorageOpt={"size": "536870912"},
+                                 CpuQuota=50000, CpuPeriod=100000, Memory=536870912, MemorySwap=536870912,
+                                 PidsLimit=256, Ulimits=[dict(Name="nofile", Soft=1024, Hard=1024)]))
+        with patch.object(ops, "safe_dir"), patch.object(ops, "project", return_value=7) as proj, \
+                patch.object(ops, "usage", return_value={"limit_bytes": 536870912}):
+            ops.check_policy(c, "bridge-demo", home, 536870912)
+            for key, value in [("Privileged", True), ("Runtime", "runc"), ("AutoRemove", True),
+                               ("PidsLimit", 0), ("CpuQuota", 0), ("Memory", 0), ("Binds", ["/tmp"]),
+                               ("IpcMode", "host"), ("StorageOpt", {}), ("NetworkMode", "other")]:
+                altered = copy.deepcopy(c)
+                altered["HostConfig"][key] = value
+                with self.assertRaises(ValueError):
+                    ops.check_policy(altered, "bridge-demo", home, 536870912)
+            proj.return_value = ops.MIN_HOME
+            with self.assertRaises(ValueError):
+                ops.check_policy(c, "bridge-demo", home, 536870912)
+
+    def test_lifecycle_and_retry(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(ops, "STUDENTS", Path(temp)), \
+                patch.object(ops, "safe_dir"), patch.object(ops.os, "chown"), \
+                patch.object(ops, "allocate", return_value=ops.MIN_HOME), \
+                patch.object(ops, "project", return_value=ops.MIN_HOME), \
+                patch.object(ops, "check_policy", return_value={"limit_bytes": 536870912}):
+            objects, events, byte_limit = {}, [], [0]
+            sizes = ops.plans()
+            def quota(cmd):
+                if cmd.startswith("limit"):
+                    raw = cmd.split("bhard=")[1].split()[0]
+                    byte_limit[0] = int(raw.removesuffix("k")) * 1024
+                return f"#100000000 0 0 {byte_limit[0] // 1024}"
+            def docker(*args):
+                events.append(args[0])
+                if args[:2] == ("image", "inspect"):
+                    return '[{"Id":"test","Config":{"User":"student"}}]'
+                if args[:2] == ("network", "create"):
+                    objects["network"] = dict(Driver="bridge", Id="n", Labels=a.labels, Internal=False,
+                                               Options={ops.ICC: "false"}, Containers={})
+                    return "n"
+                if args[0] == "create":
+                    self.assertIn("--runtime=runsc", args)
+                    self.assertIn(f"size={sizes['free'][1]}", args)
+                    self.assertEqual(args.count("--mount"), 1)
+                    self.assertNotIn("--rm", args)
+                    objects["container"] = dict(Image="test", Id="c", State={"Status": "created", "Running": False},
+                                                 Config={"Labels": {**a.labels, "educode.plan": "free"}})
+                    return "c"
+                if args[0] in ("start", "stop"):
+                    running = args[0] == "start"
+                    objects["container"]["State"] = dict(Status="running" if running else "exited", Running=running)
+                elif args[0] == "rm":
+                    del objects["container"]
+                elif args[:2] == ("network", "rm"):
+                    del objects["network"]
+                else:
+                    self.fail("Unexpected Docker operation")
+            with patch.object(ops, "docker", side_effect=docker), patch.object(ops, "quota", side_effect=quota), \
+                    patch.object(ops, "lookup", side_effect=lambda kind, _: objects.get(kind)), \
+                    patch.object(ops, "dns_servers", return_value=["10.1.1.1"]), \
+                    patch.object(ops, "configure_dns", return_value="configured") as dns, \
+                    patch.object(ops, "run", return_value=""):
+                a = ops.Student("demo")
+                for _ in range(2):
+                    self.assertEqual(a.create("free", sizes["free"])["status"], "created")
+                self.assertEqual(events.count("create"), 1)
+                dns.assert_not_called()
+                self.assertEqual(a.operate("start", None, None)["dns"], "configured")
+                self.assertEqual(a.operate("start", None, None)["status"], "running")
+                dns.assert_called_once_with("c", ["10.1.1.1"])
+                with patch.object(a, "set_quota", side_effect=ValueError("interrupted")):
+                    with self.assertRaises(ValueError):
+                        a.change("plus", sizes["plus"])
+                a = ops.Student("demo")
+                current = a.change("plus", sizes["plus"])
+                self.assertEqual(current["status"], "running")
+                self.assertEqual(current["plan"], "plus")
+                self.assertEqual(current["home"]["limit_bytes"], sizes["plus"][0])
+                self.assertEqual(events.count("start"), 1)
+                self.assertNotIn("stop", events)
+                objects["container"]["Config"]["Labels"]["educode.student"] = "other"
+                with self.assertRaises(ValueError):
+                    a.delete()
+                self.assertNotIn("rm", events)
+                objects["container"]["Config"]["Labels"]["educode.student"] = "demo"
+                a.delete()
+                ops.Student("demo").delete()
+                self.assertFalse(objects)
+                self.assertFalse(a.base.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

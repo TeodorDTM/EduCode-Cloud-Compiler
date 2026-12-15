@@ -1,0 +1,43 @@
+# Integrarea ulterioară cu backendul
+
+Referințele indică revizia `dd6b788` și sarcinile din [docs/PLAN.md](../docs/PLAN.md). Etapa 1 lasă aplicația și editorul pe fluxul existent. Scripturile sunt pentru administrarea unui laborator. Procesul web nu trebuie să primească drepturi sudo pentru a le executa.
+
+## 01 · Verificare înainte de pornire și execuție
+
+| Loc | Modificare viitoare |
+|---|---|
+| `backend/services/dockerService.js:81–113, 116–130` | Unește verificarea cazurilor existent și nou. Rezolvă proprietarul din sesiune, creează resursa oprită și inspectează înainte de orice start. Elimină condiționarea de `NODE_ENV`. Folosește ID-ul inspectat. |
+| `backend/services/dockerService.js:18–33, 39–66, 149–159` | Revalidează înaintea repornirii și execuției, inclusiv în retry. Erorile de pornire, expirarea așteptării și imposibilitatea inițializării directoarelor trebuie propagate. |
+| `backend/services/sandboxPolicy.js:4–18, 19–37` | Înlocuiește așteptarea volumului cu o singură montare bind verificată la sursă și destinație. Solicită etichetele de proprietate, instanța cunoscută, rețeaua unică, runsc și limitele efective. Refuză destinatarii diferiți, symlinkurile, namespace-urile partajate și orice resursă suplimentară. |
+| `backend/services/containerRuntime.js:2–10, 16–22` | Mapează o singură dată ID-ul intern verificat la `edu_<id>`. Păstrează regula de identificare a conturilor din aplicație. ID-urile de test acceptate de CLI nu extind permisiunile HTTP. Înlocuiește etichetele vechi și centralizează crearea rețelei. |
+
+**Acceptare.** Un test cu Docker simulat trebuie să acopere crearea, refolosirea și repornirea. La orice nepotrivire se așteaptă zero apeluri start/exec. Un schimb de nume după inspectare nu trebuie să schimbe destinația.
+
+## 03 · Acces Docker separat
+
+| Loc | Modificare viitoare |
+|---|---|
+| `backend/server.js:16–25` și `backend/services/dockerService.js:1–8, 81–144` | Înlocuiește accesul direct la daemon cu un serviciu local separat. Definește operații limitate și autentificate. Serviciul validează proprietarul și planul la fiecare acțiune, inclusiv citirea consumului și ștergerea. |
+| `backend/services/dockerService.js:195–212, 217–258, 307–355, 362–399, 405–415, 429–433` | Rutează terminalul, clangd, Run, compilarea și fișierele prin același control. Verifică sesiunea inclusiv la reconectarea Socket.IO. Nu transmite opțiuni Docker, comenzi administrative, căi de gazdă sau ID-uri arbitrare primite de la browser. |
+| `backend/services/accountDeletion.js:26–48` | Înlocuiește căutarea după numele vechi și ștergerea volumului cu o operație autorizată, reluabilă, legată de instanță. Menține evidența resurselor istorice până la migrarea lor verificată. |
+
+**Acceptare.** Procesul web rulează fără acces la daemon. Testele refuză operații pe alt cont, accesul după revocare și opțiunile nepermise. Nu expune interfața administrativă `student-usage.sh` fără ID unui elev.
+
+## 04 · Izolarea UID 0
+
+| Loc | Modificare viitoare |
+|---|---|
+| `backend/services/containerRuntime.js:16–22` și `backend/services/sandboxPolicy.js:19–36` | Cere explicit `HostConfig.Runtime=runsc`. Verifică din serviciul de încredere configurația activă a daemonului, identitatea runtime-ului, separarea proceselor și limitele cgroup. Păstrează `student` ca utilizator inițial. |
+| `backend/services/dockerService.js:90–113, 121–129, 149–159` | Blochează pornirea sau execuția dacă lipsesc dovezile externe. Mesajele de la `uname`, `id` și programele din invitat pot fi falsificate. Rulează inițializarea DNS numai după verificarea externă a containerului pornit. Nu comuta la runtime-ul implicit. |
+
+**Acceptare.** t01, t06 și t08 furnizează indicii de laborator. Mai trebuie un control extern de izolare pe gazda țintă și teste negative cu runtime lipsă ori modificat. Nu acorda acces comun până nu sunt închise și cerințele P0 pentru trafic și criptare.
+
+## 06 · Cote și persistență
+
+| Loc | Modificare viitoare |
+|---|---|
+| `backend/services/containerRuntime.js:3, 12–15, 19–22` și `backend/services/dockerService.js:94, 118–125, 155` | Înlocuiește volumul cu home-ul individual pe XFS. Solicită cota fixă `StorageOpt.size` la creare. Verifică proiectele și limitele XFS reale pentru ambele spații, inclusiv moștenirea. |
+| `backend/services/sandboxPolicy.js:10–18, 29–36` | Refuză cotele lipsă, proiectele suprapuse, altă montare sau o cotă sys diferită de cea înregistrată. Adaugă limite explicite de inode pentru ambele proiecte. Etapa 1 configurează limite de spațiu. |
+| `backend/services/dockerService.js:110–112, 125–128, 289–302, 405–415, 429–433` | Păstrează aceleași căi din invitat pentru Workspace și Explorer. Raportează distinct spațiul epuizat. La schimbarea planului folosește planul curent și cota XFS citită înapoi. Eticheta Docker păstrează planul inițial. |
+
+**Acceptare.** Verifică t02–t04 și t07 pe gazda țintă. Completează cu epuizarea numărului de inode, scriere concurentă în timpul reducerii planului și recuperarea după o întrerupere. Al doilea elev trebuie să poată salva și rula. Migrarea datelor istorice necesită o etapă separată cu backup verificat.
