@@ -28,6 +28,30 @@ def cli(op, *args):
                           capture_output=True, text=True, timeout=5)
 
 
+class ProjectQuotas:
+    """Model the two numeric XFS reports and Docker's initial block limit."""
+    def __init__(self):
+        self.home = dict(bhard=0, used_bytes=4096, used_inodes=3, isoft=0, ihard=0)
+        self.system = dict(bhard=512 * checks.MIB, used_bytes=8192, used_inodes=7, isoft=0, ihard=0)
+        self.writes = []
+
+    def __call__(self, cmd):
+        if cmd.startswith("project -s "):
+            return ""
+        fields = cmd.split()
+        pid = int(fields[-1])
+        row = {ops.MIN_HOME: self.home, 7: self.system}[pid]
+        if fields[0] == "limit":
+            self.writes.append(cmd)
+            for setting in fields[2:-1]:
+                key, raw = setting.split("=")
+                row[key] = int(raw[:-1]) * 1024 if raw.endswith("k") else int(raw)
+            return ""
+        if "-i" in fields:
+            return f"#{pid} {row['used_inodes']} {row['isoft']} {row['ihard']} 00 [------]"
+        return f"#{pid} {row['used_bytes'] // 1024} 0 {row['bhard'] // 1024} 00 [------]"
+
+
 class Offline(unittest.TestCase):
     def test_upstream_dns_selection(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -291,9 +315,8 @@ class Offline(unittest.TestCase):
                                  NetworkMode="bridge-demo", StorageOpt={"size": "536870912"},
                                  CpuQuota=50000, CpuPeriod=100000, Memory=536870912, MemorySwap=536870912,
                                  PidsLimit=256, Ulimits=[dict(Name="nofile", Soft=1024, Hard=1024)]))
-        with patch.object(ops, "safe_dir"), patch.object(ops, "project", return_value=7) as proj, \
-                patch.object(ops, "usage", return_value={"limit_bytes": 536870912}):
-            ops.check_policy(c, "bridge-demo", home, 536870912)
+        with patch.object(ops, "safe_dir"), patch.object(ops, "project", return_value=7) as proj:
+            self.assertEqual(ops.check_policy(c, "bridge-demo", home, 536870912), 7)
             for key, value in [("Privileged", True), ("Runtime", "runc"), ("AutoRemove", True),
                                ("PidsLimit", 0), ("CpuQuota", 0), ("Memory", 0), ("Binds", ["/tmp"]),
                                ("IpcMode", "host"), ("StorageOpt", {}), ("NetworkMode", "other")]:
@@ -310,14 +333,9 @@ class Offline(unittest.TestCase):
                 patch.object(ops, "safe_dir"), patch.object(ops.os, "chown"), \
                 patch.object(ops, "allocate", return_value=ops.MIN_HOME), \
                 patch.object(ops, "project", return_value=ops.MIN_HOME), \
-                patch.object(ops, "check_policy", return_value={"limit_bytes": 536870912}):
-            objects, events, byte_limit = {}, [], [0]
+                patch.object(ops, "check_policy", return_value=7), patch.object(ops, "upper_project", return_value=7):
+            objects, events, quota = {}, [], ProjectQuotas()
             sizes = ops.plans()
-            def quota(cmd):
-                if cmd.startswith("limit"):
-                    raw = cmd.split("bhard=")[1].split()[0]
-                    byte_limit[0] = int(raw.removesuffix("k")) * 1024
-                return f"#100000000 0 0 {byte_limit[0] // 1024}"
             def docker(*args):
                 events.append(args[0])
                 if args[:2] == ("image", "inspect"):
@@ -352,6 +370,9 @@ class Offline(unittest.TestCase):
                 for _ in range(2):
                     self.assertEqual(a.create("free", sizes["free"])["status"], "created")
                 self.assertEqual(events.count("create"), 1)
+                self.assertEqual(len(quota.writes), 2)
+                self.assertIn("bhard=262144k isoft=50000 ihard=50000", quota.writes[0])
+                self.assertIn("bhard=524288k isoft=200000 ihard=200000", quota.writes[1])
                 dns.assert_not_called()
                 self.assertEqual(a.operate("start", None, None)["dns"], "configured")
                 self.assertEqual(a.operate("start", None, None)["status"], "running")
@@ -364,6 +385,9 @@ class Offline(unittest.TestCase):
                 self.assertEqual(current["status"], "running")
                 self.assertEqual(current["plan"], "plus")
                 self.assertEqual(current["home"]["limit_bytes"], sizes["plus"][0])
+                self.assertEqual(current["home"]["limit_inodes"], sizes["plus"].home_inodes)
+                self.assertEqual(current["sys"]["limit_inodes"], sizes["free"].sys_inodes)
+                self.assertEqual(len(quota.writes), 3)
                 self.assertEqual(events.count("start"), 1)
                 self.assertNotIn("stop", events)
                 objects["container"]["Config"]["Labels"]["educode.student"] = "other"
@@ -375,6 +399,8 @@ class Offline(unittest.TestCase):
                 ops.Student("demo").delete()
                 self.assertFalse(objects)
                 self.assertFalse(a.base.exists())
+                for row in (quota.home, quota.system):
+                    self.assertEqual((row["isoft"], row["ihard"]), (0, 0))
 
 
 if __name__ == "__main__":

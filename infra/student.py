@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 ROOT = Path(os.environ["EDUCODE_DATA_ROOT"])
 STUDENTS = ROOT / "students"
@@ -47,20 +48,29 @@ def parse_args(op, argv):
     return sid, plan, "--dry-run" in flags
 
 
+class Plan(NamedTuple):
+    home_bytes: int
+    sys_bytes: int
+    home_inodes: int
+    sys_inodes: int
+
+
 def plans():
     values = {}
     for line in Path(__file__).with_name("plans.conf").read_text().splitlines():
         fields = line.partition("#")[0].split()
         if not fields:
             continue
-        require(len(fields) == 3 and fields[0] not in values and
-                all(re.fullmatch(r"[1-9][0-9]{0,5}[MG]", x) for x in fields[1:]),
+        require(len(fields) == 5 and fields[0] not in values and
+                all(re.fullmatch(r"[1-9][0-9]{0,5}[MG]", x) for x in fields[1:3]) and
+                all(re.fullmatch(r"[1-9][0-9]{0,8}", x) for x in fields[3:]),
                 "Linie invalidă în plans.conf.")
-        values[fields[0]] = tuple(int(x[:-1]) << (20 if x[-1] == "M" else 30)
-                                  for x in fields[1:])
+        sizes = [int(x[:-1]) << (20 if x[-1] == "M" else 30) for x in fields[1:3]]
+        values[fields[0]] = Plan(*sizes, int(fields[3]), int(fields[4]))
     require(set(values) == {"free", "plus", "pro"} and
-            len({v[1] for v in values.values()}) == 1 and
-            values["free"][0] < values["plus"][0] < values["pro"][0],
+            len({(v.sys_bytes, v.sys_inodes) for v in values.values()}) == 1 and
+            values["free"].home_bytes < values["plus"].home_bytes < values["pro"].home_bytes and
+            values["free"].home_inodes < values["plus"].home_inodes < values["pro"].home_inodes,
             "Planurile cer cote home crescătoare și sys identic.")
     return values
 
@@ -83,25 +93,49 @@ def quota(command):
                "-c", command, str(ROOT))
 
 
-def parse_report(text):
+def parse_report(text, *, inodes=False):
     rows = {}
     for line in text.splitlines():
         fields = line.split()
         if not fields:
             continue
-        require(len(fields) >= 4 and fields[0].lstrip("#").isdigit()
-                and all(x.isdigit() for x in fields[1:4]), "Raport XFS necunoscut.")
-        pid = int(fields[0].lstrip("#"))
+        require(len(fields) >= 4 and re.fullmatch(r"#?[0-9]+", fields[0])
+                and all(re.fullmatch(r"[0-9]+", x) for x in fields[1:4]), "Raport XFS necunoscut.")
+        pid = int(fields[0].removeprefix("#"))
         require(pid not in rows, "Proiect XFS duplicat.")
-        rows[pid] = dict(project_id=pid, used_bytes=int(fields[1]) * 1024,
-                         limit_bytes=int(fields[3]) * 1024)
+        used, soft, hard = map(int, fields[1:4])
+        if inodes:
+            rows[pid] = dict(project_id=pid, used_inodes=used, soft_inodes=soft, limit_inodes=hard)
+        else:
+            rows[pid] = dict(project_id=pid, used_bytes=used * 1024, limit_bytes=hard * 1024)
     return rows
 
 
+def report(pid, *, inodes=False):
+    unit = "-i" if inodes else "-b"
+    rows = parse_report(quota(f"report -p {unit} -n -N -L {pid} -U {pid}"), inodes=inodes)
+    require(not rows or set(rows) == {pid}, "Raport pentru alt proiect XFS.")
+    return rows.get(pid)
+
+
 def usage(pid):
-    row = parse_report(quota(f"report -p -b -n -N -L {pid} -U {pid}")).get(pid)
-    require(row is not None, f"Lipsește proiectul XFS {pid}.")
-    return row
+    blocks, files = report(pid), report(pid, inodes=True)
+    require(blocks and files, f"Lipsește raportul proiectului XFS {pid}.")
+    require(blocks["limit_bytes"] > 0, f"Lipsește cota de spațiu pentru proiectul XFS {pid}.")
+    require(files["soft_inodes"] == files["limit_inodes"] > 0,
+            f"Limite de inode absente sau diferite pentru proiectul XFS {pid}.")
+    return dict(blocks, used_inodes=files["used_inodes"], limit_inodes=files["limit_inodes"])
+
+
+def limits_of(row):
+    return row["limit_bytes"], row["limit_inodes"]
+
+
+def apply_quota(pid, size, inodes):
+    require(type(size) is int and size > 0 and size % 1024 == 0
+            and type(inodes) is int and 0 < inodes < 10**9, "Cote XFS invalide.")
+    quota(f"limit -p bhard={size // 1024}k isoft={inodes} ihard={inodes} {pid}")
+    require(limits_of(usage(pid)) == (size, inodes), f"Cote neconfirmate pentru proiectul XFS {pid}.")
 
 
 def project(path):
@@ -131,7 +165,9 @@ def allocate():
     pid = json.loads(cursor.read_text()) if cursor.exists() else MIN_HOME
     require(type(pid) is int and MIN_HOME <= pid < 2**31, "Contor de proiecte invalid.")
     occupied = parse_report(quota("report -p -b -n -N"))
-    require(occupied, "Raport XFS gol.")
+    files = parse_report(quota("report -p -i -n -N"), inodes=True)
+    require(occupied and files, "Raport XFS gol.")
+    occupied.update(files)
     while pid in occupied:
         pid += 1
     require(pid < 2**31, "Nu mai sunt ID-uri libere.")
@@ -300,15 +336,17 @@ def check_policy(c, network, home, size):
             and h["Memory"] == h["MemorySwap"] == 512 * 1024**2 and h["PidsLimit"] == 256
             and any(u["Name"] == "nofile" and u["Soft"] == u["Hard"] == 1024
                     for u in h["Ulimits"]), "Limite Docker incorecte.")
+    return upper_project(c)
+
+
+def upper_project(c):
     upper = Path(c["GraphDriver"]["Data"]["UpperDir"])
     require(upper.parent.parent == ROOT / "docker" / "overlay2" and upper.name == "diff",
             "Cale overlay2 incorectă.")
     safe_dir(upper)
     pid = project(upper)
     require(0 < pid < MIN_HOME, "Proiect Docker lipsă sau coliziune cu home.")
-    row = usage(pid)
-    require(row["limit_bytes"] == size, "Cota sys efectivă este incorectă.")
-    return row
+    return pid
 
 
 class Student:
@@ -353,14 +391,35 @@ class Student:
                 and set(net.get("Containers") or {}) <= {self.data.get("container")},
                 "Rețea lipsă, partajată sau configurată incorect.")
 
-    def set_quota(self, limit):
+    def set_quota(self, size, inodes):
         pid = self.data["project"]
         require(project(self.home) == pid, "Proiect home greșit.")
-        quota(f"limit -p bhard={limit // 1024}k {pid}")
-        require(usage(pid)["limit_bytes"] == limit, "Cota home nu a fost aplicată.")
+        apply_quota(pid, size, inodes)
+
+    def container_project(self):
+        d = self.data
+        c = self.owned("container")
+        require(c and c["Image"] == d["image"] and c["Config"]["Labels"].get("educode.plan") == d["original"],
+                "Container sau imagine incompatibilă.")
+        pid = check_policy(c, self.network, self.home, d["sys"])
+        require(pid != d["project"] and d.get("sys_project", pid) == pid, "Proiect sys schimbat sau suprapus.")
+        return c, pid
+
+    def init_system_quota(self):
+        # Docker owns the layer. Pin its project before adding inode limits, only at creation.
+        c, pid = self.container_project()
+        require(c["State"]["Status"] == "created" and not c["State"]["Running"],
+                "Containerul nou nu este oprit.")
+        blocks = report(pid)
+        require(blocks and blocks["limit_bytes"] == self.data["sys"], "Cota Docker sys este incorectă.")
+        for path in STUDENTS.iterdir():
+            if path != self.base and ID.fullmatch(path.name):
+                other = Student(path.name)
+                require(other.data and other.data.get("sys_project") != pid, "Proiect sys deja atribuit altui elev.")
+        self.save(sys_project=pid)
+        apply_quota(pid, self.data["sys"], self.data["sys_inodes"])
 
     def create(self, plan, limits):
-        home_size, sys_size = limits
         if self.data is None:
             require(not lookup("container", self.name) and not lookup("network", self.network),
                     "Nume Docker deja folosit.")
@@ -371,7 +430,8 @@ class Student:
             self.base.mkdir(mode=0o700)
             self.data = {}
             self.save(id=self.sid, project=pid, plan=plan, original=plan, instance=secrets.token_hex(16),
-                      phase="creating", home=home_size, sys=sys_size, image=image["Id"])
+                      phase="creating", home=limits.home_bytes, sys=limits.sys_bytes,
+                      home_inodes=limits.home_inodes, sys_inodes=limits.sys_inodes, image=image["Id"])
         d = self.data
         require(d["phase"] != "deleting" and d["plan"] == plan, "Reia ștergerea sau folosește set-plan.")
         if d["phase"] == "ready":
@@ -381,7 +441,7 @@ class Student:
             safe_dir(self.home)
             # Only initialize an unexposed directory. Never recurse into an active home.
             quota(f"project -s -d 0 -p {self.home} {d['project']}")
-            self.set_quota(d["home"])
+            self.set_quota(d["home"], d["home_inodes"])
             for folder in ("workspace", "cloud"):
                 path = self.home / folder
                 path.mkdir(exist_ok=True)
@@ -410,6 +470,7 @@ class Student:
             self.save(container=docker(*args, d["image"]))
         else:
             self.save(container=c["Id"])
+        self.init_system_quota()
         result = self.measure()
         require(result["status"] == "created", "Containerul nou nu este oprit.")
         self.save(phase="ready")
@@ -417,30 +478,42 @@ class Student:
 
     def measure(self):
         d = self.data
+        require(all(type(d.get(key)) is int and 0 < d[key] < 10**9
+                    for key in ("home_inodes", "sys_inodes")) and type(d.get("sys_project")) is int,
+                "Lipsesc metadatele cotelor de inode sau ale proiectului sys.")
         self.bridge()
         safe_dir(self.home)
         require(project(self.home) == d["project"], "ID proiect home incorect.")
+        c, pid = self.container_project()
+        system = usage(pid)
+        require(limits_of(system) == (d["sys"], d["sys_inodes"]), "Cotele sys diferă de metadate.")
         home = usage(d["project"])
-        require(home["limit_bytes"] == d["home"], "Cota home diferă de metadate.")
-        c = self.owned("container")
-        require(c and c["Image"] == d["image"] and c["Config"]["Labels"].get("educode.plan") == d["original"],
-                "Container sau imagine incompatibilă.")
-        system = check_policy(c, self.network, self.home, d["sys"])
+        expected = [(d["home"], d["home_inodes"])]
+        if d["phase"] == "changing":
+            # A retry may see either side of the single XFS limit command.
+            expected.append((d["pending_bytes"], d["pending_inodes"]))
+        require(limits_of(home) in expected, "Cotele home diferă de metadate.")
         return dict(id=self.sid, plan=d["plan"], initial_plan=d["original"], container_id=c["Id"],
                     status=c["State"]["Status"], home=home, sys=system)
 
     def change(self, plan, limits):
-        limit, system = limits
-        require(system == self.data["sys"], "Cota sys este fixă.")
-        if self.data["phase"] == "ready":
-            old = self.measure()["home"]
-            require(old["used_bytes"] <= limit, "Consumul depășește noua cotă.")
-            self.save(phase="changing", pending=plan, pending_bytes=limit)
-        require(self.data["phase"] == "changing" and self.data["pending"] == plan
-                and self.data["pending_bytes"] == limit, "Reia schimbarea inițială.")
-        safe_dir(self.home)
-        self.set_quota(limit)
-        self.save(home=limit, plan=plan, phase="ready", pending=None, pending_bytes=None)
+        d = self.data
+        require((limits.sys_bytes, limits.sys_inodes) == (d["sys"], d.get("sys_inodes")),
+                "Cotele sys sunt fixe.")
+        size, inodes = limits.home_bytes, limits.home_inodes
+        require(d["phase"] == "ready" or
+                (d["phase"] == "changing" and d["pending"] == plan
+                 and d["pending_bytes"] == size and d.get("pending_inodes") == inodes),
+                "Reia schimbarea inițială.")
+        old = self.measure()["home"]
+        require(old["used_bytes"] <= size, "Consumul depășește noua cotă de spațiu.")
+        require(old["used_inodes"] <= inodes, "Consumul depășește noua cotă de inode.")
+        if d["phase"] == "ready":
+            self.save(phase="changing", pending=plan, pending_bytes=size, pending_inodes=inodes)
+        if limits_of(old) != (size, inodes):
+            self.set_quota(size, inodes)
+        self.save(home=size, home_inodes=inodes, plan=plan, phase="ready",
+                  pending=None, pending_bytes=None, pending_inodes=None)
         return self.measure()
 
     def delete(self):
@@ -458,6 +531,14 @@ class Student:
             if c:
                 if c["State"]["Running"]:
                     docker("stop", c["Id"])
+                if "sys_project" in self.data:
+                    # Release only our inode limits while Docker still owns this layer.
+                    pid = upper_project(c)
+                    require(pid == self.data["sys_project"], "Proiect sys străin.")
+                    quota(f"limit -p isoft=0 ihard=0 {pid}")
+                    files = report(pid, inodes=True)
+                    require(files and files["soft_inodes"] == files["limit_inodes"] == 0,
+                            "Cota de inode sys nu s-a eliberat.")
                 docker("rm", c["Id"])
             if net:
                 docker("network", "rm", net["Id"])
@@ -468,9 +549,11 @@ class Student:
                         "Ștergere nesigură.")
                 shutil.rmtree(self.home)
             pid = self.data["project"]
-            quota(f"limit -p bsoft=0 bhard=0 {pid}")
-            rows = parse_report(quota(f"report -p -b -n -N -L {pid} -U {pid}"))
-            require(pid not in rows or not rows[pid]["limit_bytes"], "Cota nu s-a eliberat.")
+            quota(f"limit -p bsoft=0 bhard=0 isoft=0 ihard=0 {pid}")
+            blocks, files = report(pid), report(pid, inodes=True)
+            require((not blocks or blocks["limit_bytes"] == 0)
+                    and (not files or files["soft_inodes"] == files["limit_inodes"] == 0),
+                    "Cotele home nu s-au eliberat.")
             self.path.unlink()
             self.base.rmdir()
         else:
@@ -514,7 +597,8 @@ def main(op, argv):
     limits = plans()[plan] if plan else None
     if dry:
         return dict(dry_run=True, action=OPS[op], id=sid, plan=plan,
-                    home_bytes=limits[0] if limits else None, sys_bytes=limits[1] if limits else None)
+                    home_bytes=limits.home_bytes if limits else None, sys_bytes=limits.sys_bytes if limits else None,
+                    home_inodes=limits.home_inodes if limits else None, sys_inodes=limits.sys_inodes if limits else None)
     os.umask(0o077)
     os.environ["LC_ALL"] = "C"
     require(os.geteuid() == 0, "Este necesar sudo.")
@@ -542,7 +626,8 @@ if __name__ == "__main__":
         elif isinstance(output, dict) and output.get("dry_run"):
             print("Simulare:", output["action"], output["id"] or "toți elevii", output["plan"] or "")
             if output["home_bytes"]:
-                print(f"home: {output['home_bytes']} octeți, sys: {output['sys_bytes']} octeți")
+                for key in ("home", "sys"):
+                    print(f"{key}: {output[key + '_bytes']} octeți, {output[key + '_inodes']} inode")
         else:
             for item in output if isinstance(output, list) else [output]:
                 print(item["id"], item["status"], item.get("plan", ""))
@@ -551,7 +636,9 @@ if __name__ == "__main__":
                                      "unavailable": "lipsesc servere IPv4", "error": "configurare eșuată"}[item["dns"]])
                 for key in ("home", "sys"):
                     if key in item:
-                        print(f"  {key}: {item[key]['used_bytes']} / {item[key]['limit_bytes']} octeți")
+                        row = item[key]
+                        print(f"  {key}: {row['used_bytes']} / {row['limit_bytes']} octeți, "
+                              f"{row['used_inodes']} / {row['limit_inodes']} inode")
     except (ValueError, KeyError, OSError, TypeError, IndexError, subprocess.SubprocessError) as error:
         message = str(error) if type(error) is ValueError else "Verifică Docker, XFS și metadatele locale."
         if "--json" in sys.argv:
