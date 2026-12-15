@@ -1,6 +1,8 @@
 """Run with python3 -IB infra/verify/test_offline.py. No host configuration."""
 import copy
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext, redirect_stdout
+import io
+import ipaddress
 import importlib.util
 import json
 import os
@@ -10,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 INFRA = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("student", INFRA / "student.py")
@@ -22,6 +24,9 @@ with patch.dict(os.environ, EDUCODE_DATA_ROOT="/srv/educode", EDUCODE_IMAGE="ecc
                 EDUCODE_LOOP_FILE="/srv/educode.xfs"):
     spec.loader.exec_module(ops)
     verify_spec.loader.exec_module(checks)
+    sys.path.insert(0, str(INFRA))
+    import egress as fw
+    import setup_egress as setup
 
 
 def cli(op, *args):
@@ -613,6 +618,280 @@ class InodeQuotas(unittest.TestCase):
         self.assertEqual(a.change("free", self.free)["plan"], "free")
         self.assertEqual(ops.Student("demo").data["home_inodes"], self.free.home_inodes)
         self.assertEqual(len(self.quota.writes), 1)
+
+
+def fake_policy():
+    return dict(token="a" * 32, dns=["9.9.9.9"], networks=["b" * 64],
+                sources=fw.sources((INFRA / "egress.conf").read_text()))
+
+
+def fake_table(policy):
+    return [{"metainfo": {"version": "test"}},
+            {"chain": {"name": "owner_" + policy["token"]}},
+            {"set": {"name": "students", "elem": list(map(fw.bridge_name, policy["networks"]))}},
+            {"set": {"name": "resolvers", "elem": [{"elem": {"val": policy["dns"][0], "expires": 500}}]}},
+            {"rule": {"handle": 1, "expr": [{"counter": {"packets": 1}}, {"drop": None}]}}]
+
+
+class EgressPolicy(unittest.TestCase):
+    def test_exact_names_only(self):
+        valid = "apt archive.ubuntu.com\npip pypi.org # test\n"
+        self.assertEqual(fw.sources(valid), dict(apt=["archive.ubuntu.com"], pip=["pypi.org"]))
+        for bad in ["", "apt only.example", valid * 2, valid + "ftp bad.example",
+                    valid + "pip archive.ubuntu.com", valid + "apt " + "a" * 64 + ".example"]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                fw.sources(bad)
+        for host in ["*.example", "http://host.example", "1.1.1.1", "x.example:443", "@other.site",
+                     "a.b\nflush ruleset", "-x.local", "a..b", "host.", "x.example;"]:
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                fw.sources(valid.replace("pypi.org", host))
+
+    def test_dns_never_opens_lan_or_metadata(self):
+        for dns in [[], ["8.8.8.8"] * 2, ["10.0.0.1"], ["172.30.0.1"], ["192.168.10.1"],
+                    ["127.0.0.11"], ["169.254.169.254"], ["100.100.100.200"], ["::1"], ["224.1.1.1"],
+                    ["9.9.9.9;accept"]]:
+            with self.subTest(dns=dns), self.assertRaises(ValueError):
+                fw.rules(dict(fake_policy(), dns=dns))
+        with patch.object(fw, "directly_connected", return_value=[ipaddress.IPv4Network("9.9.9.0/24")]), \
+                patch.object(fw, "answers") as answers, self.assertRaises(ValueError):
+            fw.refresh_batch(fake_policy())
+        answers.assert_not_called()
+
+    def test_nft_scope_and_order(self):
+        text = fw.rules(fake_policy())
+        self.assertIn('"br-bbbbbbbbbbbb"', text)
+        self.assertEqual(text.count("policy accept;"), 3)
+        for hook in ("prerouting", "input", "forward"):
+            self.assertIn("hook " + hook, text)
+        for line in text.splitlines():
+            if line.strip().startswith("iifname"):
+                self.assertTrue(line.strip().startswith("iifname @students "))
+        for rule in ("meta nfproto != ipv4 counter drop", "fib daddr type != unicast", "ct status dnat",
+                     'meta oifkind "bridge"', "169.254.0.0/16", "224.0.0.0/4", "ip daddr @direct4"):
+            self.assertIn(rule, text)
+        self.assertLess(text.index("ip daddr @direct4"), text.index("ip daddr @resolvers"))
+        self.assertEqual([line.strip() for line in text.splitlines() if line.endswith("counter return")], [
+            "ip daddr @resolvers udp dport 53 counter return", "ip daddr @resolvers tcp dport 53 counter return",
+            "ip daddr @apt4 tcp dport { 80, 443 } counter return", "ip daddr @pip4 tcp dport 443 counter return"])
+        self.assertIn("counter drop\n    }\n    chain before_nat", text)
+        for bad in ("flush ruleset", "DOCKER", "hook output", "established", "br-*", "ip saddr"):
+            self.assertNotIn(bad, text)
+        for bad in ["x", "a" * 64 + '\n" accept', "01;delete", "-option", "A" * 64]:
+            with self.assertRaises(ValueError):
+                fw.rules(dict(fake_policy(), networks=[bad]))
+        with self.assertRaises(ValueError):
+            fw.rules(dict(fake_policy(), networks=["a" * 64, "a" * 12 + "c" * 52]))
+
+    def test_refresh_rotates_only_validated_answers(self):
+        policy = fake_policy()
+        direct = [ipaddress.IPv4Network("11.0.0.0/8")]
+        with patch.object(fw, "directly_connected", return_value=direct), patch.object(fw, "run") as run:
+            run.return_value = "cdn.example.\n8.8.8.8\n"
+            first = fw.refresh_batch(policy)
+            self.assertEqual(run.call_count, 4)
+            self.assertIn("@9.9.9.9", run.call_args.args)
+            self.assertIn("pip4 { 8.8.8.8 }", first)
+            self.assertNotIn("cdn.example", first)
+            run.return_value = "1.1.1.1"
+            second = fw.refresh_batch(policy)
+            self.assertNotIn("8.8.8.8", second)
+            self.assertIn("apt4 { 1.1.1.1 }", second)
+            self.assertNotIn("students", second)
+            for raw in ("", "10.1.1.1", "11.1.1.1", "169.254.169.254", "224.0.0.1",
+                        "1.1.1.1\nflush ruleset", "100.64.0.1", "::1", "alias.example."):
+                run.return_value = raw
+                with self.subTest(raw=raw), self.assertRaises(ValueError):
+                    fw.refresh_batch(policy)
+
+    def test_default_dry_and_privileged_preview(self):
+        with patch.object(setup.ops, "dns_servers", return_value=["9.9.9.9"]), \
+                patch.object(setup.os, "geteuid", return_value=1000), patch.object(fw, "run") as run:
+            for args in ([], ["--dry-run"]):
+                with redirect_stdout(io.StringIO()) as out:
+                    setup.main(args)
+                self.assertIn("9.9.9.9", out.getvalue())
+                self.assertIn("Simulare", out.getvalue())
+                self.assertIn("table inet educode_egress", out.getvalue())
+            for args in (["--apply"], ["--remove"], ["--apply", "--dry-run"], ["--oops"]):
+                with self.assertRaises(ValueError):
+                    setup.main(args)
+            run.assert_not_called()
+        with patch.object(setup, "inventory", return_value=["b" * 64]), patch.object(setup, "vacant"), \
+                patch.object(setup.ops, "dns_servers", return_value=["9.9.9.9"]), \
+                patch.object(fw, "refresh_batch", return_value="# dynamic\n"), patch.object(fw, "nft") as nft, \
+                patch.object(setup.os.path, "lexists", return_value=False), redirect_stdout(io.StringIO()) as out:
+            setup.setup(True)
+            nft.assert_called_once()
+            self.assertEqual(nft.call_args.kwargs, {"check": True})
+            self.assertIn(nft.call_args.args[0], out.getvalue())
+
+    def test_signature_ignores_counters_but_rejects_rule_or_member_drift(self):
+        policy = fake_policy()
+        rows = fake_table(policy)
+        policy["signature"] = fw.signature(rows)
+        with patch.object(fw, "inspect_table", return_value=rows):
+            rows[-1]["rule"]["expr"][0]["counter"]["packets"] = 30
+            self.assertEqual(checks.packets(fw, policy, "drop"), 30)
+            rows[-1]["rule"]["expr"][-1] = {"accept": None}
+            with self.assertRaises(ValueError):
+                fw.verify(policy)
+            rows[:] = fake_table(policy)
+            rows[2]["set"]["elem"] = ["docker0"]
+            with self.assertRaises(ValueError):
+                fw.verify(policy)
+            rows[:] = fake_table(policy)
+            rows[3]["set"]["elem"] = ["1.1.1.1"]
+            with self.assertRaises(ValueError):
+                fw.verify(policy)
+
+    def test_membership_and_interrupted_update(self):
+        policy = fake_policy()
+        ref = "c" * 64
+        with patch.object(fw, "locked", side_effect=lambda: nullcontext(policy)), \
+                patch.object(fw, "restore"), patch.object(fw, "verify"), \
+                patch.object(fw, "save") as save, patch.object(fw, "nft") as nft:
+            fw.membership(ref, True)
+            self.assertIn("br-cccccccccccc", nft.call_args.args[0])
+            self.assertIn("br-bbbbbbbbbbbb", nft.call_args.args[0])
+            policy.update(save.call_args.args[0])
+            fw.membership(ref, True)
+            nft.assert_called_once()
+            nft.side_effect = ValueError()
+            with self.assertRaises(ValueError):
+                fw.membership(ref, False)
+            self.assertEqual(save.call_args.args[0], policy)
+            nft.side_effect = None
+            fw.membership(ref, False)
+            self.assertNotIn("br-cccccccccccc", nft.call_args.args[0])
+            self.assertIn("br-bbbbbbbbbbbb", nft.call_args.args[0])
+
+    def test_cli_gate_before_and_after_start(self):
+        who = Mock(data={"network": "b" * 64})
+        who.bridge.return_value = {"Id": who.data["network"]}
+        with patch.object(ops, "dns_servers", return_value=["9.9.9.9"]), patch.object(fw, "check_bridge"), \
+                patch.object(fw, "active", side_effect=ValueError()) as active:
+            with self.assertRaises(ValueError):
+                ops.managed(who, "start", None, None)
+            who.operate.assert_not_called()
+            active.side_effect = [None, ValueError()]
+            with self.assertRaises(ValueError):
+                ops.managed(who, "start", None, None)
+            self.assertEqual([x.args[0] for x in who.operate.call_args_list], ["start", "stop"])
+
+
+class EgressInstall(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        enter = stack.enter_context
+        self.root = Path(enter(tempfile.TemporaryDirectory()))
+        enter(patch.object(fw, "BASE", self.root / "private"))
+        enter(patch.object(setup, "SERVICE", self.root / fw.UNIT))
+        enter(patch.object(setup, "WANTED", self.root / "link"))
+        enter(patch.object(fw, "load", side_effect=lambda: json.loads((fw.BASE / "policy.json").read_text())))
+        self.rows = []
+        self.calls = []
+        enter(patch.object(fw, "run", side_effect=self.run_host))
+        self.policy = fake_policy()
+
+    def run_host(self, *args, data=None, **kwargs):
+        self.calls.append(args)
+        if args[0] == "systemctl":
+            return ""
+        if args == ("nft", "list", "tables"):
+            return "table inet unrelated\n" + ("table inet educode_egress\n" if self.rows else "")
+        if args[:4] == ("nft", "-j", "-n", "list"):
+            return json.dumps({"nftables": self.rows})
+        if args == ("nft", "--check", "-f", "-"):
+            return ""
+        self.assertEqual(args, ("nft", "-f", "-"))
+        if data.startswith("create table "):
+            self.rows = fake_table(self.policy)
+        else:
+            self.assertEqual(data, "delete table inet educode_egress\n")
+            self.rows = []
+
+    def test_apply_remove_twice(self):
+        setup.install(self.policy, fw.rules(self.policy))
+        self.assertTrue(setup.WANTED.is_file())
+        self.assertEqual(setup.current(), self.policy)
+        setup.remove()
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertFalse(self.rows)
+        before = len(self.calls)
+        setup.remove()
+        self.assertEqual(before, len(self.calls))
+        self.assertIn(("systemctl", "stop", fw.UNIT), self.calls)
+        self.assertFalse(any("docker" in args for args in self.calls))
+
+    def test_partial_install_rolls_back(self):
+        def fail(*args, **kw):
+            if args[:2] == ("systemctl", "start"):
+                raise ValueError("start")
+            return self.run_host(*args, **kw)
+        with patch.object(fw, "run", side_effect=fail), self.assertRaisesRegex(ValueError, "start"):
+            setup.install(self.policy, fw.rules(self.policy))
+        self.assertFalse(self.rows)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_refuse_foreign_table_and_files(self):
+        self.rows = fake_table(dict(self.policy, token="d" * 32))
+        with self.assertRaises(ValueError):
+            setup.vacant()
+        setup.stage(self.policy)
+        with self.assertRaises(ValueError):
+            setup.remove()
+        self.assertTrue(self.rows)
+        self.rows = []
+        setup.SERVICE.write_text("foreign")
+        with self.assertRaises(ValueError):
+            setup.remove()
+        self.assertEqual(setup.SERVICE.read_text(), "foreign")
+        self.assertTrue(fw.BASE.is_dir())
+
+
+class EgressProbe(unittest.TestCase):
+    def test_t10_registration_and_guest_syntax(self):
+        for name in ("run-all", "t10-egress"):
+            out = subprocess.check_output([INFRA / "verify" / f"{name}.sh", "--dry-run"], text=True, timeout=5)
+            self.assertEqual(out.count("t10-egress"), 1)
+        compile(checks.DENIAL, "denial", "exec")
+        for script in (checks.ONLINE_APT, checks.ONLINE_PIP):
+            subprocess.run(["bash", "-n", "-c", script], check=True)
+
+    def test_denial_needs_silence_and_a_host_drop(self):
+        with patch.object(checks.subprocess, "run") as run, patch.object(checks, "packets") as counters:
+            for code, delta, ip, result in [(0, 0, "10.0.0.1", None), (0, 1, "10.0.0.1", True),
+                                             (1, 1, "10.0.0.1", None), (10, 0, "10.0.0.1", None),
+                                             (10, 0, "fd00::1", False), (125, 1, "fd00::1", None)]:
+                counters.side_effect = [0, delta]
+                run.return_value.returncode = code
+                args = (fw, {}, "c", "probe", ip, 80, "tcp")
+                if result is None:
+                    with self.assertRaises(AssertionError):
+                        checks.deny(*args)
+                else:
+                    self.assertIs(checks.deny(*args), result)
+
+    def test_t10_failure_always_deletes_both(self):
+        deleted = []
+        def student(action, sid, *args, **kw):
+            if action == "delete":
+                deleted.append((sid, args))
+            if action == "create" and len(lab.ids) == 2:
+                raise ValueError("second")
+            return dict(id=sid, status="created")
+        with tempfile.TemporaryDirectory() as temp, patch.object(checks, "ROOT", Path(temp)), \
+                patch.object(setup.ops, "dns_servers", return_value=[]), patch.object(fw, "active"), \
+                patch.object(checks, "student", side_effect=student):
+            lab = checks.Lab()
+            try:
+                with self.assertRaisesRegex(ValueError, "second"):
+                    lab.egress()
+            finally:
+                self.assertTrue(lab.clean())
+            self.assertEqual(len(lab.ids), 2)
+            self.assertEqual(deleted, [(sid, ("--yes",)) for sid in reversed(lab.ids)])
 
 
 if __name__ == "__main__":
