@@ -61,8 +61,8 @@ def command(*args, seconds=100, optional=False, label=None):
     return p
 
 
-def student(action, sid, *args):
-    p = command(INFRA / f"student-{action}.sh", sid, *args, "--json", optional=True)
+def student(action, sid, *args, infra=INFRA):
+    p = command("bash", infra / f"student-{action}.sh", sid, *args, "--json", optional=True)
     data = json.loads(p.stdout)
     check(p.returncode == 0, f"{action}: {data.get('error', 'eroare')}")
     return data
@@ -137,6 +137,63 @@ def fill(row, which):
     return f"{reason}, {details}"
 
 
+def inode_fixture(directory):
+    # Private to one test student. No production override flag or shared config edit.
+    for name in ("student.py", "educode.env", "student-create.sh", "student-set-plan.sh"):
+        shutil.copyfile(INFRA / name, directory / name)
+    lines = []
+    for line in (INFRA / "plans.conf").read_text().splitlines():
+        fields = line.partition("#")[0].split()
+        if fields:
+            plan, home, system, _, _ = fields
+            count = {"free": 128, "plus": 512, "pro": 1024}[plan]
+            lines.append(f"{plan} {home} {system} {count} 256")
+    (directory / "plans.conf").write_text("\n".join(lines) + "\n")
+
+
+# Even without enforcement this can create at most 264 one-byte files per project.
+FILL_INODES = """
+import errno, sys
+for i in range(264):
+    try:
+        f = open(f"{sys.argv[1]}-{i}", "xb")
+    except OSError as exc:
+        if exc.errno not in (errno.EDQUOT, errno.ENOSPC):
+            raise
+        print(errno.errorcode[exc.errno])
+        sys.exit(0)
+    with f:
+        f.write(b"x")
+sys.exit(1)
+"""
+
+
+def fill_inodes(row, which):
+    cid = row["container_id"]
+    before = row[which]
+    limit = before["limit_inodes"]
+    check(0 <= before["used_inodes"] < limit <= 256, "Cota de inode de test este nepotrivită.")
+    prefix = ["sudo", "-n"] if which == "sys" else []
+    path = "/var/lib/educode-inode" if which == "sys" else HOME + "/inode"
+    p = command(*DOCKER, "exec", cid, *prefix, "python3", "-ISB", "-c", FILL_INODES, path,
+                seconds=60, optional=True)
+    state = inspect(cid)["State"]
+    after = student("usage", row["id"])
+    current = after[which]
+    used = current["used_inodes"]
+    details = (f"{which} {used}/{limit} inode, {current['used_bytes']}/{current['limit_bytes']} B, "
+               f"activ={state['Running']}, OOM={state['OOMKilled']}")
+    check(p.returncode == 0 and state["Running"] and not state["OOMKilled"],
+          f"Creare fișiere {details}. Exec: {diagnostic(p)}.")
+    reason = p.stdout.strip()
+    check(reason in ("EDQUOT", "ENOSPC"), f"Lipsește eroarea de cotă. {details}")
+    check(after["container_id"] == cid and current["project_id"] == before["project_id"]
+          and current["limit_inodes"] == limit and before["used_inodes"] < used
+          and limit - 2 <= used <= limit and current["used_bytes"] + MIB < current["limit_bytes"],
+          f"{reason}, epuizare de inode neconfirmată. {details}")
+    return after, f"{reason}, {details}."
+
+
 PIP_PROBE = "python3 -m pip config --global get global.break-system-packages | grep -ix true"
 
 # Build in a fresh directory in the guest. No repository, network or cached .deb needed.
@@ -183,11 +240,11 @@ class Lab:
         self.ids = []
         self.notes = []
 
-    def create(self, plan="free", start=True):
+    def create(self, plan="free", start=True, *, infra=INFRA):
         sid = "zz-test-" + secrets.token_hex(10)
         check(not os.path.lexists(ROOT / "students" / sid), "ID de test deja folosit.")
         self.ids.append(sid)
-        row = student("create", sid, plan)
+        row = student("create", sid, plan, infra=infra)
         check(row["status"] == "created", "Containerul nou trebuie să fie oprit.")
         if start:
             row = student("start", sid)
@@ -250,6 +307,44 @@ class Lab:
               "Schimbarea live nu a păstrat containerul și cota sys.")
         guest(cid, 'dd if=/dev/zero of="$HOME/after" bs=1M count=4 conv=fsync',
               label="Scriere după upgrade live")
+
+    def inodes(self):
+        room(4 * MIB)
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp)
+            inode_fixture(fixture)
+            row, peer = self.create(infra=fixture), self.create()
+            sid, cid = row["id"], row["container_id"]
+            started = inspect(cid)["State"]["StartedAt"]
+            check(len({r[k]["project_id"] for r in (row, peer) for k in ("home", "sys")}) == 4,
+                  "Proiecte XFS suprapuse.")
+            for which in ("home", "sys"):
+                row, details = fill_inodes(row, which)
+                self.notes.append(details)
+                if which == "home":
+                    healthy(peer["container_id"])
+                else:
+                    guest(peer["container_id"], "sudo -n touch /var/lib/educode-peer; test -f /var/lib/educode-peer",
+                          label="Scriere de control în sys")
+                control = student("usage", peer["id"])
+                check(control[which]["used_inodes"] > peer[which]["used_inodes"],
+                      f"Scrierea celui de-al doilea elev în {which} nu apare în XFS.")
+                self.notes.append(f"Al doilea elev a creat un fișier în {which} și a rulat comanda de control.")
+
+            after = student("set-plan", sid, "plus", infra=fixture)
+            check(after["container_id"] == cid and after["plan"] == "plus"
+                  and after["home"]["limit_inodes"] > row["home"]["limit_inodes"]
+                  and after["home"]["limit_bytes"] > row["home"]["limit_bytes"]
+                  and all(after["sys"][k] == row["sys"][k] for k in ("project_id", "limit_bytes", "limit_inodes")),
+                  "Schimbarea planului nu a mărit ambele cote home sau a modificat sys.")
+            healthy(cid)
+            final = student("usage", sid)
+            state = inspect(cid)["State"]
+            check(final["container_id"] == cid and state["StartedAt"] == started and state["Running"]
+                  and not state["OOMKilled"] and final["home"]["used_inodes"] > row["home"]["used_inodes"],
+                  "Scrierea în home fără repornire nu a fost confirmată.")
+            self.notes.append(f"Scriere reluată la {final['home']['limit_inodes']} inode în home. "
+                              "Același ID și aceeași oră de pornire, cote sys neschimbate.")
 
     def compat(self):
         row = self.create()
@@ -400,9 +495,10 @@ finally:
                 (ROOT / marker).unlink()
 
 
-TESTS = dict(zip(["t01-gvisor","t02-persistence","t03-sys-quota","t04-home-quota","t05-compat","t06-limits","t07-sparse","t08-isolation-smoke"],
+TESTS = dict(zip(["t01-gvisor", "t02-persistence", "t03-sys-quota", "t04-home-quota", "t05-compat",
+                  "t06-limits", "t07-sparse", "t08-isolation-smoke", "t09-inode-quota"],
                  (Lab.gvisor, Lab.persistence, Lab.system, Lab.home, Lab.compat, Lab.limits,
-                  Lab.sparse, Lab.isolation), strict=True))
+                  Lab.sparse, Lab.isolation, Lab.inodes), strict=True))
 
 
 def image_stats():

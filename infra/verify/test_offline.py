@@ -438,6 +438,72 @@ class Offline(unittest.TestCase):
                     self.assertEqual((row["isoft"], row["ihard"]), (0, 0))
 
 
+class InodeProbe(unittest.TestCase):
+    def test_isolated_small_plan_and_bounded_guest_script(self):
+        source = (INFRA / "plans.conf").read_bytes()
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp)
+            checks.inode_fixture(fixture)
+            for action, plan, count in (("create", "free", 128), ("set-plan", "plus", 512)):
+                row = checks.student(action, "zz-test-demo", plan, "--dry-run", infra=fixture)
+                self.assertEqual((row["home_inodes"], row["sys_inodes"]), (count, 256))
+                self.assertEqual(row["home_bytes"], ops.plans()[plan].home_bytes)
+            p = subprocess.run([sys.executable, "-ISB", "-c", checks.FILL_INODES, fixture / "probe"],
+                               timeout=10, capture_output=True)
+            self.assertEqual(p.returncode, 1)
+            self.assertEqual([f.stat().st_size for f in fixture.glob("probe-*")], [1] * 264)
+        self.assertEqual((INFRA / "plans.conf").read_bytes(), source)
+
+    def test_refusal_needs_xfs_inode_evidence_and_live_container(self):
+        row = dict(id="zz-test-demo", container_id="cid", home=dict(project_id=99, used_inodes=3, limit_inodes=128))
+        current = dict(row["home"], used_inodes=127, used_bytes=4096, limit_bytes=256 * checks.MIB)
+        state = dict(Running=True, OOMKilled=False)
+        p = subprocess.CompletedProcess([], 0, "EDQUOT", "guest text")
+        with patch.object(checks, "command", return_value=p), \
+                patch.object(checks, "inspect", return_value=dict(State=state)), \
+                patch.object(checks, "student", return_value=dict(container_id="cid", home=current)):
+            for reason in ("ENOSPC", "EDQUOT"):
+                p.stdout = reason
+                self.assertIn(reason, checks.fill_inodes(row, "home")[1])
+            for drift in (dict(used_inodes=4), dict(used_inodes=129), dict(project_id=98),
+                          dict(limit_inodes=129), dict(used_bytes=current["limit_bytes"])):
+                with patch.dict(current, drift), self.assertRaises(AssertionError):
+                    checks.fill_inodes(row, "home")
+            for drift in (dict(Running=False), dict(OOMKilled=True)):
+                with patch.dict(state, drift), self.assertRaises(AssertionError):
+                    checks.fill_inodes(row, "home")
+            p.stdout = "EDQUOT\n## guest text"
+            with self.assertRaises(AssertionError) as caught:
+                checks.fill_inodes(row, "home")
+            self.assertNotIn("guest text", str(caught.exception))
+
+    def test_t09_registration_and_cleanup_after_failure(self):
+        name = "t09-inode-quota"
+        for script in (name, "run-all"):
+            out = subprocess.check_output([INFRA / "verify" / f"{script}.sh", "--dry-run"], text=True, timeout=5)
+            self.assertEqual(out.count(name), 1)
+        deleted = []
+        def student(action, sid, *args, **kwargs):
+            if action == "delete":
+                deleted.append((sid, args))
+                return {}
+            return dict(id=sid, container_id=sid, status="created" if action == "create" else "running",
+                        home=dict(project_id=sid + "h"), sys=dict(project_id=sid + "s"))
+        with tempfile.TemporaryDirectory() as temp, patch.object(checks, "ROOT", Path(temp)), \
+                patch.object(checks, "room"), patch.object(checks, "student", side_effect=student), \
+                patch.object(checks, "inspect", return_value=dict(State=dict(StartedAt="before"))), \
+                patch.object(checks, "fill_inodes", side_effect=AssertionError("stop")):
+            lab = checks.Lab()
+            try:
+                with self.assertRaisesRegex(AssertionError, "stop"):
+                    checks.TESTS[name](lab)
+            finally:
+                self.assertTrue(lab.clean())
+            self.assertEqual(len(lab.ids), 2)
+            self.assertTrue(all(sid.startswith("zz-test-") for sid in lab.ids))
+            self.assertEqual(deleted, [(sid, ("--yes",)) for sid in reversed(lab.ids)])
+
+
 class InodeQuotas(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
