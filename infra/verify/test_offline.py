@@ -1,5 +1,6 @@
 """Run with python3 -IB infra/verify/test_offline.py. No host configuration."""
 import copy
+from contextlib import ExitStack
 import importlib.util
 import json
 import os
@@ -50,6 +51,18 @@ class ProjectQuotas:
         if "-i" in fields:
             return f"#{pid} {row['used_inodes']} {row['isoft']} {row['ihard']} 00 [------]"
         return f"#{pid} {row['used_bytes'] // 1024} 0 {row['bhard'] // 1024} 00 [------]"
+
+
+def container_config(home, network):
+    return dict(Config=dict(User="student"), NetworkSettings=dict(Networks={network: {}}),
+                Mounts=[dict(Type="bind", Source=str(home), Destination=ops.TARGET,
+                             RW=True, Propagation="rprivate")],
+                GraphDriver=dict(Data=dict(UpperDir=str(ops.ROOT / "docker/overlay2/layer/diff"))),
+                HostConfig=dict(Mounts=[dict(Type="bind", Source=str(home), Target=ops.TARGET)],
+                                Runtime="runsc", Privileged=False, AutoRemove=False,
+                                NetworkMode=network, StorageOpt={"size": "536870912"},
+                                CpuQuota=50000, CpuPeriod=100000, Memory=536870912, MemorySwap=536870912,
+                                PidsLimit=256, Ulimits=[dict(Name="nofile", Soft=1024, Hard=1024)]))
 
 
 class Offline(unittest.TestCase):
@@ -292,6 +305,36 @@ class Offline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ops.parse_report(text)
 
+    def test_inode_plan_syntax_bounds_and_order(self):
+        sizes = ops.plans()
+        self.assertEqual([sizes[p].home_inodes for p in ("free", "plus", "pro")], [50000, 500000, 2000000])
+        self.assertEqual({s.sys_inodes for s in sizes.values()}, {200000})
+        config = "free 1M 1G 1 999999999\nplus 2M 1G 2 999999999\npro 3M 1G 3 999999999\n"
+        with patch.object(Path, "read_text", return_value=config) as read:
+            self.assertEqual(ops.plans()["free"].home_inodes, 1)
+            for value in ("", "0", "01", "-1", "+1", "2k", "2.0", "1_000", "1000000000", "1 5"):
+                read.return_value = config.replace("3M 1G 3", f"3M 1G {value}")
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    ops.plans()
+            for bad in ("1 999999999", "4 999999999", "2 500", "2 0", "2"):
+                read.return_value = config.replace("2M 1G 2 999999999", "2M 1G " + bad)
+                with self.subTest(row=bad), self.assertRaises(ValueError):
+                    ops.plans()
+
+    def test_numeric_inode_report_must_match_requested_project(self):
+        row = ops.parse_report("#7 12 50 50 00 [------]", inodes=True)[7]
+        self.assertEqual(row, dict(project_id=7, used_inodes=12, soft_inodes=50, limit_inodes=50))
+        for bad in ("", "7 1 50", "7 -1 50 50", "7 1 0k 50", "7 1 50 50K", "##7 1 50 50",
+                    "8 1 50 50", "7 1 50 50\n8 1 50 50", "7 1 50 50\n#7 1 50 50"):
+            with self.subTest(row=bad), patch.object(ops, "quota", side_effect=["7 4 0 512", bad]), \
+                    self.assertRaises(ValueError):
+                ops.usage(7)
+
+    def test_inode_only_project_is_reserved(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(ops, "STUDENTS", Path(temp)), \
+                patch.object(ops, "quota", side_effect=["#7 4 0 512", "#100000000 0 40 40"]):
+            self.assertEqual(ops.allocate(), ops.MIN_HOME + 1)
+
     def test_project_collision(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(ops, "STUDENTS", Path(temp)), \
                 patch.object(ops, "quota", return_value="#100000000 4 0 0 00 [-]"):
@@ -306,15 +349,7 @@ class Offline(unittest.TestCase):
 
     def test_policy_and_drift(self):
         home = ops.STUDENTS / "demo" / "home"
-        c = dict(Config=dict(User="student"), NetworkSettings=dict(Networks={"bridge-demo": {}}),
-                 Mounts=[dict(Type="bind", Source=str(home), Destination=ops.TARGET,
-                              RW=True, Propagation="rprivate")],
-                 GraphDriver=dict(Data=dict(UpperDir=str(ops.ROOT / "docker/overlay2/layer/diff"))),
-                 HostConfig=dict(Mounts=[dict(Type="bind", Source=str(home), Target=ops.TARGET)],
-                                 Runtime="runsc", Privileged=False, AutoRemove=False,
-                                 NetworkMode="bridge-demo", StorageOpt={"size": "536870912"},
-                                 CpuQuota=50000, CpuPeriod=100000, Memory=536870912, MemorySwap=536870912,
-                                 PidsLimit=256, Ulimits=[dict(Name="nofile", Soft=1024, Hard=1024)]))
+        c = container_config(home, "bridge-demo")
         with patch.object(ops, "safe_dir"), patch.object(ops, "project", return_value=7) as proj:
             self.assertEqual(ops.check_policy(c, "bridge-demo", home, 536870912), 7)
             for key, value in [("Privileged", True), ("Runtime", "runc"), ("AutoRemove", True),
@@ -401,6 +436,117 @@ class Offline(unittest.TestCase):
                 self.assertFalse(a.base.exists())
                 for row in (quota.home, quota.system):
                     self.assertEqual((row["isoft"], row["ihard"]), (0, 0))
+
+
+class InodeQuotas(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        enter = stack.enter_context
+        root = Path(enter(tempfile.TemporaryDirectory()))
+        enter(patch.object(ops, "STUDENTS", root))
+        enter(patch.object(ops, "safe_dir"))
+        enter(patch.object(ops.Student, "bridge"))
+        self.docker = enter(patch.object(ops, "docker"))
+        self.quota = ProjectQuotas()
+        enter(patch.object(ops, "quota", side_effect=self.quota))
+        self.free, self.plus = ops.plans()["free"], ops.plans()["plus"]
+        self.quota.home.update(bhard=self.plus.home_bytes, isoft=self.plus.home_inodes, ihard=self.plus.home_inodes)
+        self.quota.system.update(isoft=self.plus.sys_inodes, ihard=self.plus.sys_inodes)
+        a = self.student = ops.Student("demo")
+        a.home.mkdir(parents=True)
+        a.data = {}
+        a.save(id=a.sid, plan="plus", original="plus", phase="ready", project=ops.MIN_HOME, sys_project=7,
+               home=self.plus.home_bytes, sys=self.plus.sys_bytes, home_inodes=self.plus.home_inodes,
+               sys_inodes=self.plus.sys_inodes, image="img", instance="instance", container="cid")
+        self.container = container_config(a.home, a.network)
+        self.container.update(Image="img", Id="cid", State=dict(Status="created", Running=False))
+        self.container["Config"]["Labels"] = {**a.labels, "educode.plan": "plus"}
+        enter(patch.object(ops, "lookup", return_value=self.container))
+        self.upper = 7
+        enter(patch.object(ops, "project", side_effect=lambda path: ops.MIN_HOME if path == a.home else self.upper))
+
+    def test_usage_list_and_object_include_measured_counts(self):
+        with patch.dict(os.environ, EDUCODE_LOCK=str(ops.STUDENTS / ".lock")), \
+                patch.object(ops.os, "geteuid", return_value=0), patch.object(ops.os, "umask"), \
+                patch.object(ops, "host_check"):
+            single = json.loads(json.dumps(ops.main("usage", ["demo", "--json"])))
+            all_rows = json.loads(json.dumps(ops.main("usage", ["--json"])))
+        self.assertEqual(all_rows, [single])
+        self.assertEqual(single, dict(id="demo", container_id="cid", status="created", plan="plus",
+                                     initial_plan="plus", home=dict(project_id=ops.MIN_HOME, used_bytes=4096,
+                                         limit_bytes=self.plus.home_bytes, used_inodes=3, limit_inodes=500000),
+                                     sys=dict(project_id=7, used_bytes=8192, limit_bytes=self.plus.sys_bytes,
+                                              used_inodes=7, limit_inodes=200000)))
+
+    def refused_start(self):
+        with self.assertRaises(ValueError):
+            self.student.operate("start", None, None)
+        self.docker.assert_not_called()
+        self.assertFalse(self.quota.writes)
+
+    def test_start_rejects_missing_or_drifting_limits_on_either_project(self):
+        for row in (self.quota.home, self.quota.system):
+            for drift in (dict(isoft=0), dict(ihard=0), dict(isoft=0, ihard=0), dict(isoft=5),
+                          dict(ihard=5), dict(isoft=5, ihard=5), dict(bhard=0), dict(bhard=1024)):
+                with self.subTest(drift=drift), patch.dict(row, drift):
+                    self.refused_start()
+        for key in ("home_inodes", "sys_inodes", "sys_project"):
+            with patch.dict(self.student.data):
+                del self.student.data[key]
+                self.refused_start()
+
+    def test_start_rejects_overlapping_or_reassigned_upper_project(self):
+        for self.upper in (ops.MIN_HOME, ops.MIN_HOME + 1, 0, 8):
+            self.refused_start()
+
+    def test_no_sys_write_to_another_students_project(self):
+        other = ops.STUDENTS / "other"
+        other.mkdir()
+        ops.atomic(other / "state.json", dict(id="other", project=ops.MIN_HOME + 1, sys_project=7))
+        with self.assertRaisesRegex(ValueError, "altui elev"):
+            self.student.init_system_quota()
+        self.assertFalse(self.quota.writes)
+
+    def test_lowering_either_limit_below_usage_or_changing_sys_is_refused(self):
+        for used in (dict(used_inodes=self.free.home_inodes + 1), dict(used_bytes=self.free.home_bytes + 1024)):
+            with patch.dict(self.quota.home, used), self.assertRaisesRegex(ValueError, "Consumul"):
+                self.student.change("free", self.free)
+        for changed in (self.free._replace(sys_inodes=100), self.free._replace(sys_bytes=checks.MIB)):
+            with self.assertRaisesRegex(ValueError, "sys"):
+                self.student.change("free", changed)
+        self.assertEqual(ops.Student("demo").data["phase"], "ready")
+        self.assertFalse(self.quota.writes)
+
+    def test_retry_rechecks_usage_and_pending_inode_target(self):
+        with patch.object(self.student, "set_quota", side_effect=OSError), self.assertRaises(OSError):
+            self.student.change("free", self.free)
+        a = ops.Student("demo")
+        self.assertEqual(a.data["pending_inodes"], self.free.home_inodes)
+        with self.assertRaisesRegex(ValueError, "Reia"):
+            a.change("free", self.free._replace(home_inodes=self.free.home_inodes + 1))
+        self.quota.home["used_inodes"] = self.free.home_inodes + 1
+        with self.assertRaisesRegex(ValueError, "Consumul"):
+            a.change("free", self.free)
+        self.assertFalse(self.quota.writes)
+        self.quota.home["used_inodes"] -= 1
+        self.assertEqual(a.change("free", self.free)["home"]["limit_inodes"], self.free.home_inodes)
+
+    def test_retry_after_xfs_write_before_final_state(self):
+        atomic = ops.atomic
+        def interrupt(path, data):
+            if data["phase"] == "ready":
+                raise OSError
+            atomic(path, data)
+        with patch.object(ops, "atomic", side_effect=interrupt), self.assertRaises(OSError):
+            self.student.change("free", self.free)
+        a = ops.Student("demo")
+        self.assertEqual(a.data["phase"], "changing")
+        with self.assertRaisesRegex(ValueError, "incompletă"):
+            a.operate("start", None, None)
+        self.assertEqual(a.change("free", self.free)["plan"], "free")
+        self.assertEqual(ops.Student("demo").data["home_inodes"], self.free.home_inodes)
+        self.assertEqual(len(self.quota.writes), 1)
 
 
 if __name__ == "__main__":
