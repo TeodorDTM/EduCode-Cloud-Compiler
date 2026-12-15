@@ -1,6 +1,7 @@
 """Bounded checks for a dedicated local test host. Never store guest output."""
 import datetime
 import fcntl
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -235,6 +236,135 @@ def pid_result(p, events, kills):
     return passed, f"copii={count}, rezultat={reason}, exec={p.returncode}, Δpids.events.max={events}, Δoom_kill={kills}"
 
 
+# Exit 0 only for a silent drop. A refusal proves the destination responded.
+# Exit 10 is reserved for IPv6 with no usable stack or route.
+DENIAL = r"""
+import errno, ipaddress, socket, sys
+ip, port, proto = sys.argv[1:]
+addr = ipaddress.ip_address(ip)
+v6 = addr.version == 6
+try:
+    with socket.socket(socket.AF_INET6 if v6 else socket.AF_INET,
+                       socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM) as sock:
+        sock.settimeout(0.7)
+        target = (ip, int(port))
+        if v6 and (addr.is_link_local or addr.is_multicast):
+            target = (ip, int(port), 0, socket.if_nametoindex("eth0"))
+        if proto == "tcp":
+            sock.connect(target)
+        else:
+            # Standard A question for pypi.org, or a single multicast datagram.
+            data = (bytes.fromhex("010201000001000000000000") + b"\x04pypi\x03org\0\0\x01\0\x01"
+                    if port == "53" else b"educode")
+            sock.sendto(data, target)
+            sock.recv(512)
+except TimeoutError:
+    sys.exit(0)
+except OSError as err:
+    if v6 and err.errno in (errno.ENETUNREACH, errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL):
+        sys.exit(10)
+    sys.exit(2)
+sys.exit(1)
+"""
+
+ONLINE_APT = """
+sudo -n apt-get -o Acquire::Retries=1 -o APT::Update::Error-Mode=any update
+sudo -n apt-get clean
+sudo -n apt-get -y --reinstall --no-install-recommends install hello
+hello
+"""
+
+ONLINE_PIP = """
+dir=$(mktemp -d)
+python3 -m pip --isolated --disable-pip-version-check download --no-cache-dir --no-deps \
+    --only-binary=:all: --index-url https://pypi.org/simple --dest "$dir" idna==3.10
+test -s "$dir/idna-3.10-py3-none-any.whl"
+"""
+
+
+def endpoints(row):
+    cid = row["container_id"]
+    check(re.fullmatch("[0-9a-f]{64}", cid), "ID de container invalid.")
+    network, = inspect(cid)["NetworkSettings"]["Networks"].values()
+    return tuple(str(ipaddress.IPv4Address(network[k])) for k in ("IPAddress", "Gateway"))
+
+
+def destinations(fw, policy, gateway, peer):
+    routes = json.loads(command("ip", "-j", "-4", "route", "show", "default").stdout)
+    lan = next((r["gateway"] for r in routes if "gateway" in r), None)
+    check(lan, "Lipsește un gateway LAN IPv4 pentru probă.")
+    default, = json.loads(command(*DOCKER, "network", "inspect", "bridge").stdout)
+    subnet = next(ipaddress.IPv4Network(c["Subnet"]) for c in default["IPAM"]["Config"] if ":" not in c["Subnet"])
+    check(subnet.num_addresses >= 4, "Rețeaua Docker implicită este prea mică.")
+    public = sorted(fw.answers(policy["dns"][0], "example.org", fw.directly_connected()))[0]
+    other = next(ip for ip in ("9.9.9.9", "8.8.8.8", "1.1.1.1", "8.8.4.4") if ip not in policy["dns"])
+    probes = [
+        ("gateway elev", gateway, 80, "tcp"), ("LAN", lan, 443, "tcp"),
+        ("vecin", peer, 80, "tcp"), ("alt bridge Docker", str(subnet[-2]), 80, "tcp"),
+        ("metadata", "169.254.169.254", 80, "tcp"), ("link-local", "169.254.1.1", 80, "tcp"),
+        ("RFC1918 10/8", "10.0.0.1", 443, "tcp"), ("RFC1918 172/12", "172.16.0.1", 443, "tcp"),
+        ("RFC1918 192/16", "192.168.0.1", 443, "tcp"), ("public example.org", public, 443, "tcp"),
+        ("DNS neaprobat UDP", other, 53, "udp"), ("DNS neaprobat TCP", other, 53, "tcp"),
+        ("alt port DNS aprobat", policy["dns"][0], 853, "tcp"),
+        ("multicast IPv4", "224.0.0.1", 9999, "udp"),
+        ("IPv6 public", "2606:4700:4700::1111", 443, "tcp"),
+        ("metadata IPv6", "fd00:ec2::254", 80, "tcp"), ("ULA", "fd12::1", 443, "tcp"),
+        ("link-local IPv6", "fe80::1", 80, "tcp"), ("multicast IPv6", "ff02::1", 9999, "udp"),
+    ]
+    host = set()
+    for interface in json.loads(command("ip", "-j", "address", "show").stdout):
+        for row in interface.get("addr_info", []):
+            ip = ipaddress.ip_address(row["local"])
+            if not ip.is_loopback and not ip.is_unspecified:
+                host.add(str(ip))
+    check(gateway in host and peer not in host and public not in host, "Adresele celor două rețele nu se confirmă.")
+    return probes + [("gazdă", ip, 443, "tcp") for ip in sorted(host)]
+
+
+def packets(fw, policy, verdict, group=None):
+    total = 0
+    for row in fw.verify(policy):
+        expr = row.get("rule", {}).get("expr", [])
+        if group and f"@{group}" not in json.dumps(expr):
+            continue
+        if any(verdict in item for item in expr):
+            total += sum(item["counter"]["packets"] for item in expr if "counter" in item)
+    return total
+
+
+def deny(fw, policy, cid, name, address, port, protocol):
+    ip = ipaddress.ip_address(address)
+    before = packets(fw, policy, "drop")
+    p = subprocess.run([*DOCKER, "exec", cid, "python3", "-ISB", "-c", DENIAL, str(ip), str(port), protocol],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    if ip.version == 6 and p.returncode == 10:
+        return False
+    check(p.returncode == 0, f"{name} — răspuns sau eroare neașteptată (cod {p.returncode}).")
+    check(packets(fw, policy, "drop") > before, f"{name} — lipsește refuzul nft pe gazdă.")
+    return True
+
+
+def egress_round(fw, policy, row, peer, notes, phase):
+    cid = row["container_id"]
+    check(row["dns"] == "configured", "Configurarea DNS a eșuat.")
+    here, gateway = endpoints(row)
+    other, second_gateway = endpoints(peer)
+    check(here != other and gateway != second_gateway, "Cele două rețele nu sunt distincte.")
+    probes = destinations(fw, policy, gateway, other)
+    dropped = sum(deny(fw, policy, cid, *probe) for probe in probes)
+    notes.append(f"{phase} — {dropped} refuzuri cu contor nft, {len(probes) - dropped} probe IPv6 fără rută/stivă. "
+                 "Gazdă, gateway, LAN, vecin, Docker, RFC1918, link-local, metadata, multicast, "
+                 "internet neaprobat, DNS TCP/UDP și port alternativ.")
+    for group, label, script, seconds in [
+            ("resolvers", "DNS aprobat", "timeout 20 getent ahostsv4 pypi.org >/dev/null", 25),
+            ("apt4", "APT update și instalare hello", ONLINE_APT, 240),
+            ("pip4", "pip download idna", ONLINE_PIP, 120)]:
+        before = packets(fw, policy, "return", group)
+        guest(cid, script, seconds=seconds, label=label)
+        check(packets(fw, policy, "return", group) > before, f"{label} — lipsește traficul permis în nft.")
+        notes.append(f"{phase} — {label} reușit.")
+
+
 class Lab:
     def __init__(self):
         self.ids = []
@@ -257,6 +387,30 @@ class Lab:
             except Exception:
                 self.notes.append(f"Curățare eșuată pentru {sid}.")
         return not any(note.startswith("Curățare") for note in self.notes)
+
+    def egress(self):
+        sys.path.insert(0, str(INFRA))
+        import egress as fw
+        import student as ops
+
+        servers = ops.dns_servers()
+        before = fw.active(servers)
+        first, second = self.create(), self.create()
+        policy = fw.active(servers)
+        check(before["token"] == policy["token"] and
+              len(set(policy["networks"]) - set(before["networks"])) == 2,
+              "Cele două rețele noi nu au fost înregistrate automat.")
+        self.notes.append("Filtru activ înainte de crearea celor doi elevi.")
+        egress_round(fw, policy, first, second, self.notes, "Primul elev")
+        egress_round(fw, policy, second, first, self.notes, "Al doilea elev")
+        cid, sid = first["container_id"], first["id"]
+        started = inspect(cid)["State"]["StartedAt"]
+        student("stop", sid)
+        check(not inspect(cid)["State"]["Running"], "Oprire eșuată.")
+        after = student("start", sid)
+        check(cid == after["container_id"] and started != inspect(cid)["State"]["StartedAt"],
+              "Nu s-a repornit același container.")
+        egress_round(fw, policy, after, second, self.notes, "După stop/start")
 
     def gvisor(self):
         cid = self.create()["container_id"]
@@ -496,9 +650,9 @@ finally:
 
 
 TESTS = dict(zip(["t01-gvisor", "t02-persistence", "t03-sys-quota", "t04-home-quota", "t05-compat",
-                  "t06-limits", "t07-sparse", "t08-isolation-smoke", "t09-inode-quota"],
+                  "t06-limits", "t07-sparse", "t08-isolation-smoke", "t09-inode-quota", "t10-egress"],
                  (Lab.gvisor, Lab.persistence, Lab.system, Lab.home, Lab.compat, Lab.limits,
-                  Lab.sparse, Lab.isolation, Lab.inodes), strict=True))
+                  Lab.sparse, Lab.isolation, Lab.inodes, Lab.egress), strict=True))
 
 
 def image_stats():
@@ -533,7 +687,8 @@ def main():
         return 2
     lock = os.open(HERE, os.O_DIRECTORY)
     fcntl.flock(lock, fcntl.LOCK_EX)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda number, _: sys.exit(128 + number))
     lines = ["# EduCode · verificare locală", "", datetime.datetime.now().astimezone().isoformat(), ""]
     if name != "run-all" and (HERE / "RESULTS.md").is_file() and not (HERE / "RESULTS.md").is_symlink():
         lines.insert(0, (HERE / "RESULTS.md").read_text() + "\n")
@@ -556,12 +711,15 @@ def main():
         except Exception as error:
             lab.notes.append(f"Eroare locală în verificare ({type(error).__name__}).")
         finally:
+            # Defer interrupt signals until both deletions and the report have completed.
+            blocked = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP})
             success = lab.clean() and success
             status = "ran: passed" if success else "ran: failed"
             failed |= not success
             print(test, status, flush=True)
             lines.extend([f"## {test} — {status}", "", *lab.notes, ""])
             write_report(lines)
+            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
     return int(failed)
 
 
