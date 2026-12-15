@@ -127,3 +127,24 @@ git log --oneline dd6b788..educode-stage1
 ```
 
 Backendul și frontendul au rămas neschimbate. Filtrarea de ieșire, criptarea, serviciul Docker separat și oprirea la inactivitate rămân în afara etapei. Cotele configurate limitează spațiul în octeți. Pentru sarcina 06 mai trebuie limite și probe pentru numărul de inode. Vezi [INTEGRARE.md](../docker/INTEGRARE.md).
+
+## Supliment · sarcina 06 · R3 · cote de inode
+
+Rezultatul istoric de 8/8 de mai sus precedă această modificare. Pe ramura `inode-quotas`, pornită din `stage1` la `f47a379`, infrastructura aplică limite de spațiu și inode pentru home și pentru proiectul XFS al stratului inscriptibil. Valorile **PLACEHOLDER** sunt 50 000, 500 000 și 2 000 000 de inode pentru home și 200 000 pentru sys. Configurația daemonului, imaginea, structura stocării și aplicația web au rămas neschimbate.
+
+Pornirea cere ambele proiecte înregistrate și cote confirmate în XFS, cu `isoft` și `ihard` egale și pozitive. Stările vechi fără aceste metadate nu se migrează automat. Schimbarea planului păstrează sys și salvează atomic ambele limite home solicitate înainte de aplicare. După o întrerupere, repetarea comenzii verifică din nou consumul. Raportarea JSON include `used_inodes` și `limit_inodes` în ambele spații.
+
+| Verificare pentru versiunea cu inode | Stare | Detalii |
+|---|---|---|
+| Preflight | ran: passed | Inventar local. CLI Docker, runsc, XFS cu prjquota, I/O direct și xfsprogs disponibile. API-ul Docker refuză accesul, montarea este doar pentru citire și NoNewPrivs este activ. |
+| `bash -n` și `shellcheck -x` | ran: passed | 21 de scripturi shell, plus verificarea sintaxei pentru `educode.env`. |
+| `python3 -IB infra/verify/test_offline.py -v` | ran: passed | 34/34, inclusiv cele 21 de teste anterioare. Rapoarte numerice, limite lipsă sau modificate, coliziuni, consum peste noua cotă, reluare înainte și după scrierea XFS, răspunsuri JSON și probă limitată. |
+| t09 și suita cu `--dry-run` | ran: passed | Selecția individuală și înregistrarea o singură dată în lista celor nouă teste. |
+| t01–t08 cu noile cote | written, not run | Este necesară o nouă rulare pe gazda de laborator. |
+| t09-inode-quota | written, not run | Epuizarea reală a ambelor cote de inode și revenirea fără repornire necesită Docker și XFS cu drept de scriere. |
+
+### De verificat pe laptop
+
+Rulează [proba individuală și apoi suita completă](README.md#actualizare-pe-laptopul-configurat). Păstrează secțiunea t09 din prima rulare și raportul complet din a doua. Proba individuală folosește doi elevi fictivi, limite temporare de 128/256 de inode pentru primul și cel mult 264 de încercări pe proiect. Confirmă că fișierele create prin runsc în `/var/lib` se contabilizează pe proiectul `UpperDir`, că Docker păstrează limitele la pornire și că al doilea elev poate salva și rula după fiecare refuz.
+
+Testele offline simulează întreruperea schimbării planului. Scrierile concurente în timpul reducerii, recuperarea după o oprire necontrolată a gazdei și verificarea pe Ubuntu Server rămân de testat separat.

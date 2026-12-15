@@ -6,10 +6,12 @@ Etapa 1 se testează pe o gazdă locală dedicată, fără elevi sau date reale.
 
 ## Actualizare pe laptopul configurat
 
-Pe laptopul Kubuntu, [toate cele opt teste au trecut](REPORT-STAGE1.md#ultima-execuție-reală) pe 15 decembrie 2026. Au rămas două avertismente de compatibilitate în t05. Dacă preflight confirmă `--overlay2=none`, `--allow-suid=true`, XFS cu `prjquota` și I/O direct activ, poți reproduce verificarea fără reconfigurare sau build nou. Păstrează conexiunea la internet pentru t05.
+Pe laptopul Kubuntu, [t01–t08 au trecut](REPORT-STAGE1.md#ultima-execuție-reală) pe 15 decembrie 2026, înainte de introducerea cotelor de inode. Au rămas două avertismente de compatibilitate în t05. **Versiunea cu t09 a fost verificată doar offline.** Pe laptopul deja configurat nu este necesară repornirea Docker sau reconstruirea imaginii. Păstrează conexiunea la internet pentru t05. Proba individuală adaugă o secțiune la raport. Suita completă înlocuiește raportul, deci păstrează o copie a secțiunii t09 înainte de a continua.
 
 ```bash
 cd /home/teodor/EduCode
+sudo ./infra/verify/t09-inode-quota.sh
+sed -n '/^## t09-inode-quota/,$p' infra/verify/RESULTS.md
 sudo ./infra/verify/run-all.sh
 cat infra/verify/RESULTS.md
 ```
@@ -101,11 +103,22 @@ sudo ./infra/student-stop.sh demo-01 --json
 sudo ./infra/student-delete.sh demo-01 --yes --json
 ```
 
-- ID permis `^[a-z0-9][a-z0-9_-]{0,31}$`. Folosește identificatori opaci. Planurile **PLACEHOLDER** sunt `free` 256 MiB, `plus` 2 GiB și `pro` 8 GiB. Toate au `sys` 512 MiB. Unitățile `M` și `G` sunt binare.
-- La creare, `edu_<id>` rămâne oprit. Repetarea comenzii cu planul curent păstrează starea. Docker fixează imaginea și eticheta `educode.plan` la creare. Planul activ se citește din `students/<id>/state.json`, scris atomic în afara montării. Schimbarea planului modifică direct limita XFS pentru home. O reducere sub consumul observat se refuză. După întrerupere, repetă aceeași comandă.
-- `student-usage.sh --json` livrează o listă. Cu ID livrează un obiect cu `id`, `container_id`, `status`, `plan`, `initial_plan`, `home` și `sys`. Fiecare cotă conține `project_id`, `used_bytes` și `limit_bytes` măsurate din XFS. Erorile au cod nenul și câmpul `error`. De exemplu, verifică `sudo ./infra/student-usage.sh demo-01 --json | jq '.home'` înainte de ștergere.
-- Directorul `students` este privat. Contorul `.next` pornește la 100000000, operațiile sunt serializate prin `flock` și ID-urile deja raportate sunt sărite. `sys` se verifică prin proiectul XFS al `UpperDir`. O limită absentă, un proiect sys în intervalul home sau o montare neașteptată blochează pornirea.
-- Păstrarea datelor durează până la ștergerea explicită. `--yes` elimină ireversibil containerul, rețeaua, home, cota home și metadatele administrate, după verificarea identității. Imaginea comună rămâne. Nu există ștergere garantată la nivelul blocurilor, politică de backup sau criptare în această etapă.
+Folosește identificatori opaci care respectă `^[a-z0-9][a-z0-9_-]{0,31}$`. Valorile din [plans.conf](plans.conf) sunt **PLACEHOLDER**.
+
+| Plan | Spațiu home | Inode home | Spațiu sys | Inode sys |
+|---|---:|---:|---:|---:|
+| free | 256 MiB | 50 000 | 512 MiB | 200 000 |
+| plus | 2 GiB | 500 000 | 512 MiB | 200 000 |
+| pro | 8 GiB | 2 000 000 | 512 MiB | 200 000 |
+
+În fișier, cele două coloane de spațiu preced cele două coloane de inode. Unitățile `M` și `G` sunt binare. Pentru inode scrie între 1 și 9 cifre zecimale, fără zero inițial, separatori sau sufix. Ambele cote home cresc strict de la free la pro. Cele două cote sys rămân identice în toate planurile. Directoarele și fișierele goale consumă și ele inode.
+
+- La creare, `edu_<id>` rămâne oprit. Docker fixează imaginea, eticheta `educode.plan` și cota de spațiu sys. Scriptul verifică proiectul XFS al `UpperDir` și limita Docker înainte de a aplica și cota de inode. Pentru fiecare proiect, o singură comandă [xfs_quota](https://man7.org/linux/man-pages/man8/xfs_quota.8.html) stabilește `bhard` și limitele egale `isoft` și `ihard`. Scriptul recitește limitele din XFS.
+- Planul activ, proiectele și limitele se păstrează în `students/<id>/state.json`, scris atomic în afara montării. Repetarea creării cu planul curent păstrează starea. `student-set-plan.sh` modifică ambele cote home fără repornire. Refuză reducerea sub consumul observat în octeți sau inode. După întrerupere, repetă aceeași comandă cu aceleași limite. Scriptul verifică din nou consumul și acceptă numai perechea veche de limite sau perechea solicitată.
+- `student-usage.sh --json` livrează o listă. Cu ID livrează un obiect cu `id`, `container_id`, `status`, `plan`, `initial_plan`, `home` și `sys`. Fiecare cotă conține `project_id`, `used_bytes`, `limit_bytes`, `used_inodes` și `limit_inodes`. Valorile provin din rapoartele numerice XFS pentru blocuri și inode. Erorile au cod nenul și câmpul `error`.
+- Directorul `students` este privat. Contorul `.next` pornește la 100000000, operațiile sunt serializate prin `flock` și ID-urile deja raportate sunt sărite. Proiectul sys trebuie să fie pozitiv și sub acest prag. Înainte și după pornire se verifică proiectele, moștenirea, montarea și limitele. O abatere după pornire determină oprirea containerului.
+- **Stările vechi fără cote de inode și ID sys blochează pornirea.** Nu există migrare automată. Oprirea și ștergerea explicită rămân disponibile. Folosește elevi fictivi noi pentru verificări.
+- Păstrarea datelor durează până la ștergerea explicită. După verificarea identității, `--yes` eliberează cota de inode sys înainte de eliminarea containerului și șterge ireversibil rețeaua, home, cotele home și metadatele administrate. Imaginea comună rămâne. Nu există ștergere garantată la nivelul blocurilor, politică de backup sau criptare în această etapă.
 
 ## DNS în containerele runsc
 
@@ -126,5 +139,6 @@ Testele folosesc elevi temporari `zz-test-*`. Rulează pe un sistem fără alte 
 - t03 și t04 scriu cel mult cota plus 4 MiB și verifică spațiul liber pe ambele sisteme de fișiere.
 - t05 verifică separat DNS și instalarea online a pachetului Ubuntu `hello`. Ambele sunt obligatorii. Dacă DNS eșuează, verifică și rezolvarea pe gazdă. Incompatibilitățile opționale rămân `WARN`. Probele de rețea pentru instrumentele CTF folosesc doar loopback.
 - t06 verifică mai întâi cgroup v2 și limitează numărul de procese și memoria cerută. t07 cere zece rețele bridge temporare. t08 verifică privilegiile, montarea home, absența socketului și invizibilitatea unui fișier martor al gazdei.
+- t09 folosește o copie temporară privată a configurării pentru primul elev, cu 128 de inode în home și 256 în sys. Încearcă cel mult 264 de fișiere de câte un octet pe proiect. Cere `EDQUOT` sau `ENOSPC`, cel mult două inode rămase, spațiu liber în cota de octeți și container activ fără OOM. După fiecare refuz verifică scrierea și execuția la al doilea elev. Apoi mărește cota home la 512 inode și verifică o nouă scriere, același ID, aceeași oră de pornire și cote sys neschimbate.
 
-Aceste verificări nu autorizează accesul elevilor. Rămân de rezolvat izolarea demonstrată independent, cotele de inode, criptarea, politica de ieșire și separarea serviciului Docker. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).
+Aceste verificări nu autorizează accesul elevilor. Rămân de confirmat aplicarea cotelor de inode pe gazda țintă și izolarea demonstrată independent. Criptarea, politica de ieșire și separarea serviciului Docker țin de etapele următoare. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).
