@@ -159,3 +159,24 @@ Pornirea cere ambele proiecte înregistrate și cote confirmate în XFS, cu `iso
 După creșterea limitei home de la 128 la 512 inode, primul elev a putut crea din nou un fișier. ID-ul containerului, ora de pornire și cotele sys au rămas neschimbate. În t05 au rămas cele două avertismente opționale pentru `nmap SYN` și `tcpdump (lo)`.
 
 Testele offline simulează întreruperea schimbării planului. Scrierile concurente în timpul reducerii, recuperarea după o oprire necontrolată a gazdei și verificarea pe Ubuntu Server rămân de testat separat.
+
+## Supliment · sarcina 05 · R2 · trafic de ieșire
+
+Baza este `inode-quotas` la `82f5a8b`. Rezultatul anterior de 9/9 aparține acelei versiuni. **Nu există încă o rulare pe laptop a filtrului sau a suitei de zece teste.** [Instrucțiunile de verificare și revenire](README.md#filtrarea-traficului-de-ieșire--sarcina-05) sunt pentru o gazdă de laborator, fără elevi sau date reale.
+
+Implementarea folosește un tabel nftables separat și apartenența explicită a bridge-urilor Docker. Verifică traficul înainte de DNAT, spre gazdă și la redirecționare. Refuză IPv6 și permite pentru IPv4 doar excepțiile DNS și seturile de IP-uri și porturi pentru sursele de pachete. Serviciul systemd restaurează tabelul înainte de Docker și actualizează periodic seturile cu expirare. Scripturile înscriu și retrag rețelele și verifică politica la pornire. Imaginea, daemonul Docker, stocarea, formatul JSON, backendul și frontendul au rămas neschimbate.
+
+| Verificare pentru versiunea cu filtru | Stare | Observații |
+|---|---|---|
+| Inventar local | ran: passed | CLI Docker, runsc, nft, ip, dig, systemctl și ShellCheck prezente. API-ul Docker refuză accesul, XFS este montat doar pentru citire, iar socketul Netlink este blocat. |
+| `bash -n` și `shellcheck -x` | ran: passed | 23 de scripturi shell, plus verificarea sintaxei pentru `educode.env`. |
+| `python3 -IB infra/verify/test_offline.py -v` | ran: passed | 50/50, inclusiv cele 34 de teste anterioare. Configurații invalide, generare de reguli, schimbarea adreselor, apartenența bridge-urilor, pornire, simulare, instalare întreruptă, resurse străine, revenire și curățare. Docker, nftables, DNS extern și systemd sunt simulate în aceste teste. |
+| Simulare neprivilegiată și selecție t10 | ran: passed | Previzualizare implicită și explicită. t10 apare o singură dată în fiecare selecție. |
+| `systemd-analyze verify` | ran: failed | Mediul restricționează opțiunile de socket cerute de instrument. Validarea unității pe laptop rămâne necesară. |
+| Simularea cu sudo, `nft --check`, aplicarea și revenirea pe gazdă | not run | Nicio regulă sau unitate nu a fost instalată aici. |
+| t10 individual și suita t01–t10 | not run | Lipsesc probele reale pentru gazdă, vecin, LAN, metadata, alte rețele, multicast, internet, IPv6, DNS, APT și pip. |
+| Restart Docker, reboot, conexiuni ale gazdei și containere independente | not run | Verifică separat persistența, SSH și traficul din afara rețelelor elevilor. |
+
+t10 cere doi elevi noi, repetă probele pentru amândoi și reia verificarea primului după stop/start. Un port închis sau o eroare Docker nu constituie dovadă de filtrare. Se cer contoare nft, iar lipsa unei rute sau stive IPv6 este raportată distinct. Raportul istoric local `infra/verify/RESULTS.md` nu a fost regenerat sau versionat.
+
+**Limite.** Trebuie confirmată trecerea traficului runsc prin bridge-ul verificat. Seturile pe IP și port nu diferențiază domeniile de pe o adresă comună, iar DNS aprobat nu limitează conținutul întrebărilor. Configurația surselor rămâne **PLACEHOLDER**. Acceptarea R2, validarea independentă a izolării, criptarea și testele pe server rămân deschise.
