@@ -282,6 +282,50 @@ def locked():
         os.close(fd)
 
 
+def membership(ref, add):
+    # The caller also holds the student lock. A new endpoint cannot be started
+    # until both the durable snapshot and the live set agree.
+    bridge_name(ref)
+    with locked() as policy:
+        restore(policy)
+        ids = set(policy["networks"])
+        if (ref in ids) == add:
+            return
+        (ids.add if add else ids.remove)(ref)
+        updated = dict(policy, networks=sorted(ids))
+        names = members(ids)
+        batch = f"flush set {TABLE} students\n"
+        if names:
+            batch += f"add element {TABLE} students {{ {names} }}\n"
+        save(updated)
+        try:
+            nft(batch)
+        except BaseException:
+            save(policy)
+            raise
+        verify(updated)
+
+
+def active(servers, ref=None):
+    require(os.path.lexists(BASE), "Lipsește filtrul. Verifică setup-egress.sh --dry-run.")
+    with locked() as policy:
+        require(policy["dns"] == checked_dns(servers), "DNS diferă de politica instalată.")
+        require(ref is None or ref in policy["networks"], "Rețea neînregistrată în filtru.")
+        run("systemctl", "is-active", "--quiet", UNIT)
+        verify(policy)
+        return policy
+
+
+def status():
+    with locked() as policy:
+        run("systemctl", "is-active", "--quiet", UNIT)
+        rows = verify(policy)
+        counts = {r["set"]["name"]: len(r["set"].get("elem", [])) for r in rows if "set" in r}
+        print(f"Egress activ: {counts['students']} bridge-uri, {counts['resolvers']} DNS, "
+              f"{counts['apt4']} adrese APT, {counts['pip4']} adrese pip.")
+        require(all(counts[k] for k in ("resolvers", "apt4", "pip4")), "Excepții lipsă sau expirate.")
+
+
 def serve():
     # Rebuild a missing table with all exceptions empty, before doing DNS I/O.
     while True:
@@ -295,4 +339,12 @@ def serve():
 
 
 if __name__ == "__main__":
-    serve()
+    if sys.argv[1:] == ["--status"]:
+        try:
+            status()
+        except (ValueError, StopIteration, KeyError, OSError, TypeError, subprocess.SubprocessError):
+            sys.exit("Filtrul nu este confirmat. Verifică setup-egress.sh și serviciul educode-egress.")
+    elif Path(__file__).resolve().parent == BASE and len(sys.argv) == 1:
+        serve()
+    else:
+        sys.exit("Folosește setup-egress.sh.")

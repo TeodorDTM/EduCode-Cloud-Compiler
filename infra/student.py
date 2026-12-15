@@ -390,6 +390,7 @@ class Student:
                 and net["Options"].get(ICC) == "false"
                 and set(net.get("Containers") or {}) <= {self.data.get("container")},
                 "Rețea lipsă, partajată sau configurată incorect.")
+        return net
 
     def set_quota(self, size, inodes):
         pid = self.data["project"]
@@ -561,7 +562,7 @@ class Student:
                     "Resurse fără metadate. Ștergerea este blocată.")
         return dict(id=self.sid, status="deleted")
 
-    def operate(self, op, plan, limits):
+    def operate(self, op, plan, limits, *, servers=None):
         if op == "delete":
             return self.delete()
         if op == "create":
@@ -580,7 +581,8 @@ class Student:
         result = self.measure()
         if op == "start" and result["status"] != "running":
             require(result["status"] in ("created", "exited"), "Stare incompatibilă cu pornirea.")
-            servers = dns_servers()
+            if servers is None:
+                servers = dns_servers()
             docker("start", result["container_id"])
             try:
                 result = self.measure()
@@ -590,6 +592,38 @@ class Student:
                 docker("stop", result["container_id"])
                 raise
         return result
+
+
+def managed(student, op, plan, limits):
+    # Import only from the same trusted administration directory under python -I.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import egress
+
+    if op == "start":
+        require(student.data, "Elev inexistent.")
+        net = student.bridge()
+        egress.check_bridge(net)
+        ref = net["Id"]
+        servers = dns_servers()
+        egress.active(servers, ref)
+        result = student.operate(op, plan, limits, servers=servers)
+        try:
+            egress.active(servers, ref)
+        except Exception:
+            student.operate("stop", None, None)
+            raise
+        return result
+
+    ref = (student.data or {}).get("network")
+    result = student.operate(op, plan, limits)
+    if os.path.lexists(egress.BASE):
+        if op == "create":
+            net = student.bridge()
+            egress.check_bridge(net)
+            egress.membership(net["Id"], True)
+        elif op == "delete" and ref:
+            egress.membership(ref, False)
+    return result
 
 
 def main(op, argv):
@@ -612,7 +646,7 @@ def main(op, argv):
         if sid is None:
             return [Student(p.name).operate("usage", None, None)
                     for p in sorted(STUDENTS.iterdir()) if ID.fullmatch(p.name)]
-        return Student(sid).operate(op, plan, limits)
+        return managed(Student(sid), op, plan, limits)
     finally:
         os.close(lock)
         os.close(config_lock)
