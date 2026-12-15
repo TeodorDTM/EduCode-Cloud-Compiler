@@ -595,6 +595,8 @@ class Student:
 
 
 def managed(student, op, plan, limits):
+    if op not in ("start", "create", "delete"):
+        return student.operate(op, plan, limits)
     # Import only from the same trusted administration directory under python -I.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import egress

@@ -895,6 +895,31 @@ class EgressProbe(unittest.TestCase):
                 else:
                     self.assertIs(checks.deny(*args), result)
 
+    def test_t10_both_directions_and_real_restart_required(self):
+        before = fake_policy()
+        after = dict(before, networks=before["networks"] + ["c" * 64, "d" * 64])
+        first = dict(id="zz-test-one", container_id="a" * 64)
+        second = dict(id="zz-test-two", container_id="b" * 64)
+        for started in ("old", "new"):
+            lab = checks.Lab()
+            states = [dict(StartedAt="old"), dict(Running=False), dict(StartedAt=started)]
+            with patch.object(setup.ops, "dns_servers", return_value=before["dns"]), \
+                    patch.object(fw, "active", side_effect=[before, after]), \
+                    patch.object(lab, "create", side_effect=[first, second]), \
+                    patch.object(checks, "student", return_value=first) as student, \
+                    patch.object(checks, "inspect", side_effect=[dict(State=s) for s in states]), \
+                    patch.object(checks, "egress_round") as probe:
+                if started == "old":
+                    with self.assertRaises(AssertionError):
+                        lab.egress()
+                    self.assertEqual(probe.call_count, 2)
+                else:
+                    lab.egress()
+                    self.assertEqual([x.args[2:4] for x in probe.call_args_list],
+                                     [(first, second), (second, first), (first, second)])
+                self.assertEqual([x.args for x in student.call_args_list],
+                                 [("stop", first["id"]), ("start", first["id"])])
+
     def test_t10_failure_always_deletes_both(self):
         deleted = []
         def student(action, sid, *args, **kw):
