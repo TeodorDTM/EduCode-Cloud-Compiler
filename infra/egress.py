@@ -22,7 +22,7 @@ BRIDGE_NAME = "com.docker.network.bridge.name"
 HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 BLOCKED = tuple(map(ipaddress.IPv4Network, (
     "0.0.0.0/8", "10.0.0.0/8", "100.100.100.200/32", "127.0.0.0/8",
-    "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+    "168.63.129.16/32", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
     "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
     "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
 )))
@@ -66,9 +66,15 @@ def bridge_name(network_id):
 
 def check_bridge(net):
     name = bridge_name(net["Id"])
-    require(net["Options"].get(BRIDGE_NAME, name) == name and not net.get("EnableIPv6")
+    require(net["Options"].get(BRIDGE_NAME, name) == name and net.get("EnableIPv6") is False
             and (Path("/sys/class/net") / name / "bridge").is_dir(),
             "Bridge Linux sau configurare IPv6 neașteptată.")
+    config, = net["IPAM"]["Config"]
+    gateway = ipaddress.IPv4Address(config["Gateway"])
+    device, = json.loads(run("ip", "-j", "-4", "address", "show", "dev", name))
+    require(device["ifname"] == name and gateway in ipaddress.IPv4Network(config["Subnet"])
+            and any(row["local"] == str(gateway) for row in device["addr_info"]),
+            "Gateway-ul Docker nu corespunde bridge-ului Linux.")
     return name
 
 
@@ -134,7 +140,18 @@ table {TABLE} {{
 
 def run(*args, data=None, timeout=15):
     p = subprocess.run(args, input=data, capture_output=True, text=True, timeout=timeout)
-    require(p.returncode == 0, f"Comanda {args[0]} {args[1]} a eșuat (cod {p.returncode}).")
+    if p.returncode:
+        reason = ""
+        if args[0] == "nft":
+            line = re.search(r"(?:stdin|/dev/stdin|-):([0-9]{1,6}):", p.stderr)
+            if line:
+                reason = f", linia {line[1]}"
+            for token, label in (("syntax error", "sintaxă"), ("Operation not permitted", "permisiuni"),
+                                 ("not supported", "funcție indisponibilă"), ("File exists", "coliziune")):
+                if token in p.stderr:
+                    reason += ", " + label
+                    break
+        raise ValueError(f"Comanda {args[0]} {args[1]} a eșuat (cod {p.returncode}{reason}).")
     return p.stdout
 
 
@@ -221,15 +238,29 @@ def signature(rows):
     return hashlib.sha256(json.dumps(fixed, sort_keys=True).encode()).hexdigest()
 
 
-def verify(policy):
+def values(rows, name):
+    matches = [r["set"] for r in rows if r.get("set", {}).get("name") == name]
+    require(len(matches) == 1, "Set nft absent sau duplicat.")
+    items = matches[0].get("elem", [])
+    if not isinstance(items, list):
+        items = [items]
+    return [entry["elem"]["val"] if isinstance(entry, dict) else entry for entry in items]
+
+
+def verify(policy, *, sync=False):
     rows = inspect_table(policy)
-    actual = next(r["set"] for r in rows if r.get("set", {}).get("name") == "students")
-    require(signature(rows) == policy["signature"]
-            and sorted(actual.get("elem", [])) == sorted(map(bridge_name, policy["networks"])),
-            "Politica nft sau lista bridge-urilor s-a modificat.")
-    dns = next(r["set"] for r in rows if r.get("set", {}).get("name") == "resolvers")
-    addresses = [entry["elem"]["val"] if isinstance(entry, dict) else entry for entry in dns.get("elem", [])]
-    require(set(addresses) <= set(policy["dns"]), "Resolver neaprobat în nft.")
+    require(signature(rows) == policy["signature"], "Regulile nft s-au modificat.")
+    require(set(values(rows, "resolvers")) <= set(policy["dns"]), "Resolver neaprobat în nft.")
+    expected = sorted(map(bridge_name, policy["networks"]))
+    if sorted(values(rows, "students")) != expected:
+        # A crash can separate durable intent from the kernel transaction.
+        # Only the service and lifecycle updates reconcile it. Start is read-only.
+        require(sync, "Lista bridge-urilor nft s-a modificat.")
+        batch = f"flush set {TABLE} students\n"
+        if expected:
+            batch += f"add element {TABLE} students {{ {members(policy['networks'])} }}\n"
+        nft(batch)
+        return verify(policy)
     return rows
 
 
@@ -269,7 +300,7 @@ def load():
 def restore(policy):
     if not table_exists():
         nft(rules(policy))
-    verify(policy)
+    verify(policy, sync=True)
 
 
 @contextmanager
@@ -287,23 +318,12 @@ def membership(ref, add):
     # until both the durable snapshot and the live set agree.
     bridge_name(ref)
     with locked() as policy:
-        restore(policy)
         ids = set(policy["networks"])
-        if (ref in ids) == add:
-            return
-        (ids.add if add else ids.remove)(ref)
-        updated = dict(policy, networks=sorted(ids))
-        names = members(ids)
-        batch = f"flush set {TABLE} students\n"
-        if names:
-            batch += f"add element {TABLE} students {{ {names} }}\n"
-        save(updated)
-        try:
-            nft(batch)
-        except BaseException:
+        if (ref in ids) != add:
+            (ids.add if add else ids.remove)(ref)
+            policy = dict(policy, networks=sorted(ids))
             save(policy)
-            raise
-        verify(updated)
+        restore(policy)
 
 
 def active(servers, ref=None):
@@ -320,7 +340,7 @@ def status():
     with locked() as policy:
         run("systemctl", "is-active", "--quiet", UNIT)
         rows = verify(policy)
-        counts = {r["set"]["name"]: len(r["set"].get("elem", [])) for r in rows if "set" in r}
+        counts = {k: len(values(rows, k)) for k in ("students", "resolvers", "apt4", "pip4")}
         print(f"Egress activ: {counts['students']} bridge-uri, {counts['resolvers']} DNS, "
               f"{counts['apt4']} adrese APT, {counts['pip4']} adrese pip.")
         require(all(counts[k] for k in ("resolvers", "apt4", "pip4")), "Excepții lipsă sau expirate.")
@@ -344,6 +364,9 @@ if __name__ == "__main__":
             status()
         except (ValueError, StopIteration, KeyError, OSError, TypeError, subprocess.SubprocessError):
             sys.exit("Filtrul nu este confirmat. Verifică setup-egress.sh și serviciul educode-egress.")
+    elif Path(__file__).resolve().parent == BASE and sys.argv[1:] == ["--restore"]:
+        with locked() as installed:
+            restore(installed)
     elif Path(__file__).resolve().parent == BASE and len(sys.argv) == 1:
         serve()
     else:

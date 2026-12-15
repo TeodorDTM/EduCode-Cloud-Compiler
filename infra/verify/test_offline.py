@@ -747,23 +747,45 @@ class EgressPolicy(unittest.TestCase):
     def test_membership_and_interrupted_update(self):
         policy = fake_policy()
         ref = "c" * 64
+        rows = fake_table(policy)
+        policy["signature"] = fw.signature(rows)
+        def apply(batch):
+            for row in rows:
+                if row.get("set", {}).get("name") == "students":
+                    row["set"]["elem"] = list(map(fw.bridge_name, policy["networks"]))
         with patch.object(fw, "locked", side_effect=lambda: nullcontext(policy)), \
-                patch.object(fw, "restore"), patch.object(fw, "verify"), \
-                patch.object(fw, "save") as save, patch.object(fw, "nft") as nft:
+                patch.object(fw, "table_exists", return_value=True), patch.object(fw, "inspect_table", return_value=rows), \
+                patch.object(fw, "save", side_effect=policy.update), patch.object(fw, "nft", side_effect=apply) as nft:
             fw.membership(ref, True)
             self.assertIn("br-cccccccccccc", nft.call_args.args[0])
             self.assertIn("br-bbbbbbbbbbbb", nft.call_args.args[0])
-            policy.update(save.call_args.args[0])
             fw.membership(ref, True)
             nft.assert_called_once()
             nft.side_effect = ValueError()
             with self.assertRaises(ValueError):
                 fw.membership(ref, False)
-            self.assertEqual(save.call_args.args[0], policy)
-            nft.side_effect = None
-            fw.membership(ref, False)
+            self.assertNotIn(ref, policy["networks"])
+            with self.assertRaises(ValueError):
+                fw.verify(policy)
+            nft.side_effect = apply
+            fw.restore(policy)
             self.assertNotIn("br-cccccccccccc", nft.call_args.args[0])
             self.assertIn("br-bbbbbbbbbbbb", nft.call_args.args[0])
+
+    def test_docker_bridge_requires_real_gateway(self):
+        net = dict(Id="a" * 64, Options={}, EnableIPv6=False,
+                   IPAM=dict(Config=[dict(Gateway="172.18.0.1", Subnet="172.18.0.0/16")]))
+        name = "br-aaaaaaaaaaaa"
+        device = dict(ifname=name, addr_info=[dict(local="172.18.0.1")])
+        with patch.object(Path, "is_dir", return_value=True), patch.object(fw, "run") as run:
+            run.return_value = json.dumps([device])
+            self.assertEqual(fw.check_bridge(net), name)
+            for drift in (dict(EnableIPv6=True), dict(Options={fw.BRIDGE_NAME: "docker0"})):
+                with self.assertRaises(ValueError):
+                    fw.check_bridge(dict(net, **drift))
+            run.return_value = json.dumps([dict(device, addr_info=[])])
+            with self.assertRaises(ValueError):
+                fw.check_bridge(net)
 
     def test_cli_gate_before_and_after_start(self):
         who = Mock(data={"network": "b" * 64})

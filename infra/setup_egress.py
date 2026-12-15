@@ -26,6 +26,7 @@ Before=docker.service
 
 [Service]
 Type=simple
+ExecStartPre=/usr/bin/python3 -ISB {fw.BASE}/egress.py --restore
 ExecStart=/usr/bin/python3 -ISB {fw.BASE}/egress.py
 Restart=on-failure
 RestartSec=10
@@ -138,8 +139,8 @@ def install(policy, batch):
         raise
 
 
-def plan(policy, *, preview=False):
-    print("Simulare fără modificări." if preview else "Aplicare.")
+def plan(policy):
+    print("Simulare fără modificări.")
     print("Verific rețelele Docker EduCode oprite, proprietarii, rutele locale și coliziunile.")
     print("DNS UDP/TCP 53:", ", ".join(policy["dns"]))
     for key, hosts in policy["sources"].items():
@@ -151,6 +152,7 @@ def plan(policy, *, preview=False):
     print(SERVICE_TEXT)
     print(f"systemctl daemon-reload\nsystemctl start {fw.UNIT}\nsystemctl is-active --quiet {fw.UNIT}")
     print("Verific înainte cu nft --check -f - și aplic atomic cu nft -f -.")
+    print("Tokenul de proprietate cu zerouri va fi aleatoriu la instalare.")
 
 
 def setup(dry, offline=False):
@@ -159,9 +161,8 @@ def setup(dry, offline=False):
                   networks=[] if offline else inventory())
     fw.validate(policy)
     if offline:
-        plan(policy, preview=True)
+        plan(policy)
         print("Șablon offline. sudo --dry-run completează bridge-urile, rutele și adresele A.")
-        print("Tokenul de proprietate cu zerouri va fi aleatoriu la instalare.")
         print(fw.rules(policy))
         return
     installed = os.path.lexists(fw.BASE)
@@ -182,8 +183,7 @@ def setup(dry, offline=False):
         if installed:
             print("Instalare existentă. Verific și reîmprospătez excepțiile, pornesc serviciul dacă e oprit.")
         else:
-            plan(policy, preview=True)
-            print("Tokenul de proprietate cu zerouri va fi aleatoriu la instalare.")
+            plan(policy)
         print(batch)
         fw.nft(batch, check=True)
         return
@@ -191,6 +191,7 @@ def setup(dry, offline=False):
         fw.nft(batch, check=True)
         fw.nft(batch)
         fw.run("systemctl", "start", fw.UNIT)
+        fw.run("systemctl", "is-active", "--quiet", fw.UNIT)
         fw.verify(policy)
     else:
         install(policy, batch)

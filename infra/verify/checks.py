@@ -1,4 +1,5 @@
 """Bounded checks for a dedicated local test host. Never store guest output."""
+from contextlib import contextmanager
 import datetime
 import fcntl
 import ipaddress
@@ -365,6 +366,15 @@ def egress_round(fw, policy, row, peer, notes, phase):
         notes.append(f"{phase} — {label} reușit.")
 
 
+@contextmanager
+def defer_signals():
+    old = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, old)
+
+
 class Lab:
     def __init__(self):
         self.ids = []
@@ -373,8 +383,11 @@ class Lab:
     def create(self, plan="free", start=True, *, infra=INFRA):
         sid = "zz-test-" + secrets.token_hex(10)
         check(not os.path.lexists(ROOT / "students" / sid), "ID de test deja folosit.")
-        self.ids.append(sid)
-        row = student("create", sid, plan, infra=infra)
+        # Do not interrupt creation between making the private directory and
+        # publishing the ownership metadata required by student-delete.
+        with defer_signals():
+            self.ids.append(sid)
+            row = student("create", sid, plan, infra=infra)
         check(row["status"] == "created", "Containerul nou trebuie să fie oprit.")
         if start:
             row = student("start", sid)
@@ -382,10 +395,13 @@ class Lab:
 
     def clean(self):
         for sid in reversed(self.ids):
-            try:
-                student("delete", sid, "--yes")
-            except Exception:
-                self.notes.append(f"Curățare eșuată pentru {sid}.")
+            for attempt in range(2):
+                try:
+                    student("delete", sid, "--yes")
+                    break
+                except Exception:
+                    if attempt:
+                        self.notes.append(f"Curățare eșuată pentru {sid}.")
         return not any(note.startswith("Curățare") for note in self.notes)
 
     def egress(self):
@@ -712,14 +728,13 @@ def main():
             lab.notes.append(f"Eroare locală în verificare ({type(error).__name__}).")
         finally:
             # Defer interrupt signals until both deletions and the report have completed.
-            blocked = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP})
-            success = lab.clean() and success
-            status = "ran: passed" if success else "ran: failed"
-            failed |= not success
-            print(test, status, flush=True)
-            lines.extend([f"## {test} — {status}", "", *lab.notes, ""])
-            write_report(lines)
-            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+            with defer_signals():
+                success = lab.clean() and success
+                status = "ran: passed" if success else "ran: failed"
+                failed |= not success
+                print(test, status, flush=True)
+                lines.extend([f"## {test} — {status}", "", *lab.notes, ""])
+                write_report(lines)
     return int(failed)
 
 
