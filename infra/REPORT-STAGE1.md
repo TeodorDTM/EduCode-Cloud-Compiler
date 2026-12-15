@@ -140,11 +140,22 @@ Pornirea cere ambele proiecte înregistrate și cote confirmate în XFS, cu `iso
 | `bash -n` și `shellcheck -x` | ran: passed | 21 de scripturi shell, plus verificarea sintaxei pentru `educode.env`. |
 | `python3 -IB infra/verify/test_offline.py -v` | ran: passed | 34/34, inclusiv cele 21 de teste anterioare. Rapoarte numerice, limite lipsă sau modificate, coliziuni, consum peste noua cotă, reluare înainte și după scrierea XFS, răspunsuri JSON și probă limitată. |
 | t09 și suita cu `--dry-run` | ran: passed | Selecția individuală și înregistrarea o singură dată în lista celor nouă teste. |
-| t01–t08 cu noile cote | written, not run | Este necesară o nouă rulare pe gazda de laborator. |
-| t09-inode-quota | written, not run | Epuizarea reală a ambelor cote de inode și revenirea fără repornire necesită Docker și XFS cu drept de scriere. |
+| t01–t08 cu noile cote | ran: passed | Pe laptop, inclusiv persistența după stop/start, ambele cote de spațiu și cele 20 de proiecte distincte din t07. |
+| t09-inode-quota | ran: passed | Pe laptop, separat și în suita completă. Ambele rulări au dat aceleași măsurători. |
 
-### De verificat pe laptop
+### Verificarea cotelor pe laptop
 
-Rulează [proba individuală și apoi suita completă](README.md#actualizare-pe-laptopul-configurat). Păstrează secțiunea t09 din prima rulare și raportul complet din a doua. Proba individuală folosește doi elevi fictivi, limite temporare de 128/256 de inode pentru primul și cel mult 264 de încercări pe proiect. Confirmă că fișierele create prin runsc în `/var/lib` se contabilizează pe proiectul `UpperDir`, că Docker păstrează limitele la pornire și că al doilea elev poate salva și rula după fiecare refuz.
+**15 decembrie 2026, 22:54:43 EET · Kubuntu · 9/9 teste trecute.** Verificarea pe laptop la revizia `58f1cc4` confirmă criteriul de acceptare pentru sarcina 06 în infrastructura de laborator. Suma SHA-256 a [raportului generat](verify/RESULTS.md) din această rulare este `7fb61a39a845dc0193432b40b56ec728246141df25fbe7a58b6913e769cf29e4`.
+
+| Probă | Consum de spațiu la refuz | Inode folosite / limită | Eroare |
+|---|---:|---:|---|
+| t03 · sys | 536 813 568 / 536 870 912 B | — | ENOSPC |
+| t04 · home | 268 435 456 / 268 435 456 B | — | ENOSPC |
+| t09 · home | 520 192 / 268 435 456 B | 128 / 128 | ENOSPC |
+| t09 · sys | 1 032 192 / 536 870 912 B | 256 / 256 | ENOSPC |
+
+În toate cele patru probe de cotă, containerul a rămas activ fără OOM. În t09, limita temporară de inode a fost atinsă cu spațiu disponibil în ambele proiecte. Fișierele create în `/var/lib` prin runsc au fost contabilizate în proiectul XFS al `UpperDir`. După fiecare refuz, al doilea elev a creat un fișier în spațiul corespunzător și a executat comanda de control.
+
+După creșterea limitei home de la 128 la 512 inode, primul elev a putut crea din nou un fișier. ID-ul containerului, ora de pornire și cotele sys au rămas neschimbate. În t05 au rămas cele două avertismente opționale pentru `nmap SYN` și `tcpdump (lo)`.
 
 Testele offline simulează întreruperea schimbării planului. Scrierile concurente în timpul reducerii, recuperarea după o oprire necontrolată a gazdei și verificarea pe Ubuntu Server rămân de testat separat.

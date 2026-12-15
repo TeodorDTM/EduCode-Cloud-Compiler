@@ -6,7 +6,9 @@ Etapa 1 se testează pe o gazdă locală dedicată, fără elevi sau date reale.
 
 ## Actualizare pe laptopul configurat
 
-Pe laptopul Kubuntu, [t01–t08 au trecut](REPORT-STAGE1.md#ultima-execuție-reală) pe 15 decembrie 2026, înainte de introducerea cotelor de inode. Au rămas două avertismente de compatibilitate în t05. **Versiunea cu t09 a fost verificată doar offline.** Pe laptopul deja configurat nu este necesară repornirea Docker sau reconstruirea imaginii. Păstrează conexiunea la internet pentru t05. Proba individuală adaugă o secțiune la raport. Suita completă înlocuiește raportul, deci păstrează o copie a secțiunii t09 înainte de a continua.
+Pe laptopul Kubuntu, [toate cele nouă teste au trecut](REPORT-STAGE1.md#verificarea-cotelor-pe-laptop) pe 15 decembrie 2026 la 22:54 EET. t09 a trecut și separat. XFS a refuzat crearea de fișiere la 128 de inode în home și 256 în sys. Al doilea elev a putut salva și rula după fiecare refuz. Au rămas două avertismente opționale de compatibilitate în t05.
+
+Pe laptopul deja configurat nu este necesară repornirea Docker sau reconstruirea imaginii. Păstrează conexiunea la internet pentru t05. Proba individuală adaugă o secțiune la raport. Suita completă înlocuiește raportul, deci păstrează o copie a secțiunii t09 înainte de a continua.
 
 ```bash
 cd /home/teodor/EduCode
@@ -141,4 +143,4 @@ Testele folosesc elevi temporari `zz-test-*`. Rulează pe un sistem fără alte 
 - t06 verifică mai întâi cgroup v2 și limitează numărul de procese și memoria cerută. t07 cere zece rețele bridge temporare. t08 verifică privilegiile, montarea home, absența socketului și invizibilitatea unui fișier martor al gazdei.
 - t09 folosește o copie temporară privată a configurării pentru primul elev, cu 128 de inode în home și 256 în sys. Încearcă cel mult 264 de fișiere de câte un octet pe proiect. Cere `EDQUOT` sau `ENOSPC`, cel mult două inode rămase, spațiu liber în cota de octeți și container activ fără OOM. După fiecare refuz verifică scrierea și execuția la al doilea elev. Apoi mărește cota home la 512 inode și verifică o nouă scriere, același ID, aceeași oră de pornire și cote sys neschimbate.
 
-Aceste verificări nu autorizează accesul elevilor. Rămân de confirmat aplicarea cotelor de inode pe gazda țintă și izolarea demonstrată independent. Criptarea, politica de ieșire și separarea serviciului Docker țin de etapele următoare. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).
+Aceste verificări nu autorizează accesul elevilor. Repetă suita pe Ubuntu Server și verifică izolarea independent pe gazda țintă. Criptarea, politica de ieșire și separarea serviciului Docker țin de etapele următoare. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).
