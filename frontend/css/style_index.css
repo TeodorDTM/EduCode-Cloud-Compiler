@@ -233,3 +233,4 @@ dd { font-size: 1.15rem }
 @media (prefers-reduced-transparency: reduce) {
   .scrolled .site-header { backdrop-filter: none }
 }
+.paused .world .orbits { animation: none }

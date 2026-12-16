@@ -1,6 +1,17 @@
 // Native wheel, touch and keyboard scrolling. ScrollTrigger only observes.
-import "../vendor/gsap-3.13.0/gsap.min.js";
-import "../vendor/gsap-3.13.0/ScrollTrigger.min.js";
+// The pinned UMD distributions need classic script semantics.
+function library(name) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = new URL("../vendor/gsap-3.13.0/" + name + ".min.js", import.meta.url);
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.append(script);
+  });
+}
+
+await library("gsap");
+await library("ScrollTrigger");
 
 export function animateStory() {
   const { gsap, ScrollTrigger } = window;
