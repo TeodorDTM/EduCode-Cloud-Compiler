@@ -39,6 +39,15 @@ try{
     });
     const expected=[["assets/pycpp.png","assets/pycpp.png"],[],[],[],["assets/ubuntulinux.png"],["assets/keyboard.svg"]];
     check(JSON.stringify(assets)===JSON.stringify(expected[n]),"artwork in scene "+n+" "+assets);
+    if(n===0) check(await p.evaluate(()=>{
+      const logos=[...document.querySelectorAll(".prism picture")];
+      return logos.length===2 && logos.every(el=>{
+        const s=getComputedStyle(el);
+        return s.backgroundImage==="none" && s.backgroundColor==="rgba(0, 0, 0, 0)" &&
+          s.borderWidth==="0px" && s.boxShadow==="none";
+      });
+    }),"unexpected logo frame");
+    if(n===5) check(await p.evaluate(()=>document.querySelector(".world .synq strong")?.textContent==="synq"),"desktop mark");
     await p.screenshot({path:"frontend/qa/film-1440-"+n+".webp",quality:94});
   }
   console.log("Real time loop",order,Date.now()-started);
@@ -65,6 +74,21 @@ try{
     const result=await p.evaluate(()=>[document.documentElement.dataset.shot,document.querySelector(".hero").getAnimations({subtree:true}).filter(a=>a.playState==="running").length,document.documentElement.scrollWidth]);
     check(result[0]===String(i) && !result[1] && result[2]===390,"reduced chapter "+result);
     await p.screenshot({path:"frontend/qa/film-390-"+i+".webp",quality:94});
+  }
+  // Reduced motion allows synchronous inspection of every finished title.
+  for(const width of [320,360,375,390,430,480,620,621,680,720,768,820,910,931,960,1024,1136,1200,1440]){
+    await p.setViewport({width,height:844});
+    const overflow=await p.evaluate(()=>{
+      const layout=document.querySelectorAll(".control-bar, .site-nav, .chapters, .tracks, .titles, .hero-copy");
+      for(const button of document.querySelectorAll(".tracks button")){
+        button.click();
+        if(document.documentElement.scrollWidth>innerWidth) return button.textContent+" page";
+        for(const el of layout){
+          if(el.scrollWidth>el.clientWidth+6) return button.textContent+" "+el.className;
+        }
+      }
+    });
+    check(!overflow,"overflow at "+width+"px in "+overflow);
   }
   check(!issues.length,JSON.stringify(issues));
   console.log("Typing, pause, keyboard resume, next, reduced motion and manual cuts passed");

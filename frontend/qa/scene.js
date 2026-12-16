@@ -36,7 +36,7 @@ try {
         previous=stamp;
       }
       const elapsed=previous-start;
-      // Sample across both faces and the transparent background, after timing.
+      // Sample across both logos and the transparent background, after timing.
       const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
       const rgba=new Uint8Array(w*h*4);
       gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
@@ -53,7 +53,7 @@ try {
         samples++;
       }
       if(lit<samples*.03 || max-min<100 || gl.getError()) throw Error("blank or uniform canvas");
-      if (Math.min(python,cpp)<samples*.004) throw Error("missing artwork on glass");
+      if (Math.min(python,cpp)<samples*.004) throw Error("missing logo colors");
       return {tier,frames,elapsed,fps:1000*frames/elapsed,lit,samples,min,max,w,python,cpp};
     },tier);
     console.log(width,dpr,report);

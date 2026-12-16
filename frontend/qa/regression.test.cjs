@@ -35,7 +35,7 @@ test("Original auth copy, artwork, icons and local references remain",()=>{
 test("Romanian copy distinguishes available features and planned demos",()=>{
   const html=read("index.html");
   assert.match(html, /lang="ro"/);
-  for (const word of ["Explorer","Workspace","Run","Build","Terminal","Demo","suma.py","main.cpp","42","compilator C/C++","interpretor Python","terminal Linux","CTF","sincroniza","cloud"]) {
+  for (const word of ["Explorer","Workspace","Run","Build","Terminal","Demo","suma.py","main.cpp","Assembly","Kali Linux","synq","compilator C/C++","interpretor Python","terminal Linux","CTF","cloud"]) {
     assert.ok(html.includes(word),word);
   }
   for(const name of ["intro","features","cloud","environment","built","run","sync","begin"]) assert.ok(html.includes('id="'+name+'"'));
@@ -46,5 +46,15 @@ test("Romanian copy distinguishes available features and planned demos",()=>{
   assert.match(section("environment"),/assets\/ubuntulinux\.png/);
   assert.doesNotMatch(section("environment"),/python|\.py\b/i);
   assert.match(section("sync"),/assets\/keyboard\.svg/);
+  const words = s => s.replace(/<[^>]*>/g,"").replace(/\s+/g," ");
+  for (const [id,label] of Object.entries({
+    intro:"Compilator în browser",cloud:"Proiectele tale în cloud",
+    built:"Compilează fără limitări",sync:"Sincronizare automată",begin:"Ești pregătit?"
+  })) assert.ok(words(section(id)).includes(label), label);
+  assert.match(words(section("sync")),/copie de siguranță în cloud/);
+  assert.match(words(section("run")),/pachetele de securitate cibernetică/);
+  assert.doesNotMatch(words(section("run")),/CTF\{|adună|exercițiu rapid|17\s*\+\s*25/i);
+  assert.match(words(section("built")),/uneltele instalate, inclusiv în Assembly/);
+  assert.doesNotMatch(section("intro"),/code-chip/);
   assert.doesNotMatch(html,/100% private|∞|<2s|under (?:2|two) seconds|Classroom|desktop sync/i);
 });

@@ -18,21 +18,21 @@ These original claims remain **unsupported**. The requested copy rewrite replace
 
 [Watch one browser-recorded loop](qa/presentation.mp4) at 1280 × 800. The recording demonstrates the on-demand, WebGL-free player. The site does not load it. The two 3D modes are captured separately in [A](qa/scene-A.webp) and [B](qa/scene-B.webp).
 
-The six 6-second scenes introduce C++ and Python, cloud files, the compiler, a sample CTF puzzle, a personal Linux terminal and PC sync. Each scene takes its title, caption and visual from the same content as the scrollable page. The mock panels never execute student code. The animated header shows the same status labels as the page.
+The six 6-second scenes introduce the browser compiler, cloud files, compiling and running code, CTF package selection, a personal Linux terminal and PC sync. The closing section asks “Ești pregătit?” Each scene takes its title, caption and visual from the same content as the scrollable page. The mock panels never execute student code. The animated header shows the same status labels as the page.
 
-The copy follows the project plan in `docs/PLAN.md` rows 1–5 and the controls in `explorer.html` and `workspace.html`. Run supports C, C++ and Python. The Romanian copy distinguishes C/C++ compilation from Python interpretation. Both CTF challenges and two-way sync of chosen PC folders are marked “În pregătire”. The CTF arithmetic example is an illustration only. No desktop client, CTF service or account changes are included.
+The copy follows the project plan in `docs/PLAN.md` rows 1–5 and the controls in `explorer.html` and `workspace.html`. Run supports C, C++ and Python. The title “Compilează fără limitări” refers to the flexibility of the terminal. Other languages, including Assembly, require their tools to be installed in the student environment. The page makes no promise of preinstalled Assembly support or unlimited resources. The CTF chapter previews a package picker. The animated “synq” badge represents the planned desktop app for automatic saving, cloud backup and two-way sync of selected folders. Both previews are marked “În pregătire”. This change is limited to the presentation.
 
 ## Delivery
 
-The revised design restores the original near-black background, white type and buttons, green prompt and cyan punctuation. White particles and glass highlights respond to motion. The Python and C++ artwork comes from the original `assets/pycpp.png` in both the CSS and 3D views. All original files in `assets/` are unchanged. The three illustrations added in the first design pass have been removed.
+The revised design restores the original near-black background, white type and buttons, green prompt and cyan punctuation. White particles and glass highlights respond to motion. Both CSS and 3D views use the original `assets/pycpp.png` artwork. The logos float independently against two thin orbits. Their transparent outlines define the edges. The visual reference mentioned in the request was unavailable, so the layout follows the written description. All original files in `assets/` are unchanged. The three illustrations added in the first design pass have been removed.
 
 | Changed or added | Purpose |
 |---|---|
-| `index.html`, `css/style_index.css`, `js/script_index.js` | Native chapter links, two CSS glass panels with the original Python and C++ logos, CTA, clearly labeled demo, quality controls and lazy loading. |
+| `index.html`, `css/style_index.css`, `js/script_index.js` | Native chapter links, unframed Python and C++ logos, CSS orbits, the synq badge, CTA, clearly labeled demo, quality controls and lazy loading. |
 | `auth.html`, `css/style_auth.css`, `js/auth-ui.js`, `js/auth-lights.js` | Login and registration still share `/auth?action=login` and `/auth?action=register`. CSS lights respond to pointer, focus and form states. The API integration, session, password, contact and OAuth code paths are unchanged. |
 | `css/glass-tokens.css`, `js/glass-lights.js`, `js/glass-quality.js` | Local type, color, focus, solid panel fallback, pointer updates, idle probe and governor. |
 | `js/index-film.js` | Native Web Animations timelines, automatic chapter changes, manual selection, pause and resume, timed code and shell output, and scroll-triggered panel entrances. |
-| `js/index-scene.js`, `js/index-motion.js` | Two extruded glass panels, pointer-driven reflections, white particles, optional bloom, scroll depth, terminal typing and animated project panels. |
+| `js/index-scene.js`, `js/index-motion.js` | Two tilted rings with moving highlights, logo depth simulated using three samples of each silhouette, pointer-driven reflections, white particles, optional bloom, scroll depth, terminal typing and animated project panels. |
 | `assets/{logo1,pycpp,ubuntulinux}.webp` | Lightweight encodings of the supplied PNGs. Language logos appear in the opening. The Ubuntu artwork accompanies only the Linux shell demo. Sync uses the existing 298-byte `assets/keyboard.svg`. The original inline social icons remain. |
 | `vendor/three-0.180.0/`, `vendor/gsap-3.13.0/`, `vendor/lenis-1.3.11/` | Local, versioned npm distributions with licenses or upstream license banners. GSAP includes ScrollTrigger. Lenis is vendored and left unloaded to keep native scrolling. |
 | `vendor/space-grotesk-5.2.5/`, `vendor/jetbrains-mono-5.2.5/` | Local Fontsource variable WOFF2 subsets and licenses. No runtime font service. |
@@ -44,11 +44,11 @@ The first paint is C. On the index an intersection observer waits for the hero. 
 
 | Tier | Runtime | Measured FPS at 1440 × 900 |
 |---|---|---|
-| A | Refraction through glass to the logo plane, Fresnel reflections, bloom and 144 white particles. DPR ≤2 and buffer width ≤1400. | **11.50** over 41 frames in 3.567 s |
-| B | Single pass with Fresnel and environment reflections, 44 white particles. DPR ≤1.5 and buffer width ≤520. | **23.32** over 82 frames in 3.517 s |
+| A | Refracted texture coordinates and illuminated logo edges, Fresnel reflections, bloom and 144 white particles. DPR ≤2 and buffer width ≤1400. | **11.94** over 42 frames in 3.517 s |
+| B | Single pass with Fresnel and environment reflections, 44 white particles. DPR ≤1.5 and buffer width ≤520. | **24.00** over 84 frames in 3.500 s |
 | C | Static logos, glass, white dots, layered gradients, native anchors and CSS scroll depth where supported. Reduced motion removes that depth animation. | No continuous animation loop |
 
-**These are software-renderer results.** The host has no exposed hardware GPU. Headless Brave 159 used SwiftShader for WebGL2. The benchmark invoked each production scene mode directly after six warm-up frames with drawing buffers of 711 × 711 in A and 520 × 520 in B. At twice the display density, B measured 30.00 FPS at 390 × 844 and 22.75 FPS at 1440 × 900. This benchmark isolates the renderer from the governor. These measurements do not predict hardware GPU performance.
+**These are software-renderer results.** The host has no exposed hardware GPU. Headless Brave 159 used SwiftShader for WebGL2. The benchmark invoked each production scene mode directly after six warm-up frames with drawing buffers of 711 × 711 in A and 520 × 520 in B. At twice the display density, B measured 30.00 FPS at 390 × 844 and 23.77 FPS at 1440 × 900. This benchmark isolates the renderer from the governor. These measurements do not predict hardware GPU performance.
 
 Two consecutive windows of at least 1.3 s below 36 FPS in A or 22 FPS in B trigger a one-way downgrade. Hiding the document or scrolling the hero off screen suspends the renderer and resets sampling. C removes the canvas presentation, disposes GL resources and restores the static artwork. The player starts automatically in A and B. Only the opening scene uses the WebGL renderer. Pause freezes the timeline and rendering. The presentation never scrolls the page. A fallback to C ends autoplay. On this host the software renderer sometimes started in C or dropped to it during the introduction. Where preferences and resource hints allow motion, Redă demo starts the lightweight animation on demand. Reduced motion, Save-Data, 2G and the weakest device profiles keep manual cuts only. Without JavaScript the full demonstration remains in the normal scroll flow.
 
@@ -58,12 +58,12 @@ Measured with [budgets.cjs](qa/budgets.cjs). Each static file was compressed sep
 
 | Resource group | File bytes | Gzip bytes |
 |---|---:|---:|
-| Initial index HTML, CSS and JS, all tiers | 58,525 | **19,244** |
+| Initial index HTML, CSS and JS, all tiers | 59,249 | **19,439** |
 | Initial shared auth HTML, CSS and JS, including phone validation | 365,474 | **95,509** |
-| Three.js core, renderer and scene, A/B only | 728,458 | **182,538** |
+| Three.js core, renderer and scene, A/B only | 729,148 | **182,746** |
 | Optional GSAP, ScrollTrigger and motion code, A/B only | 118,949 | 47,034 |
 
-Both HTML/CSS/JS estimates are below 150 KB gzip. The combined scene and scroll code is 229,572 bytes gzip, below 500 KB. The existing keyboard icon weighs 298 bytes. The WebP images total 28,780 bytes on disk, including the lazy Ubuntu image. The two Latin font files total 62,688 bytes, with another 18,252 bytes for the extended Space Grotesk subset when used. At widths ≥930 CSS pixels and densities ≥1.5 dppx, the hero uses the original 193,686-byte PNG in place of its WebP. The renderer reuses the loaded image for both panels and a blurred alpha channel for monochrome environment reflections. No other texture or model download is required.
+Both HTML/CSS/JS estimates are below 150 KB gzip. The combined scene and scroll code is 229,780 bytes gzip, below 500 KB. The existing keyboard icon weighs 298 bytes. The WebP images total 28,780 bytes on disk, including the lazy Ubuntu image. The two Latin font files total 62,688 bytes, with another 18,252 bytes for the extended Space Grotesk subset when used. At widths ≥930 CSS pixels and densities ≥1.5 dppx, the hero uses the original 193,686-byte PNG in place of its WebP. The renderer reuses the loaded image for both silhouettes and a blurred alpha channel for monochrome environment reflections. No other texture or model download is required.
 
 ## Verification
 
@@ -72,15 +72,15 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 | Check | Result | Observation |
 |---|---|---|
 | Index features, assets and auth contract | ran: passed | Three [regression tests](qa/regression.test.cjs) cover Romanian feature copy and links, original asset references and icons, auth text, IDs, fields, provider markup and unchanged integration scripts. |
-| Playback and controls | ran: passed | [Player checks](qa/film.js) observed a 36.58 s loop through scenes 0 → 1 → 2 → 3 → 4 → 5 → 0 on the lightweight player. Verified per-scene image sources, changing text masks, no page movement, pause, keyboard resume, next, reduced motion and manual selection at 390 px. Checked the layout of navigation, titles and player controls at 19 widths between 320 and 1440 px. |
+| Playback and controls | ran: passed | [Player checks](qa/film.js) observed a 36.29 s loop through scenes 0 → 1 → 2 → 3 → 4 → 5 → 0 on the lightweight player. Verified per-scene image sources, borderless logos, the synq badge, changing text masks, no page movement, pause, keyboard resume, next, reduced motion and manual selection at 390 px. Checked the layout of navigation, titles and player controls across all six scenes at 19 widths between 320 and 1440 px. |
 | Index, login and register at all three dimensions | ran: passed | [Screens](qa/screens.js) checked layout width, image loads and requests. No horizontal overflow. Default headless Brave chose C on index and CSS B on auth. |
 | Five scroll stops | ran: passed | All three widths in C plus a separate enhanced desktop pass. Links below. |
 | Pointer, keyboard and focus lights | ran: passed | Changed cursor-light transform on index, pointer coordinates and focus colors on auth. Tab reached visible focus rings. |
-| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 82 text backgrounds at desktop size. Minimum ratios were 6.81 on index, 7.41 on login and 7.38 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
+| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 81 text backgrounds at desktop size. Minimum ratios were 6.75 on index, 7.41 on login and 7.38 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
 | Console and external requests | ran: passed | No normal navigation errors or warnings. The intentionally blocked scene produced the expected network error. No runtime CDN requests on these screens. |
-| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled every fourth row and column across the drawing buffer. A had 2,965 lit samples of 31,684 and B had 1,529 of 16,900. Both spanned 0–255. The check also requires Python gold and C++ blue in their respective quadrants. |
+| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled every fourth row and column across the drawing buffer. A had 3,992 lit samples of 31,684 and B had 2,201 of 16,900. Both spanned 0–255. The check also requires Python gold and C++ blue in their respective quadrants. |
 | High-density texture upload | ran: passed | A 2x image descriptor originally led to a WebGL size mismatch. Picture sources now select the image without scaling its intrinsic dimensions. B passed the color and WebGL checks at 2× density on phone and desktop viewports. |
-| Temporary static preview | ran: passed | The index, sign-in and both registration steps loaded remotely. The console stayed clear in mobile and desktop WebGL checks. The copy serves only selected public assets. Inputs are read-only, POST returned 405, and API, workspace, session scripts and QA paths returned 404. |
+| Temporary static preview | ran: passed | Sign-in, both registration steps and the updated index loaded through localhost.run. Playback reached the cloud chapter and the synq badge without console errors. The service throttled requests. An initial 53 s full-load check timed out. On retry the index reached DOMContentLoaded in about 26 s and each auth view took about 40–50 s. The separate Cloudflare URL failed DNS resolution during verification. The copy serves only selected public assets. Inputs are read-only, POST returned 405, and API, workspace, session scripts and QA paths returned 404. |
 | CPU throttle, sustained low FPS and downgrade | ran: passed | [Governor](qa/governor.js) supplied an 8-core, 8 GB, 60 Hz selection profile, then used real frame timestamps, 6× CPU throttling and added frame work. Observed A → B → C. |
 | Pause and resume | ran: passed | Actual offscreen scrolling and manual pause/resume passed. WebGL draw counts stopped and resumed under an injected hidden-document signal. Headless Brave kept GL tabs visible when switching windows, so the real OS tab transition remains unverified. |
 | Slow network, weak hardware, Save-Data | ran: passed | [Fallback](qa/fallback.js) used 6× CPU, 350 ms latency, 65,000 B/s down and 30,000 B/s up, cache disabled. Brave lacks the network information API, so 2G and Save-Data hints were supplied in the test. Low-memory and two-core profiles also stayed C with zero GL attempts and zero animation downloads. |
