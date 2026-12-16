@@ -217,3 +217,19 @@ dd { font-size: 1.15rem }
     @keyframes depth { from { translate: 0 -6% } to { translate: 0 6% } }
   }
 }
+
+.site-header { position: fixed }
+.scrolled .site-header { background: var(--panel); border-bottom: 1px solid var(--rim); backdrop-filter: blur(20px) }
+.scrolled .site-nav { min-height: 72px }
+[data-tier="A"] .caret, [data-tier="B"] .caret { animation: blink 1.15s steps(2) infinite }
+@keyframes blink { 0%, 45% { opacity: 1 } 55%, 100% { opacity: 0 } }
+@media (max-width: 930px) {
+  .scrolled .site-nav { min-height: 0; padding-block: .75rem; gap: .5rem }
+  html { scroll-padding-top: 7rem }
+}
+@media (max-height: 540px) {
+  .site-header { position: absolute }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .scrolled .site-header { backdrop-filter: none }
+}

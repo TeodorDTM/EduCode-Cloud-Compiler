@@ -13,6 +13,7 @@ function update() {
     else link.removeAttribute("aria-current");
   });
   document.documentElement.dataset.scene = sections[active].id;
+  document.documentElement.classList.toggle("scrolled", scrollY > 50);
   progress.style.transform = "scaleX(" + ratio + ")";
   percent.textContent = String(Math.round(ratio * 100)).padStart(3, "0") + "%";
 }
