@@ -1,9 +1,13 @@
 .frame { width: min(86%, 1270px); margin-inline: auto }
 main { overflow: clip }
-.site-header { position: fixed; inset: 1.35rem 0 auto; z-index: 4 }
+.site-header { container: navigation / inline-size; position: fixed; inset: 1.35rem 0 auto; z-index: 4 }
 .site-nav, .chapters, .nav-actions, .nav-cta { display: flex; align-items: center }
-.site-nav { justify-content: space-between; min-height: 70px; padding: 0 1.6rem; border-radius: 999px; gap: 1rem }
-.chapters { gap: clamp(1.1rem, 2.45vw, 2.8rem) }
+.site-nav {
+  flex-wrap: wrap; justify-content: space-between; min-height: 70px; padding: .55rem 1.6rem;
+  border-radius: 2rem; gap: .45rem 1rem;
+}
+.site-nav a, .control-bar, .btn-row .btn { white-space: nowrap; overflow-wrap: normal }
+.chapters { gap: clamp(1.1rem, 2.45vw, 2.8rem); flex-wrap: wrap; justify-content: center }
 .chapters a { color: var(--muted); font-weight: 500; font-size: .875rem; padding: 1em 0; position: relative }
 .chapters a:hover, .chapters a[aria-current] { color: var(--sky) }
 .chapters a[aria-current]::after {
@@ -11,9 +15,9 @@ main { overflow: clip }
   background: var(--sky); box-shadow: 0 0 12px var(--sky);
 }
 .chapters span { position: absolute; clip-path: inset(50%) }
-.nav-actions { font: 500 .825rem var(--mono); letter-spacing: .025em; gap: 1.65rem }
+.nav-actions { font: 600 .91rem/1.3 var(--display); gap: 1.65rem; flex-wrap: wrap; justify-content: center }
 .nav-actions a:hover { color: var(--sky) }
-.nav-cta { padding: .67rem 1rem; background: #ffffff0d; border: 1px solid var(--rim); border-radius: 999px }
+.nav-cta { justify-content: center; padding: .65em 1.15em; background: #ffffff0d; border: 1px solid var(--rim); border-radius: 999px }
 
 #intro { position: relative; isolation: isolate }
 .hero {
@@ -35,7 +39,7 @@ main { overflow: clip }
 .hero-desc { margin-top: 1.65rem; width: 90% }
 .detail { margin-top: 1rem; font-size: 1rem }
 .btn-row { margin-top: 1.95rem; display: flex; flex-wrap: wrap; gap: .92rem }
-.btn-label > span { font-size: 1.3rem; line-height: 1 }
+.btn-label > span { font-size: 1.3em }
 .world { position: absolute; width: 58%; aspect-ratio: 1; right: -3.2%; pointer-events: none; perspective: 1100px }
 .world::before {
   content: ""; position: absolute; inset: 0;
@@ -68,11 +72,15 @@ main { overflow: clip }
 
 .shot { position: relative; aspect-ratio: 1; display: grid; place-items: center; width: 100%; container-type: inline-size; perspective: 1100px }
 .control-bar, .tracks { display: flex; align-items: center }
-.control-bar { position: absolute; inset-inline: 0; bottom: 2.6rem; color: var(--ink); gap: 1.65rem }
+.control-bar { container: player / inline-size; position: absolute; inset-inline: 0; bottom: 2.6rem; color: var(--ink); gap: 1.65rem }
 .tracks button span { display: none }
 .titles .title-card[hidden] { display: block !important; visibility: hidden }
 .tracks { flex: 1; gap: .55rem }
-.tracks button { flex: 1; color: var(--muted); font: .78rem var(--mono); text-align: left; height: 48px; position: relative; padding-top: .9rem }
+/* Leave longer chapters their full text width before sharing the rest. */
+.tracks button {
+  flex: 1; min-width: max-content; white-space: nowrap; color: var(--muted);
+  font: .78rem/1.3 var(--mono); text-align: left; min-height: 48px; position: relative; padding-top: .9rem;
+}
 .tracks button::before, .tracks button i {
   content: ""; position: absolute; width: 100%; height: 3px; border-radius: 4px; background: #ffffff30; left: 0; top: 7px;
 }
@@ -80,7 +88,7 @@ main { overflow: clip }
 .tracks button[aria-current] i { background: var(--sky); box-shadow: 0 0 9px #67d8ff6e }
 .tracks button[aria-current], .tracks button:hover { color: var(--ink) }
 .time { color: var(--muted); font-size: .73rem }
-.pause, .next { flex: 0 0 44px; height: 44px; border: 1px solid #ffffff44; border-radius: 100%; display: grid; place-items: center; font-size: 1.25rem }
+.pause, .next { flex: 0 0 44px; height: 44px; border: 1px solid #ffffff44; border-radius: 100%; display: grid; place-items: center; font-size: min(1.25rem, 24px); line-height: 1 }
 .pause { background: var(--ink); color: var(--night) }
 .pause::before { content: ""; width: 11px; height: 14px; border-inline: 4px solid }
 .pause.play::before { border: 7px solid transparent; border-left: 11px solid; margin-left: 9px }
@@ -154,19 +162,24 @@ main { overflow: clip }
 @media (max-width: 1150px) {
   .frame { width: 90% }
   .chapters { gap: 1.25rem }
-  .chapters a, .nav-actions { font-size: .79rem }
-  .nav-actions { gap: 1rem }
+  .chapters a { font-size: .81rem }
+  .nav-actions { font-size: .87rem; gap: 1rem }
   .hero-desc { font-size: 1rem }
   .scene { min-height: 78svh }
 }
+/* Move the chapter group together when the user enlarges the type. */
+@container navigation (max-width: 61rem) {
+  .chapters { order: 3; width: 100%; justify-content: space-between; gap: .25rem }
+  .chapters a { padding-block: .5rem }
+}
 @media (max-width: 930px) {
   html { scroll-padding-top: 7rem }
-  .site-nav { flex-wrap: wrap; min-height: 0; padding: .65rem 1rem; gap: .45rem; border-radius: 22px }
-  .site-header { top: .7rem }
-  .chapters { order: 3; width: 100%; justify-content: space-between; gap: .25rem }
-  .chapters a { padding-block: .5rem; font-size: clamp(.65rem, 2.8vw, .85rem) }
+  .site-nav { min-height: 0; padding: .65rem 1rem; gap: .45rem; border-radius: 22px }
+  /* Let the menu reserve space even when larger labels need another row. */
+  .site-header { position: sticky; top: .7rem; margin-top: .7rem }
+  .chapters a { font-size: clamp(.65rem, 2.8vw, .85rem) }
   .chapters a[aria-current]::after { bottom: 0 }
-  .hero { display: flex; flex-direction: column; min-height: 100svh; padding: 8.6rem 0 5.2rem; justify-content: center; text-align: center }
+  .hero { display: flex; flex-direction: column; min-height: calc(100svh - 7rem); padding: 2rem 0 5.2rem; justify-content: center; text-align: center }
   .hero-copy { width: 100% }
   .prompt { justify-content: center; font-size: .96rem; margin-bottom: .7rem }
   .titles .headline { font-size: min(7.55vw,7.8svh); letter-spacing: -.075em }
@@ -187,28 +200,37 @@ main { overflow: clip }
   .footer-inner { flex-direction: column; text-align: center }
 }
 @media (max-width: 620px) {
+  .hero { min-height: calc(100svh - 6.6rem) }
   .wordmark { font-size: 1.06rem }
-  .nav-actions { font-size: clamp(.61rem,2.7vw,.76rem); gap: .7rem }
-  .nav-cta { padding: .7em }
+  .nav-actions { font-size: clamp(.75rem,3.3vw,.86rem); gap: .8em }
+  .nav-cta { padding: .65em .9em }
   .hero .hero-desc { font-size: .9rem }
   .hero-desc { font-size: 1rem }
   .titles .headline { font-size: 7.55vw }
   .btn { font-size: .85rem; padding: .5rem 1rem; min-height: 2.8rem }
-  .control-bar { gap: .65rem; bottom: 1rem }
-  .time { display: none }
-  .tracks { gap: .32rem }
-  .tracks button { font-size: 0; counter-increment: track }
-  .tracks button span { display: inline; font-size: .72rem }
+  .control-bar { gap: min(.65rem, 2.5vw); bottom: 1rem }
   .pause, .next { flex-basis: 39px; height: 39px }
 }
 @media (max-width: 380px) {
   .site-nav { padding-inline: .62rem }
   .wordmark { font-size: .93rem }
-  .nav-actions { gap: .4rem; font-size: .59rem }
-  .nav-cta { padding: .5em }
-  .btn { padding-inline: .7rem; font-size: .8rem }
+  .nav-actions { gap: .65em; font-size: .72rem }
+  .nav-cta { padding: .6em .8em }
+  .btn { padding-inline: .75em; font-size: .83rem; flex: 1 0 auto }
 }
-@media (max-height: 540px) { .site-header { position: absolute } }
+@container navigation (max-width: 23rem) {
+  .site-nav { justify-content: center }
+}
+@container navigation (max-width: 19.5rem) {
+  .chapters { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center }
+}
+@container navigation (max-width: 12rem) {
+  .chapters { grid-template-columns: repeat(2, 1fr) }
+}
+@media (max-height: 540px) {
+  .site-header { position: absolute }
+  @media (max-width: 930px) { .site-header { position: relative; top: 0 } }
+}
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     .prism:not(.ready) .python { animation: depth linear both; animation-timeline: view() }
@@ -219,10 +241,33 @@ main { overflow: clip }
 }
 .paused .prism:not(.ready) .python { animation: none }
 
-.pause.play { gap: .55rem; display: flex; padding-inline: .8rem 1rem; flex-basis:auto; border-radius: 999px }
+.pause.play { gap: .55rem; display: flex; justify-content: center; padding-inline: .8rem 1rem; flex: none; border-radius: 999px }
 .pause.play::after { content: "Redă demo"; font-size: .83rem; font-weight: 650; white-space: nowrap }
 .pause.play::before { margin-left: .25rem; border-right: 0 }
-@media (max-width:620px) {
+/* Respond to the actual bar width, including enlarged text and scrollbars. */
+@container player (max-width: 46rem) {
+  .time { display: none }
+}
+@container player (max-width: 33rem) {
+  .tracks { gap: min(.32rem, 1.3vw) }
+  .tracks button { font-size: 0 }
+  .tracks button span { display: inline; font-size: .72rem }
   .pause.play::after { content: "Demo"; font-size: .74rem }
   .pause.play { padding-inline: .6rem .8rem }
+}
+@container player (max-width: 17rem) {
+  .pause.play::after { display: none }
+  .pause.play { width: 39px; padding: 0 }
+}
+/* Older browsers retain compact, numbered controls on smaller screens. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 930px) {
+    .chapters { order: 3; width: 100%; justify-content: space-between; gap: .25rem }
+    .chapters a { padding-block: .5rem }
+    .time, .pause.play::after { display: none }
+    .pause.play { width: 39px; padding: 0 }
+    .tracks { gap: .32rem }
+    .tracks button { font-size: 0 }
+    .tracks button span { display: inline; font-size: .72rem }
+  }
 }

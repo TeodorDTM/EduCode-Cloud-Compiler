@@ -49,6 +49,9 @@ ol, ul { list-style: none; padding: 0 }
 a { color: inherit; text-decoration: none }
 button, input, select { font: inherit; color: inherit }
 button { border: 0; background: none; cursor: pointer; padding: 0 }
+/* A long email may break anywhere. Controls wrap only between words. */
+button, .btn, .nav-brand { overflow-wrap: normal }
+.nav-brand { white-space: nowrap }
 button:disabled { cursor: wait }
 [hidden] { display: none !important }
 img { display: block; max-width: 100%; height: auto }
@@ -114,11 +117,13 @@ img { display: block; max-width: 100%; height: auto }
 .wordmark { font-weight: 700; letter-spacing: -.035em; font-size: 1.27rem; gap: .38em }
 .wordmark .wm-prompt { font: 500 .96em var(--mono); letter-spacing: -.05em; color: var(--mint) }
 .btn {
-  min-height: 3.25rem; justify-content: center; padding: .7rem 1.5rem;
+  max-width: 100%; min-height: 3.25rem; justify-content: center; padding: .7rem 1.5rem;
+  text-align: center; line-height: 1.25;
   font-size: .97rem; font-weight: 650; letter-spacing: -.015em; border: 1px solid transparent;
   border-radius: 999px; transition: background-color .2s, border-color .2s, box-shadow .2s;
 }
-.btn-label { justify-content: center; gap: .75rem }
+.btn-label { justify-content: center; gap: .65em; text-wrap: balance }
+.btn-label > [aria-hidden] { flex: none; line-height: 1 }
 .btn-primary { background: var(--ink); color: #070808; box-shadow: 0 8px 36px #fff1 }
 .btn-primary:hover { box-shadow: 0 8px 32px #c6edff33 }
 .btn-outline { background: var(--panel); border-color: var(--rim) }

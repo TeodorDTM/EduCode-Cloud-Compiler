@@ -5,8 +5,8 @@
   --border-card: var(--rim);
 }
 .auth-header, .auth-shell { width: min(86%, 1210px); margin-inline: auto }
-.auth-header { display: flex; align-items: center; justify-content: space-between; min-height: 84px }
-.header-back { color: var(--muted); font-size: .76rem; letter-spacing: .07em; padding-block: .8rem }
+.auth-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 84px }
+.header-back { white-space: nowrap; color: var(--muted); font-size: .76rem; letter-spacing: .07em; padding-block: .8rem }
 .header-back:hover { color: var(--sky) }
 .auth-main { display: grid; align-items: center; min-height: calc(100svh - 84px); padding: 1rem 0 3rem }
 .auth-shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 540px); gap: 8%; align-items: center }
@@ -27,6 +27,7 @@
 .aside-meta dt { margin-bottom: .35rem; letter-spacing: .14em; color: var(--muted); font-size: .67rem }
 
 .auth-panel {
+  container: auth / inline-size;
   --pad: clamp(1.7rem, 3vw, 2.8rem);
   min-width: 0; position: relative; padding: 2rem var(--pad) 1.4rem;
   background-image: linear-gradient(145deg,#ffffff0d,transparent 50%,#ffffff05);
@@ -48,7 +49,7 @@ body:has(.active :is(.error-msg.is-visible, input[aria-invalid=true])) { --light
 .panel-step { color: var(--muted); font-size: .65rem; letter-spacing: .08em }
 .screen-title { line-height: 1.1; letter-spacing: -.055em }
 .screen-head .eyebrow { font-size: .7rem; margin-bottom: .92rem }
-.btn-block { width: 100%; position: relative }
+.btn-block { width: 100%; position: relative; padding-inline: min(1.5rem, 5%) }
 .btn[aria-busy] .btn-label { opacity: 0 }
 .btn[aria-busy]::after {
   content: ""; position: absolute; width: 21px; height: 21px; border: 2px solid currentColor;
@@ -94,10 +95,14 @@ body:has(.active :is(.error-msg.is-visible, input[aria-invalid=true])) { --light
 .social-row {
   display: grid;
   gap: 0.65rem;
-  grid-template-columns: 1fr;
+  /* Login has longer provider labels than registration. Size each row by its font. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5em), 1fr));
+  font-size: .87rem;
 }
+#screen-login .social-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5em), 1fr)) }
 .btn-social {
-  font-weight: 500;
+  font-size: inherit; font-weight: 500; min-height: 44px;
+  padding: .6em; background: #ffffff08;
 }
 .social-icon {
   flex: none;
@@ -169,12 +174,13 @@ form {
 }
 .field-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
   gap: 0.75rem;
 }
 .field-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.75rem;
 }
@@ -409,6 +415,7 @@ input[aria-invalid="true"] {
   text-align: center;
 }
 .link-btn {
+  white-space: nowrap;
   color: var(--sky);
   font-size: inherit;
   font-weight: 600;
@@ -431,19 +438,12 @@ input[aria-invalid="true"] {
 .panel-legal a:hover {
   color: var(--ink);
 }
-.phone-control { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:10px; }
+.phone-control { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9.25rem),1fr)); gap:10px; }
 .phone-control > input { min-width:0; }
 .phone-control .edu-select__trigger { min-height:44px; height:100%; border-radius:12px; }
 .contact-error { color:#fda4af; font-size:12px; line-height:1.5; margin:6px 0 0; }
 .contact-error:empty { display:none; }
 .auth-panel input[aria-invalid="true"] { border-color:#fb7185; }
-@media(max-width:380px) { .phone-control { grid-template-columns:1fr; } }
-
-.social-row { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-.btn-social { padding: .5rem; min-height: 44px; font-size: .87rem; background: #ffffff08 }
-.btn-social .btn-label { gap: .6rem }
-.field-row { grid-template-columns: repeat(2,minmax(0,1fr)) }
-.field-head { align-items: center }
 .field-head .link-btn { font-size: .8rem }
 .phone-control .edu-select__trigger:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px }
 .phone-control .edu-select__trigger { padding-inline: .8rem }
@@ -458,7 +458,7 @@ input { background-color: #0005 }
   .aside-terminal { width: 92% }
   .aside-asset { width: 20%; bottom: 10% }
   .auth-panel { --pad: 1.6rem }
-  .btn-social { font-size: .8rem }
+  .social-row { font-size: .8rem }
 }
 @media (max-width: 975px) {
   .auth-shell { display: block; max-width: 535px }
@@ -485,7 +485,6 @@ input { background-color: #0005 }
   .screen-head .eyebrow { font-size: .65rem }
   .panel-step { font-size: .59rem }
   .screen-subtitle { font-size: .86rem }
-  #screen-login .social-row { grid-template-columns: 1fr }
   .divider { font-size: .6rem; letter-spacing: .1em; margin-block: 1rem }
   input { font-size: 1rem; padding-inline: .75rem }
   .screen-foot, .panel-legal { margin-top: 1rem }
@@ -496,7 +495,6 @@ input { background-color: #0005 }
   .phone-control input { font-size: .92rem }
   .password-checklist { font-size: .76rem }
 }
-@media (max-width: 350px) {
-  .field-row { grid-template-columns: 1fr }
+@container auth (max-width: 17rem) {
   .panel-top { position: static; justify-content: space-between; margin-bottom: .5rem }
 }
