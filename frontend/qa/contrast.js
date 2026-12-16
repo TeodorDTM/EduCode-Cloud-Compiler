@@ -2,7 +2,7 @@
 const p = await browser.newPage();
 const origin="http://127.0.0.1:3167";
 const groups=[
-  ["/",[".env-window-title",".env-window-bar strong",".env-state-eyebrow","[data-env-line] span",".big-stat-eyebrow",".big-stat-note",".copyright",".btn-primary .btn-label",".btn-outline .btn-label"]],
+  ["/",[".scene .chrome",".scene small",".scene .tabs span",".scene .source b",".scene .env-window-body b",".scene .status span",".scene .detail",".scene .hero-desc",".eyebrow",".copyright",".btn-primary .btn-label",".btn-outline"]],
   ["/auth?action=login",[".screen-subtitle",".term-title",".term-body span","label",".link-btn",".btn-primary .btn-label",".btn-social .btn-label",".panel-legal a"]],
   ["/auth?action=register",[".screen-subtitle","label",".link-btn",".btn-primary .btn-label",".panel-step",".label-hint",".divider span",".edu-select__text"]]
 ];

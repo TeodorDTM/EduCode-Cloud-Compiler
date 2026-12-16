@@ -2,17 +2,25 @@
 
 Branch `feat/index-3d` starts at `82f5a8b`. This is a separate, sparse Git worktree. Only files under `frontend/` changed. The site still uses static files without a build step.
 
-The source copy at that revision is in English. The auth flow also has Romanian validation and API messages. I kept both languages as found. The [pre-change inventory](docs/index-inventory.md) records the source lines and asset sizes.
+The source index at that revision was in English. The follow-up request replaced its copy with a Romanian product presentation. It keeps actual interface labels such as Explorer, Workspace, Build, Run and Terminal. Login and registration still use their original English copy and Romanian validation and API messages. The [pre-change inventory](docs/index-inventory.md) records the source lines and asset sizes.
 
 ## Decisions for the owner
 
-These claims are **unchanged and unsupported** by the measurements in this report. Line numbers refer to the original index. Decide whether to retain them or replace them with verified limits.
+These original claims remain **unsupported**. The requested copy rewrite replaces them on the index, including in its metadata. The login and registration aside still contains the startup claim. Decide whether to keep that claim on auth and whether any of the claims below should return after verification. Line numbers refer to the original index.
 
 | Original lines | Claim | Evidence needed |
 |---|---|---|
 | 9, 210, 262–264, 276–278, 351–352 and the auth aside | “your workspace boots up in under 2 seconds” and “No waiting.” | Cold and warm starts through a usable terminal on representative hardware. The DEMO transcript is simulated. |
 | 287–289 | “Your code, files, and terminal history are safely saved in the cloud.” and “∞ SESSION MEMORY” | Actual persistence, quotas, expiry and recovery policy. |
 | 298–300 | “Every user gets a strictly isolated container environment. Your data and processes are 100% private.” | Verified isolation and a defined access and retention policy. |
+
+## Presentation
+
+[Watch one browser-recorded loop](qa/presentation.mp4) at 1280 × 800. The recording demonstrates the on-demand, WebGL-free player. The site does not load it. The two 3D modes are captured separately in [A](qa/scene-A.webp) and [B](qa/scene-B.webp).
+
+The five 6-second scenes follow a single exercise. The opening shows the supplied language logos. Explorer reveals the project files. Workspace types a C++ solution. Run combines 17 and 25 into 42. A Bash transcript uses the same input file with Python. Each panel is marked Demo. The sample never executes student code. The underlying slide content is shared with the scrollable sections.
+
+The copy follows [the project plan](../docs/PLAN.md) rows 1–3 and the controls in `explorer.html` and `workspace.html`. Classroom and desktop synchronization are absent in the plan's implementation inventory. The presentation avoids marketing either as available.
 
 ## Delivery
 
@@ -23,11 +31,12 @@ The revised design restores the original near-black background, white type and b
 | `index.html`, `css/style_index.css`, `js/script_index.js` | Native chapter links, two CSS glass panels with the original Python and C++ logos, CTA, clearly labeled demo, quality controls and lazy loading. |
 | `auth.html`, `css/style_auth.css`, `js/auth-ui.js`, `js/auth-lights.js` | Login and registration still share `/auth?action=login` and `/auth?action=register`. CSS lights respond to pointer, focus and form states. The API integration, session, password, contact and OAuth code paths are unchanged. |
 | `css/glass-tokens.css`, `js/glass-lights.js`, `js/glass-quality.js` | Local type, color, focus, solid panel fallback, pointer updates, idle probe and governor. |
+| `js/index-film.js` | Native Web Animations timelines, automatic chapter changes, manual selection, pause and resume, timed code and shell output, and scroll-triggered panel entrances. |
 | `js/index-scene.js`, `js/index-motion.js` | Two extruded glass panels, pointer-driven reflections, white particles, optional bloom, scroll depth, terminal typing, workspace panes, classroom nodes and sync dots. |
 | `assets/{logo1,pycpp,ubuntulinux}.webp` | Lightweight encodings of the supplied PNGs. The original inline social icons remain. |
 | `vendor/three-0.180.0/`, `vendor/gsap-3.13.0/`, `vendor/lenis-1.3.11/` | Local, versioned npm distributions with licenses or upstream license banners. GSAP includes ScrollTrigger. Lenis is vendored and left unloaded to keep native scrolling. |
 | `vendor/space-grotesk-5.2.5/`, `vendor/jetbrains-mono-5.2.5/` | Local Fontsource variable WOFF2 subsets and licenses. No runtime font service. |
-| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts, 32 WebP screenshots and this report. |
+| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts, 42 WebP screenshots, one MP4 recording and this report. |
 
 ### How quality is selected
 
@@ -35,13 +44,13 @@ The first paint is C. On the index an intersection observer waits for the hero. 
 
 | Tier | Runtime | Measured FPS at 1440 × 900 |
 |---|---|---|
-| A | Refraction through glass to the logo plane, Fresnel reflections, bloom and 144 white particles. DPR ≤2 and buffer width ≤1400. | **11.37** over 40 frames in 3.517 s |
-| B | Single pass with Fresnel and environment reflections, 44 white particles. DPR ≤1.5 and buffer width ≤560. | **22.75** over 80 frames in 3.517 s |
+| A | Refraction through glass to the logo plane, Fresnel reflections, bloom and 144 white particles. DPR ≤2 and buffer width ≤1400. | **11.60** over 41 frames in 3.533 s |
+| B | Single pass with Fresnel and environment reflections, 44 white particles. DPR ≤1.5 and buffer width ≤520. | **23.03** over 81 frames in 3.517 s |
 | C | Static logos, glass, white dots, layered gradients, native anchors and CSS scroll depth where supported. Reduced motion removes that depth animation. | No continuous animation loop |
 
-**These are software-renderer results.** The host has no exposed hardware GPU. Headless Brave 159 used SwiftShader for WebGL2. The benchmark invoked each production scene mode directly after six warm-up frames with drawing buffers of 723 × 723 in A and 560 × 560 in B. At twice the display density, B measured 30.00 FPS at 390 × 844 and 22.57 FPS at 1440 × 900. This benchmark isolates the renderer from the governor. These measurements do not predict hardware GPU performance.
+**These are software-renderer results.** The host has no exposed hardware GPU. Headless Brave 159 used SwiftShader for WebGL2. The benchmark invoked each production scene mode directly after six warm-up frames with drawing buffers of 711 × 711 in A and 520 × 520 in B. At twice the display density, B measured 30.00 FPS at 390 × 844 and 22.75 FPS at 1440 × 900. This benchmark isolates the renderer from the governor. These measurements do not predict hardware GPU performance.
 
-Two consecutive windows of at least 1.3 s below 36 FPS in A or 22 FPS in B trigger a one-way downgrade. Hiding the document or scrolling the hero off screen suspends the renderer and resets sampling. C removes the canvas presentation, disposes GL resources and restores the static artwork. The user can also pause motion manually.
+Two consecutive windows of at least 1.3 s below 36 FPS in A or 22 FPS in B trigger a one-way downgrade. Hiding the document or scrolling the hero off screen suspends the renderer and resets sampling. C removes the canvas presentation, disposes GL resources and restores the static artwork. The player starts automatically in A and B. Only the opening scene uses the WebGL renderer. Pause freezes the timeline and rendering. The presentation never scrolls the page. A fallback to C ends autoplay. On this host the software renderer sometimes started in C or dropped to it during the introduction. Where preferences and resource hints allow motion, Redă demo starts the lightweight animation on demand. Reduced motion, Save-Data, 2G and the weakest device profiles keep manual cuts only. Without JavaScript the full demonstration remains in the normal scroll flow.
 
 ### Payload
 
@@ -49,12 +58,12 @@ Measured with [budgets.cjs](qa/budgets.cjs). Each static file was compressed sep
 
 | Resource group | File bytes | Gzip bytes |
 |---|---:|---:|
-| Initial index HTML, CSS and JS, all tiers | 52,051 | **16,121** |
+| Initial index HTML, CSS and JS, all tiers | 56,668 | **18,826** |
 | Initial shared auth HTML, CSS and JS, including phone validation | 365,474 | **95,509** |
-| Three.js core, renderer and scene, A/B only | 728,404 | **182,521** |
-| Optional GSAP, ScrollTrigger and motion code, A/B only | 119,828 | 47,309 |
+| Three.js core, renderer and scene, A/B only | 728,458 | **182,538** |
+| Optional GSAP, ScrollTrigger and motion code, A/B only | 118,949 | 47,034 |
 
-Both HTML/CSS/JS estimates are below 150 KB gzip. The combined scene and scroll code is 229,830 bytes gzip, below 500 KB. The WebP images total 28,780 bytes on disk, including the lazy Ubuntu image. The two Latin font files total 62,688 bytes, with another 18,252 bytes for the extended Space Grotesk subset when used. At widths ≥930 CSS pixels and densities ≥1.5 dppx, the hero uses the original 193,686-byte PNG in place of its WebP. The renderer reuses the loaded image for both panels and a blurred alpha channel for monochrome environment reflections. No other texture or model download is required.
+Both HTML/CSS/JS estimates are below 150 KB gzip. The combined scene and scroll code is 229,572 bytes gzip, below 500 KB. The WebP images total 28,780 bytes on disk, including the lazy Ubuntu image. The two Latin font files total 62,688 bytes, with another 18,252 bytes for the extended Space Grotesk subset when used. At widths ≥930 CSS pixels and densities ≥1.5 dppx, the hero uses the original 193,686-byte PNG in place of its WebP. The renderer reuses the loaded image for both panels and a blurred alpha channel for monochrome environment reflections. No other texture or model download is required.
 
 ## Verification
 
@@ -62,13 +71,14 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 
 | Check | Result | Observation |
 |---|---|---|
-| Original copy, assets and auth contract | ran: passed | Two [regression tests](qa/regression.test.cjs) compare against the original revision, including IDs, fields, provider markup and unchanged integration scripts. |
+| Index features, assets and auth contract | ran: passed | Three [regression tests](qa/regression.test.cjs) cover Romanian feature copy and links, original asset references and icons, auth text, IDs, fields, provider markup and unchanged integration scripts. |
+| Playback and controls | ran: passed | [Player checks](qa/film.js) observed a 30.34 s loop through scenes 0 → 1 → 2 → 3 → 4 → 0 on the lightweight player. Verified changing text masks, no page movement, pause, keyboard resume, next, reduced motion and manual selection at 390 px. At 1024 × 768 with a 60 Hz selection probe, the enhanced player started in B. After a jump to Explorer it advanced through Workspace, Run and Terminal and returned to the WebGL introduction without console issues or page movement. |
 | Index, login and register at all three dimensions | ran: passed | [Screens](qa/screens.js) checked layout width, image loads and requests. No horizontal overflow. Default headless Brave chose C on index and CSS B on auth. |
 | Five scroll stops | ran: passed | All three widths in C plus a separate enhanced desktop pass. Links below. |
 | Pointer, keyboard and focus lights | ran: passed | Changed cursor-light transform on index, pointer coordinates and focus colors on auth. Tab reached visible focus rings. |
-| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 57 text backgrounds at desktop size. Minimum ratios were 7.58 on index, 7.40 on login and 7.32 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
+| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 71 text backgrounds at desktop size. Minimum ratios were 6.79 on index, 7.41 on login and 7.39 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
 | Console and external requests | ran: passed | No normal navigation errors or warnings. The intentionally blocked scene produced the expected network error. No runtime CDN requests on these screens. |
-| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled every fourth row and column across the drawing buffer. A had 3,081 lit samples of 32,761 and B had 1,711 of 19,600. Both spanned 0–255. The check also requires Python gold and C++ blue in their respective quadrants. |
+| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled every fourth row and column across the drawing buffer. A had 2,972 lit samples of 31,684 and B had 1,532 of 16,900. Both spanned 0–255. The check also requires Python gold and C++ blue in their respective quadrants. |
 | High-density texture upload | ran: passed | A 2x image descriptor originally led to a WebGL size mismatch. Picture sources now select the image without scaling its intrinsic dimensions. B passed the color and WebGL checks at 2× density on phone and desktop viewports. |
 | Temporary static preview | ran: passed | The index, sign-in and both registration steps loaded remotely. The console stayed clear in mobile and desktop WebGL checks. The copy serves only selected public assets. Inputs are read-only, POST returned 405, and API, workspace, session scripts and QA paths returned 404. |
 | CPU throttle, sustained low FPS and downgrade | ran: passed | [Governor](qa/governor.js) supplied an 8-core, 8 GB, 60 Hz selection profile, then used real frame timestamps, 6× CPU throttling and added frame work. Observed A → B → C. |
@@ -80,6 +90,11 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 | Register and login submissions | ran: passed | [Submit checks](qa/submit.js) exercised invalid input, password mismatch and reveal, loading and disabled states, JSON fields, request origin and `X-EduCode-Request: 1`. Both POSTs returned 200. Registration reached verification. The mail fixture marked the synthetic user verified. Login reached the redirect to `/home`, intercepted before loading the dashboard. No live OAuth, email or Docker integration was attempted. |
 
 ### Screenshot links
+
+| Player | Intro | Explorer | Workspace | Run | Terminal |
+|---|---|---|---|---|---|
+| Desktop playback | [Intro](qa/film-1440-0.webp) | [Explorer](qa/film-1440-1.webp) | [Workspace](qa/film-1440-2.webp) | [Run](qa/film-1440-3.webp) | [Terminal](qa/film-1440-4.webp) |
+| Phone, reduced motion | [Intro](qa/film-390-0.webp) | [Explorer](qa/film-390-1.webp) | [Workspace](qa/film-390-2.webp) | [Run](qa/film-390-3.webp) | [Terminal](qa/film-390-4.webp) |
 
 | Viewport | Intro | 25% | 50% | 75% | 100% | Login | Register |
 |---|---|---|---|---|---|---|---|
@@ -103,7 +118,7 @@ In a second terminal run the following. The separate SwiftShader profile is for 
 export PATH="$HOME/.local/bin:$PATH"
 node --test frontend/qa/regression.test.cjs
 node frontend/qa/budgets.cjs
-for script in screens contrast fallback submit
+for script in screens contrast fallback submit film
 do
   dev-browser -b educode-qa --headless -t 90 run "frontend/qa/$script.js"
 done

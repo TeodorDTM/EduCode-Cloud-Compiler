@@ -11,7 +11,7 @@ function sizes(label, paths) {
 for(const html of ["index.html","auth.html"]) {
   const src=fs.readFileSync(path.resolve(__dirname,"..",html),"utf8");
   const refs=[...src.matchAll(/(?:src|href)="([^"]+\.(?:css|js))"/g)].map(m=>m[1]);
-  sizes(html,[html,...refs,"js/glass-lights.js","js/glass-quality.js"]);
+  sizes(html,[html,...refs,...(html==="index.html"?["js/index-film.js"]:[]),"js/glass-lights.js","js/glass-quality.js"]);
 }
 sizes("scene",["js/index-scene.js","vendor/three-0.180.0/three.module.min.js","vendor/three-0.180.0/three.core.min.js"]);
 sizes("scroll",["js/index-motion.js","vendor/gsap-3.13.0/gsap.min.js","vendor/gsap-3.13.0/ScrollTrigger.min.js"]);

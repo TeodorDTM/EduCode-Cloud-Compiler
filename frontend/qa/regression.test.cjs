@@ -16,17 +16,29 @@ test("Authentication integration, control attributes and provider buttons stay i
   const oauth = html => html.replaceAll("\r","").match(/<button[^>]+data-auth-provider[^]*?<\/button>/g);
   assert.deepEqual(oauth(read("auth.html")),oauth(before("auth.html")));
 });
-test("Original text fragments, metadata, icons and image paths remain",()=>{
+test("Original auth copy, artwork, icons and local references remain",()=>{
   const text = s=>s.replace(/<!--[\s\S]*?-->/g,"").replace(/<[^>]*>/g,"").replace(/&nbsp;|\s/g,"");
   for(const file of ["index.html","auth.html"]) {
     const source=before(file), now=read(file);
     const copy=text(now);
     for(const node of source.replace(/<!--[\s\S]*?-->/g,"").split(/<[^>]*>/)) {
-      if(text(node)) assert.ok(copy.includes(text(node)),node);
+      if(file==='auth.html' && text(node)) assert.ok(copy.includes(text(node)),node);
     }
     for(const [fragment] of source.matchAll(/(?:href|src)="assets\/[^"]+"|content="[^"]+"|<svg[^>]*>[^]*?<\/svg>/g)) {
+      if(file==="index.html" && fragment.startsWith("content=")) continue;
       assert.ok(now.replaceAll("\r","").includes(fragment.replaceAll("\r","")),fragment.slice(0,40));
     }
     assert.doesNotMatch(now,/(?:src|href)="https?:/);
   }
+});
+
+test("The Romanian presentation describes shipped features and keeps navigation",()=>{
+  const html=read("index.html");
+  assert.match(html, /lang="ro"/);
+  for (const word of ["Explorer","Workspace","Run","Build","Terminal","Demo","suma.py","main.cpp","42"]) {
+    assert.ok(html.includes(word),word);
+  }
+  for(const name of ["intro","features","cloud","environment","built","begin"]) assert.ok(html.includes('id="'+name+'"'));
+  for(const action of ["login","register"]) assert.ok(html.includes('href="auth?action='+action+'"'));
+  assert.doesNotMatch(html,/100% private|∞|<2s|under (?:2|two) seconds|Classroom|desktop sync/i);
 });

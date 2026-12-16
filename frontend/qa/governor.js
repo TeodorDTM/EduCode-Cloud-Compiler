@@ -74,9 +74,12 @@ try {
   await p.evaluate(()=>scrollTo(0,0));
   await p.waitForFunction(n=>window.draws>n,{},offscreen);
   await p.click(".pause");
-  await p.waitForSelector("html.paused[data-tier=C]");
+  await p.waitForSelector("html.paused");
+  const frozen=await draws();
+  await wait(400);
+  check(await draws()===frozen,"paused WebGL must hold its frame");
   await p.click(".pause");
-  await p.waitForSelector(".ready",{timeout:8500});
+  await p.waitForFunction(n=>window.draws>n,{timeout:8500},frozen);
   check(!messages.length,JSON.stringify(messages));
   console.log("Lights, ScrollTrigger, viewport, hidden and manual pause passed");
   await open();

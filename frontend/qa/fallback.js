@@ -43,9 +43,9 @@ for(const mode of ["no-js","reduce","save-data","low-memory","few-cores","slow"]
     const result=await p.evaluate(()=>({
       tier:document.documentElement.dataset.tier,
       gl:window.glAttempts||0,
-      visible:[...document.querySelectorAll("h1,h2,.env-window-body p")].every(el=>el.offsetHeight>0 && getComputedStyle(el).opacity==="1"),
+      visible:[...document.querySelectorAll("h1,.scene h2,.begin h2,.scene .env-window-body p")].every(el=>el.offsetHeight>0 && getComputedStyle(el).opacity==="1"),
       links:[...document.querySelectorAll(".chapters a")].every(a=>document.querySelector(a.hash)),
-      solid:getComputedStyle(document.querySelector(".env-window")).backdropFilter==="none",
+      solid:getComputedStyle(document.querySelector(".scene .env-window")).backdropFilter==="none",
       reduce:matchMedia("(prefers-reduced-motion: reduce)").matches,
       time:Math.round(performance.getEntriesByType("navigation")[0].loadEventEnd)
     }));
@@ -55,7 +55,11 @@ for(const mode of ["no-js","reduce","save-data","low-memory","few-cores","slow"]
     if(["slow","no-js","reduce"].includes(mode)){
       await p.click('a[href="#features"]');
       await wait(300);
-      check(await p.evaluate(()=>scrollY>innerHeight),"native anchor");
+      check(await p.evaluate(()=>{
+        const top=document.querySelector("#features").getBoundingClientRect().top;
+        const header=document.querySelector(".site-header").getBoundingClientRect().bottom;
+        return location.hash==="#features" && scrollY>0 && top>=header-1 && top<innerHeight*.35;
+      }),"native anchor");
       await p.screenshot({path:"frontend/qa/"+mode+".webp",quality:90});
     }
     check(!issues.length, JSON.stringify(issues));
