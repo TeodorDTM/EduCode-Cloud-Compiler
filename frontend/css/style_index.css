@@ -20,17 +20,17 @@ main { overflow: clip }
   position: relative; min-height: max(750px, 100vh); min-height: max(725px, 100svh);
   display: grid; align-items: center; grid-template-columns: 49% 51%; padding: 8.5rem 0 7.5rem;
 }
-.hero-copy { z-index: 1 }
+.hero-copy { z-index: 1; min-width: 0 }
 .prompt { display: flex; align-items: center; gap: .55em; font-size: 1.14rem; margin-bottom: 1.25rem }
 .caret { display: inline-block; vertical-align: middle; width: .44em; height: 1em; background: var(--sky) }
 .titles { display: grid; perspective: 1300px }
 .title-card { grid-area: 1/1; align-self: start }
 .headline {
-  color: var(--ink); font-size: clamp(4.6rem,min(8.06vw,14svh),7.37rem);
+  color: var(--ink); font-size: clamp(4.6rem,min(7.25vw,13svh),6.65rem);
   margin-left: -.047em; letter-spacing: -.075em; font-weight: 700; line-height: 1.02;
 }
 .headline > span { display: block; width: fit-content; transform-origin: left bottom; white-space: nowrap }
-.headline b, .answer span { color: var(--sky) }
+.headline b { color: var(--sky) }
 .hero-desc, .detail { max-width: 29rem; font-size: 1.13rem; line-height: 1.6; color: var(--muted) }
 .hero-desc { margin-top: 1.65rem; width: 90% }
 .detail { margin-top: 1rem; font-size: 1rem }
@@ -44,32 +44,29 @@ main { overflow: clip }
 .world .shot { position: absolute; inset: 0; width: 100% }
 .world .shot:not(.opening) { inset: 7%; width: 86% }
 .prism, .prism canvas { position: absolute; inset: 0; width: 100%; height: 100% }
-.prism canvas, .prism.ready .badge { visibility: hidden }
+.prism canvas, .prism.ready .badge, .prism.ready .orbit { visibility: hidden }
 .prism.ready canvas { visibility: visible }
 
-/* Static glass around the two existing logos. The same image supplies the GL material. */
-.badge {
-  position: absolute; width: 39%; aspect-ratio: 1; border-radius: 24%; overflow: hidden;
-  border: 1.5px solid #ffffff73;
-  background: linear-gradient(135deg,#ffffff22,transparent 58%,#ffffff15), var(--panel);
-  box-shadow: inset 0 0 0 4px #ffffff0b, inset 0 0 35px #ffffff12, inset 1px 2px 3px #ffffff65,
-    2px 5px 0 #141618, 3px 6px 0 #fff6, 0 2rem 5rem #000b;
+/* The sprite's own alpha defines each silhouette. No backing plate. */
+.badge { position: absolute; width: 37%; aspect-ratio: 1; overflow: visible }
+.badge img { position: absolute; max-width: none }
+.python { top: 17%; left: 16%; transform: perspective(800px) rotateY(15deg) rotateX(8deg) rotate(-13deg); filter: drop-shadow(0 5px 0 #154369) drop-shadow(0 17px 25px #3caeff24) }
+.python img { width: 156.25%; left: -7.8125%; top: -4.6875%; clip-path: polygon(0 0, 70% 0, 70% 43%, 46% 67%, 0 67%) }
+.cpp { top: 46%; left: 47%; transform: perspective(800px) rotateY(-16deg) rotateX(6deg) rotate(12deg); filter: drop-shadow(0 5px 0 #052747) drop-shadow(0 17px 25px #3caeff26) }
+.cpp img { width: 185.185%; left: -91.48%; top: -91.48%; clip-path: polygon(54% 60%, 65% 49%, 100% 49%, 100% 100%, 50% 100%) }
+.orbit {
+  position: absolute; inset: 23% 4%; border-radius: 50%; transform: rotate(38deg);
+  border: 1px solid #c2eaff3b; border-bottom-color: #c2eaff12;
 }
-.badge::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit;
-  background: linear-gradient(132deg, #fff2 0%, #fff0 33%, #ffffff0a 52%, transparent 52%);
+.orbit.crossing { inset: 40% 6%; transform: rotate(-24deg); border-color: #e9f8ff1f; border-bottom-color: #daefff63 }
+.orbit i {
+  position: absolute; width: .85%; aspect-ratio: 1; background: white; border-radius: 50%;
+  offset-path: ellipse(50% 50% at 50% 50%); offset-distance: 42%;
+  box-shadow: 0 0 6px white, 0 0 15px 3px #8cdfff8c;
 }
-.badge img { position: absolute; max-width: none; filter: drop-shadow(0 10px 12px #0005) }
-.python { top: 16%; left: 16%; transform: perspective(800px) rotateY(15deg) rotateX(7deg) rotate(-12deg) }
-.python img { width: 106%; top: 13%; left: 11%; clip-path: polygon(0 0, 70% 0, 70% 43%, 46% 67%, 0 67%) }
-.cpp { top: 46%; left: 46%; transform: perspective(800px) rotateY(-16deg) rotateX(6deg) rotate(12deg) }
-.cpp img { width: 128%; bottom: 19%; right: 20%; clip-path: polygon(54% 60%, 65% 49%, 100% 49%, 100% 100%, 50% 100%) }
+.crossing i { offset-distance: 89% }
 
 .shot { position: relative; aspect-ratio: 1; display: grid; place-items: center; width: 100%; container-type: inline-size; perspective: 1100px }
-.code-chip { position: absolute; padding: 1.75cqw 2.4cqw; font-size: 2.18cqw; text-align: left; border-radius: 2.4cqw }
-.code-chip i { font-style: normal; margin-right: .4em }
-.code-chip:nth-last-child(2) { right: 9%; top: 24%; transform: rotate(5deg) }
-.code-chip:last-child { left: 16%; bottom: 23%; transform: rotate(-6deg) }
 .control-bar, .tracks { display: flex; align-items: center }
 .control-bar { position: absolute; inset-inline: 0; bottom: 2.6rem; color: var(--ink); gap: 1.65rem }
 .tracks button span { display: none }
@@ -93,7 +90,7 @@ main { overflow: clip }
 .scene { display: grid; grid-template-columns: 45% 51%; justify-content: space-between; align-items: center; min-height: 91svh; border-top: 1px solid var(--rim); padding-block: 4rem }
 .scene:nth-child(even) { grid-template-columns: 51% 43% }
 .scene:nth-child(even) .copy { grid-area: 1/2 }
-.scene .headline { font-size: clamp(4rem,7.15vw,6.6rem) }
+.scene .headline { font-size: clamp(3.75rem,6.65vw,6.25rem) }
 .scene .hero-desc { color: var(--ink); width: auto }
 .eyebrow { margin-bottom: 1.65rem; text-transform: uppercase; letter-spacing: .16em }
 .scene .shot::before { content: ""; position: absolute; inset: -8%; background: radial-gradient(closest-side,#e0f6ff18,transparent) }
@@ -132,11 +129,17 @@ main { overflow: clip }
 .status { justify-content: space-between; border-top: 1px solid var(--rim); padding-block: 1.7cqw }
 .saved, .shell b { color: var(--mint) }
 .editor .slip { bottom: 7%; right: 0; transform: rotate(6deg); font-size: 3.6cqw }
-.pulses, .answer { text-align: center; display: flex; align-items: center; justify-content: center }
-.pulses { font-size: 4.8cqw; gap: 4cqw; margin-top: 6cqw }
-.pulses span { padding: 1cqw 5cqw; background: #fff1; border-radius: 2cqw; outline: 1px solid #fff3 }
-.pulses i { font-style: normal; color: var(--sky) }
-.answer { font: 700 18cqw/1.95 var(--display); letter-spacing: -.06em; margin: 0 0 5cqw }
+.packages .path { font: 600 4.3cqw var(--display); letter-spacing: -.025em; color: var(--ink) }
+.packages .entries { display: grid; gap: 1.65cqw; padding-inline: 4cqw }
+.packages .entries div { border: 1px solid #87d9ff4f; background: #81d8ff0b; padding-block: 2.8cqw }
+.packages .entries div:last-child { background: transparent; outline: none; border-color: var(--rim) }
+.packages .entries i { display: grid; place-items: center; width: 4cqw; height: 4cqw; border-radius: 1cqw; background: var(--sky); color: #08090a; font-weight: 700 }
+.packages .entries i:empty { background: transparent; border: 1px solid #fff6 }
+.synq { display: flex; align-items: center; gap: 2cqw; padding: 2.6cqw 4cqw 3.3cqw; bottom: 4% }
+.synq strong { font: 700 8.6cqw/.95 var(--display); letter-spacing: -.085em }
+.synq strong span { color: var(--sky) }
+.synq-mark { font: 500 5.3cqw/1 var(--mono); display: grid; place-items: center; margin-top: 1cqw; color: #051218;
+  width: 7.6cqw; height: 7.6cqw; border-radius: 2.2cqw; background: linear-gradient(140deg,#dff5ff,var(--sky)); box-shadow: 0 0 4cqw #58d1ff38 }
 .env-window-body { font-size: 3.25cqw; padding: 5cqw 3.7cqw 7cqw; line-height: 1.9 }
 .env-window-body p { width: fit-content; white-space: nowrap }
 .env-window-body p:nth-child(4) { margin-top: 3cqw }
@@ -166,7 +169,7 @@ main { overflow: clip }
   .hero { display: flex; flex-direction: column; min-height: 100svh; padding: 8.6rem 0 5.2rem; justify-content: center; text-align: center }
   .hero-copy { width: 100% }
   .prompt { justify-content: center; font-size: .96rem; margin-bottom: .7rem }
-  .titles .headline { font-size: clamp(2.4rem,min(10vw,8svh),5rem); letter-spacing: -.075em }
+  .titles .headline { font-size: min(7.55vw,7.8svh); letter-spacing: -.075em }
   .titles .headline > span { display: inline-block }
   .hero-desc { width: min(99%,29rem); margin: 1rem auto 0 }
   .hero .hero-desc { font-size: .97rem; line-height: 1.45 }
@@ -189,7 +192,7 @@ main { overflow: clip }
   .nav-cta { padding: .7em }
   .hero .hero-desc { font-size: .9rem }
   .hero-desc { font-size: 1rem }
-  .titles .headline { font-size: 9.65vw }
+  .titles .headline { font-size: 7.55vw }
   .btn { font-size: .85rem; padding: .5rem 1rem; min-height: 2.8rem }
   .control-bar { gap: .65rem; bottom: 1rem }
   .time { display: none }
@@ -216,8 +219,6 @@ main { overflow: clip }
 }
 .paused .prism:not(.ready) .python { animation: none }
 
-/* The moving captions only cover empty space. Skip per-frame blur here. */
-.code-chip.glass { -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:inset 0 1px #fff1 }
 .pause.play { gap: .55rem; display: flex; padding-inline: .8rem 1rem; flex-basis:auto; border-radius: 999px }
 .pause.play::after { content: "Redă demo"; font-size: .83rem; font-weight: 650; white-space: nowrap }
 .pause.play::before { margin-left: .25rem; border-right: 0 }

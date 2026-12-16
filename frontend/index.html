@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>EduCode — C++, Python și Linux în browser</title>
+    <title>EduCode — Compilator în browser și terminal Linux</title>
     <meta name="description" content="Compilează programe în C și C++, rulează scripturi Python și lucrează în terminalul tău Linux. Proiectele tale rămân în cloud." />
     <meta name="author" content="EduCode" />
     <meta name="theme-color" content="#000000" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="EduCode — C++, Python și Linux în browser" />
+    <meta property="og:title" content="EduCode — Compilator în browser și terminal Linux" />
     <meta property="og:description" content="Compilezi C și C++, rulezi Python și ai propriul terminal Linux. Proiectele tale rămân în cloud." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="assets/logo1.png" type="image/png" />
@@ -49,8 +49,8 @@
             <p class="prompt mono"><span class="accent-mint">~$</span> <span id="prompt-text">educode</span><span class="caret"></span></p>
             <div class="titles">
               <div class="title-card">
-                <h1 id="hero-title" class="headline"><span>C++ sau</span> <span>Python<b>?</b></span></h1>
-                <p class="hero-desc">Fie că te pregătești de olimpiadă sau lucrezi la primul tău joc, scrii și rulezi cod direct în browser.</p>
+                <h1 id="hero-title" class="headline"><span>Compilator</span> <span>în browser<b>.</b></span></h1>
+                <p class="hero-desc">Scrie și rulează cod în C, C++ sau Python, fără să instalezi nimic pe calculator.</p>
               </div>
             </div>
             <div class="btn-row">
@@ -61,6 +61,8 @@
           <div class="world" aria-hidden="true">
             <div class="shot opening">
               <div class="prism" aria-hidden="true">
+                <div class="orbit"><i></i></div>
+                <div class="orbit crossing"><i></i></div>
                 <picture class="badge python">
                   <source media="(min-width: 930px) and (min-resolution: 1.5dppx)" srcset="assets/pycpp.png" />
                   <img src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360" alt="" fetchpriority="high" />
@@ -71,8 +73,6 @@
                 </picture>
                 <canvas aria-hidden="true"></canvas>
               </div>
-              <span class="code-chip mono glass"><i class="accent-mint">▶</i> python3 suma.py</span>
-              <span class="code-chip mono glass"><i class="accent-sky">C++</i> main.cpp</span>
             </div>
           </div>
           <div class="control-bar" hidden>
@@ -95,7 +95,7 @@
         <section id="cloud" class="frame scene" data-prompt="cd atelier" aria-labelledby="files-title">
           <div class="copy">
             <p class="eyebrow">01 / Cloud</p>
-            <h2 class="headline" id="files-title"><span>Codul tău,</span> <span>în cloud<b>.</b></span></h2>
+            <h2 class="headline" id="files-title"><span>Proiectele</span> <span>tale în cloud<b>.</b></span></h2>
             <p class="hero-desc">Începi la școală și continui acasă. Intri în cont și îți găsești toate proiectele.</p>
             <p class="detail">Încarcă fișierele în Explorer, apoi deschide proiectul în Workspace. Poți ține enunțul la îndemână în timp ce scrii soluția.</p>
           </div>
@@ -117,9 +117,9 @@
         <section id="built" class="frame scene" data-prompt="main.cpp" aria-labelledby="ws-title">
           <div class="copy">
             <p class="eyebrow">02 / Compilator</p>
-            <h2 class="headline" id="ws-title"><span>Scrii cod.</span> <span>Dai Run<b>.</b></span></h2>
-            <p class="hero-desc">Ai la îndemână un compilator C/C++ și un interpretor Python. Nu trebuie să instalezi nimic.</p>
-            <p class="detail">În Workspace, apeși Build ca să verifici dacă programul se compilează sau Run ca să-l testezi cu datele tale. Editorul îți salvează automat modificările.</p>
+            <h2 class="headline" id="ws-title"><span>Compilează</span> <span>fără limitări<b>.</b></span></h2>
+            <p class="hero-desc">În terminal poți compila și rula cod în orice limbaj pentru care ai uneltele instalate, inclusiv în Assembly.</p>
+            <p class="detail">În Workspace ai un compilator C/C++ și un interpretor Python. Cu Build verifici dacă programul se compilează, iar cu Run îl testezi cu datele tale.</p>
           </div>
           <div class="shot editor">
             <div class="window glass">
@@ -140,16 +140,20 @@
         <section id="run" class="frame scene" data-prompt="ctf" aria-labelledby="run-title">
           <div class="copy">
             <p class="eyebrow">03 / Capture the Flag</p>
-            <h2 class="headline" id="run-title"><span>Găsește</span> <span>flagul<b>.</b></span></h2>
-            <p class="hero-desc">Vei putea rezolva provocări CTF chiar în EduCode. În fiecare probă cauți un cod ascuns, numit „flag”.</p>
-            <p class="detail">Pentru încălzire, adună cele două numere și pune suma în locul semnului de întrebare din CTF{?}.</p>
+            <h2 class="headline" id="run-title"><span>Provocări</span> <span>CTF<b>.</b></span></h2>
+            <p class="hero-desc">Nu ai Kali Linux sau alt mediu Linux pe PC? Vei putea alege aici pachetele de securitate cibernetică pentru CTF.</p>
+            <p class="detail">Îți vei putea pregăti mediul de lucru în browser, în funcție de probele la care vrei să participi.</p>
           </div>
-          <div class="shot output">
+          <div class="shot packages">
             <div class="window glass">
-              <div class="chrome"><span class="traffic"></span> CTF <small>În pregătire</small></div>
-              <div class="pulses mono"><span>17</span><i>+</i><span>25</span></div>
-              <div class="answer"><span>CTF{</span>42<span>}</span></div>
-              <div class="status mono"><span>Demo</span><span class="saved">✓ Flag corect</span></div>
+              <div class="chrome"><span class="traffic"></span> Mediu CTF <small>În pregătire</small></div>
+              <p class="path">Pachete pentru CTF</p>
+              <div class="entries">
+                <div><i>✓</i> Criptografie</div>
+                <div><i>✓</i> Analiză de fișiere</div>
+                <div><i></i> Programare</div>
+              </div>
+              <div class="status mono"><span>Demo</span><span class="saved">2 pachete selectate</span></div>
             </div>
           </div>
         </section>
@@ -181,9 +185,9 @@
         <section id="sync" class="frame scene" data-prompt="sync" aria-labelledby="sync-title">
           <div class="copy">
             <p class="eyebrow">05 / Sincronizare</p>
-            <h2 class="headline" id="sync-title"><span>Pe PC și</span> <span>în cloud<b>.</b></span></h2>
-            <p class="hero-desc">Vei putea sincroniza proiectele de pe PC cu EduCode. Tu alegi folderele.</p>
-            <p class="detail">Ce modifici pe calculatorul de acasă se va actualiza și în cloud. Iar ce schimbi la școală, în browser, vei găsi pe PC când te întorci acasă.</p>
+            <h2 class="headline" id="sync-title"><span>Sincronizare</span> <span>automată<b>.</b></span></h2>
+            <p class="hero-desc">Tu alegi folderele de pe PC. Aplicația synq va salva automat modificările și va păstra o copie de siguranță în cloud.</p>
+            <p class="detail">În Workspace, codul se salvează deja automat. Cu aplicația synq pentru desktop, vei regăsi pe PC și modificările făcute în browser.</p>
           </div>
           <div class="shot files sync">
             <div class="window glass">
@@ -196,13 +200,13 @@
                 <div><i>⇄</i> atelier <small>4 fișiere</small></div>
               </div>
             </div>
-            <div class="slip glass"><small>Demo · atelier</small><span>PC ⇄ Cloud</span></div>
+            <div class="slip glass synq"><span class="synq-mark" aria-hidden="true">⇄</span><strong>syn<span>q</span></strong></div>
           </div>
         </section>
       </div>
       <section id="begin" class="begin frame" aria-labelledby="begin-title">
         <p class="eyebrow">~$ EduCode</p>
-        <h2 class="headline" id="begin-title">Ce scrii azi<b>?</b></h2>
+        <h2 class="headline" id="begin-title">Ești pregătit<b>?</b></h2>
         <div class="btn-row">
           <a class="btn btn-primary magnetic" href="auth?action=register"><span class="btn-label">Creează cont <span aria-hidden="true">→</span></span></a>
           <a class="btn btn-outline magnetic" href="auth?action=login">Intră în cont</a>

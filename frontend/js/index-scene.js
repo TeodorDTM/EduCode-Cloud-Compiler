@@ -1,91 +1,90 @@
 import * as T from "../vendor/three-0.180.0/three.module.min.js";
 
+// Both logos come from pycpp, the same sprite as the CSS scene. Trace the
+// silhouette along the viewing direction so the colored edge has real depth.
 const vertex = `
   uniform sampler2D artwork;
   uniform vec2 pointer;
-  varying vec3 local, n;
-  varying float env;
+  varying vec2 tile, slope;
+  varying float env, fresnel;
   void main(){
-    local = position;
-    n = normalMatrix * normal;
-    vec3 ray = reflect(vec3(0.,0.,-1.),normalize(n));
+    tile = vec2(uv.x,1.-uv.y);
+    vec3 n = normalize(normalMatrix * normal);
+    vec3 ray = reflect(vec3(0.,0.,-1.),n);
     vec2 envUV = vec2(atan(ray.x,ray.z)*.15915,asin(clamp(ray.y,-1.,1.))*.31831)+.5;
     env = textureLod(artwork,envUV+pointer*.055,4.).a;
+    fresnel = pow(1.-abs(n.z),2.);
+    slope = vec2(-modelViewMatrix[0].z,modelViewMatrix[1].z)/max(.4,n.z);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
   }`;
 
-// The two faces share the original pycpp image with the CSS fallback. Its
-// blurred alpha doubles as a monochrome environment reflected by the bevel.
 const glass = `
   uniform sampler2D artwork;
   uniform vec2 pointer;
   uniform float t;
   uniform bool cpp;
-  varying vec3 local, n;
-  varying float env;
-  vec4 logo(vec2 point) {
-    vec2 tile = vec2(point.x,-point.y)/2.72 + .5;
-    vec2 uv = cpp ? (tile+vec2(.48,.47))/1.28 : (tile-vec2(.11,.13))/1.06;
+  varying vec2 tile, slope;
+  varying float env, fresnel;
+  vec4 logo(vec2 coord) {
+    vec2 uv = cpp ? vec2(.494)+coord*.54 : vec2(.05,.03)+coord*.64;
     vec4 ink = texture2D(artwork,uv);
     float second = step(1.12,uv.x+uv.y);
     ink.a *= (cpp ? second : 1.-second) * (1.-step(1.,max(uv.x,uv.y)));
     return ink;
   }
-  float edge(vec2 point) {
-    vec2 d = abs(point)-.76;
-    return .60-length(max(d,0.))-min(max(d.x,d.y),0.);
-  }
-  float line(float d, float width) {
-    return 1.-smoothstep(width,width+max(.006,fwidth(d)),abs(d));
-  }
   void main() {
-    vec3 N = normalize(n);
-    float fresnel = pow(1.-abs(N.z),3.);
-    float d = edge(local.xy);
-    float z = local.z;
-    float sweep = dot(local.xy,vec2(.58,-.46)) + .29*sin(t*.52) - .55*pointer.x + .21*pointer.y;
-    float reflection = (1.-smoothstep(-1.5,-.35,sweep))*.155
-                     + (1.-smoothstep(0.,.025,sweep))*.033
-                     + smoothstep(.5,1.58,sweep)*.055;
-    vec3 color = vec3(.064,.069,.078);
-    float alpha = .84;
-    if (z>.1999) {
-      vec2 point = local.xy;
-      #ifdef TRANSMISSION
-        // Trace the view ray through the clear cover to the printed plane.
-        vec3 transmitted = refract(vec3(0.,0.,-1.),N,.67);
-        point += .24*transmitted.xy/max(.25,-transmitted.z);
-        color += .21*exp(-abs(edge(point)-.066)*60.);
-        color *= 1.-.52*logo(point+vec2(.02,.095)).a;
-      #endif
-      color += .15*exp(-d*10.) + .085*line(d-.092,.004);
-      vec4 ink = logo(point);
-      color = mix(color,ink.rgb,ink.a);
-      alpha = mix(alpha,1.,ink.a);
-      color += reflection + .028*env;
-    } else {
-      float lip = line(z-.195,.003)+.58*line(z+.05,.004);
-      color += .07 + env*.29 + fresnel*.48 + lip*.5 + .11*cos(39.*z);
-      color += .24*exp(-abs(sweep+.52)*8.);
-    }
+    vec2 point = tile;
     #ifdef TRANSMISSION
-      vec3 light = normalize(vec3(-.62+.54*pointer.x,.81-.58*pointer.y,.52));
-      color += .94*pow(max(0.,dot(N,light)),34.);
+      vec3 through = refract(normalize(vec3(slope,-1.)),vec3(0.,0.,1.),.67);
+      point += through.xy*.018;
+    #endif
+    vec4 face = logo(point);
+    vec2 depth = slope*.055 - vec2(.002,.012);
+    vec4 back = logo(point + depth);
+    vec4 middle = logo(point + depth*.5);
+    float alpha = max(face.a,max(back.a,middle.a));
+    if (alpha < .01) discard;
+    vec3 side = mix(back.rgb,middle.rgb,middle.a)*.53 + vec3(.015,.033,.06);
+    vec3 color = mix(side,face.rgb,face.a);
+    float stripe = dot(tile-.5,vec2(.85,.45)) - .68*sin(t*1.35) - .21*pointer.x;
+    float glint = exp(-abs(stripe)*20.);
+    color += .028*env + .23*fresnel + .15*glint;
+    #ifdef TRANSMISSION
+      float rim = max(0.,face.a-logo(point+vec2(-.006,-.008)).a);
+      color += rim*(.24 + .54*glint) + .075*exp(-abs(stripe+.04)*5.);
     #endif
     gl_FragColor = vec4(color,alpha);
   }`;
 
-function plaque() {
-  const shape = new T.Shape();
-  const a = .76, radius = .54;
-  shape.absarc(a,-a,radius,-Math.PI/2,0);
-  shape.absarc(a,a,radius,0,Math.PI/2);
-  shape.absarc(-a,a,radius,Math.PI/2,Math.PI);
-  shape.absarc(-a,-a,radius,Math.PI,1.5*Math.PI);
-  shape.closePath();
-  return new T.ExtrudeGeometry(shape, {
-    depth: .14, bevelThickness: .06, bevelSize: .06, bevelSegments: 5, curveSegments: 9
-  });
+// Small luminous points travel on two inclined rings behind the artwork.
+function orbit(radius, tilt, roll) {
+  const mesh = new T.Mesh(new T.RingGeometry(radius-.15,radius+.15,144),new T.ShaderMaterial({
+    transparent:true, depthWrite:false, side:T.DoubleSide, forceSinglePass:true,
+    uniforms:{radius:{value:radius},phase:{value:0}},
+    vertexShader:`
+      varying vec2 point;
+      void main(){
+        point=position.xy;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      uniform float radius,phase;
+      varying vec2 point;
+      void main(){
+        float d=length(point)-radius;
+        float px=max(fwidth(d),.007);
+        float line=1.-smoothstep(.0,px,abs(d));
+        vec2 head=vec2(cos(phase),sin(phase))*radius;
+        float r=distance(point,head);
+        float spark=exp(-r*22.) + 1.-smoothstep(.008,.04,r);
+        float intensity=line*(.15+.46*exp(-r*1.3)+.09*abs(point.y/radius))+spark;
+        gl_FragColor=vec4(mix(vec3(.71,.86,1.),vec3(1.),min(1.,spark)),min(1.,intensity));
+      }`
+  }));
+  mesh.rotation.set(tilt,0,roll,"ZXY");
+  mesh.position.z=-1.5;
+  mesh.renderOrder=-1;
+  return mesh;
 }
 
 // Threshold, downsample and blur in two small separable passes. Keep alpha
@@ -148,17 +147,20 @@ export function createScene(canvas, context, pointer, tier) {
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-3.5,3.5,3.5,-3.5,.1,30);
   camera.position.z = 9;
-  const shell = plaque(), cursor = new T.Vector2();
+  const silhouette = new T.PlaneGeometry(2.59,2.59), cursor = new T.Vector2();
+  const rings = [orbit(3.21,.95,-.66),orbit(3.07,1.34,.42)];
+  scene.add(...rings);
   const map = new T.Texture(canvas.parentElement.querySelector(".python img"));
   map.flipY = false;
   map.needsUpdate = true;
 
-  const badges = [false,true].map(cpp => {
-    const mesh = new T.Mesh(shell,new T.ShaderMaterial({
+  const logos = [false,true].map(cpp => {
+    const mesh = new T.Mesh(silhouette,new T.ShaderMaterial({
       vertexShader: vertex, fragmentShader: glass, transparent: true,
       defines: tier === "A" ? { TRANSMISSION: 1 } : {},
       uniforms: { t: {value:0}, pointer: {value:cursor}, artwork: {value:map}, cpp: {value:cpp} }
     }));
+    mesh.renderOrder = 1;
     mesh.rotation.order = "YXZ";
     scene.add(mesh);
     return mesh;
@@ -187,7 +189,7 @@ export function createScene(canvas, context, pointer, tier) {
     lighten() {
       post?.dispose();
       post = null;
-      for (const mesh of badges) {
+      for (const mesh of logos) {
         mesh.material.defines = {};
         mesh.material.needsUpdate = true;
       }
@@ -199,11 +201,17 @@ export function createScene(canvas, context, pointer, tier) {
       stars.rotation.z = time*.125;
       stars.scale.setScalar(1+.075*Math.sin(time*1.7));
       stars.position.set(-cursor.x*.08,cursor.y*.08,0);
-      badges.forEach((mesh,i) => {
+      rings.forEach((ring,i)=>{
+        const sign = i ? -1 : 1;
+        ring.rotation.z = (i ? .42 : -.66) + sign*(.13*Math.sin(time*.85)+travel*.8);
+        ring.rotation.x = (i ? 1.34 : .95) + cursor.y*.12 + .07*Math.sin(time+i);
+        ring.material.uniforms.phase.value = sign*(time*1.12+cursor.x*.38)+(i ? .62 : 3.65);
+      });
+      logos.forEach((mesh,i) => {
         const side = i ? 1 : -1;
         const wave = Math.sin(time*1.3+i*1.6);
-        mesh.position.set(side*(1.04+travel*.26+cursor.x*.085),
-          -side*(1.04+travel*.34+cursor.y*.08)+wave*.17,side*.73);
+        mesh.position.set(side*(1.085+travel*.26+cursor.x*.085)+.088*Math.sin(time*1.5+i),
+          -side*(1.01+travel*.34+cursor.y*.09)+wave*.18,side*.73);
         mesh.rotation.set(.16+cursor.y*.19+wave*.17+travel*.32,
           -side*(.32+travel*.45)+cursor.x*.26+Math.cos(time*1.22+i)*.24,
           -side*(.21+travel*.28)+wave*.11);
@@ -214,8 +222,9 @@ export function createScene(canvas, context, pointer, tier) {
     },
     dispose() {
       post?.dispose();
-      badges.forEach(mesh => mesh.material.dispose());
-      shell.dispose(); map.dispose(); points.dispose(); stars.material.dispose();
+      logos.forEach(mesh => mesh.material.dispose());
+      rings.forEach(mesh=>{ mesh.material.dispose(); mesh.geometry.dispose(); });
+      silhouette.dispose(); map.dispose(); points.dispose(); stars.material.dispose();
       renderer.resetState();
       renderer.dispose();
     }
