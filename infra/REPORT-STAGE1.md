@@ -180,3 +180,22 @@ Implementarea folosește un tabel nftables separat și apartenența explicită a
 t10 cere doi elevi noi, repetă probele pentru amândoi și reia verificarea primului după stop/start. Un port închis sau o eroare Docker nu constituie dovadă de filtrare. Se cer contoare nft, iar lipsa unei rute sau stive IPv6 este raportată distinct. Raportul istoric local `infra/verify/RESULTS.md` nu a fost regenerat sau versionat.
 
 **Limite.** Trebuie confirmată trecerea traficului runsc prin bridge-ul verificat. Seturile pe IP și port nu diferențiază domeniile de pe o adresă comună, iar DNS aprobat nu limitează conținutul întrebărilor. Configurația surselor rămâne **PLACEHOLDER**. Acceptarea R2, validarea independentă a izolării, criptarea și testele pe server rămân deschise.
+
+### Verificarea filtrului pe laptop
+
+**16 decembrie 2026, 19:58:56 EET · Kubuntu · 9/10 la `1a9c822`.** Rezultatele provin din jurnalul operatorului și din raportul local al suitei, cu SHA-256 `788a7adf42933f51314b0e4bf644d3abb54fbb60d2b52a5cfc22d1b44420025b`. Simularea privilegiată, instalarea și pornirea serviciului au reușit. Preflight a confirmat un bridge existent, două adrese DNS, 12 adrese APT și patru pentru pip.
+
+- t01–t09 au trecut. În t05 au rămas avertismentele opționale pentru nmap SYN și tcpdump pe loopback.
+- t10 a eșuat separat și în suită, la aceeași probă. Filtrul era activ înainte de înscrierea celor două rețele noi. Pentru primul elev, testul a raportat 19 refuzuri cu creșterea contoarelor, 10 probe IPv6 fără rută sau stivă și succes la DNS, actualizare APT, instalarea `hello` și descărcarea `idna` prin pip.
+- La proba celui de-al doilea elev spre primul, conexiunea a expirat fără o creștere observată a contorului EduCode. Nu s-a observat o conexiune reușită. Nu se poate atribui refuzul unei reguli exacte din acest raport. Restul probelor celui de-al doilea elev și etapa după stop/start nu au fost atinse.
+
+**Diagnostic și corecție.** [Docker poate refuza accesul direct](https://docs.docker.com/engine/network/firewall-iptables/#add-iptables-policies-before-dockers-rules) în PREROUTING la [prioritatea raw −300](https://github.com/torvalds/linux/blob/master/include/uapi/linux/netfilter_ipv4.h), înainte de regula generală EduCode de la −150. Este o explicație probabilă. În plus, suma contoarelor de refuz putea crește din alte motive, inclusiv în prima direcție. Lanțul nou `protect_peers` filtrează la −310 numai traficul IPv4 unicast dintre bridge-uri înscrise. t10 cere creșterea contorului său și timeout în fiecare direcție. Verificarea refuză versiunea anterioară a politicii chiar dacă amprenta ei corespunde instalării vechi.
+
+| Verificări după corecție | Stare |
+|---|---|
+| `bash -n`, `shellcheck -x`, simulările neprivilegiate | ran: passed |
+| `python3 -IB infra/verify/test_offline.py -v` | ran: passed · 54/54, inclusiv creșterea unui contor fără legătură cu vecinul și politica veche |
+| Reinstalare, verificare nft cu sudo, t10 separat și t01–t10 pe laptop | not run |
+| Restart Docker, reboot, revenire de urgență și verificări separate pentru traficul gazdei | not run |
+
+Pentru [retestare](README.md#actualizare-și-verificare-pe-laptop), oprește elevii și reinstalează filtrul. Acceptarea R2 rămâne deschisă.
