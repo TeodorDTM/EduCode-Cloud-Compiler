@@ -1,382 +1,223 @@
 <!doctype html>
-<html lang="en" data-scene="intro">
+<html lang="ro" data-scene="intro" data-tier="C">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>EduCode Cloud Compiler — Your Code, Powered by the Cloud</title>
-    <meta
-      name="description"
-      content="Write, compile, and run C++ and Python instantly in a dedicated, isolated Ubuntu 22.04 LTS environment right from your browser. Boots in under 2 seconds."
-    />
+    <title>EduCode — Compilator în browser și terminal Linux</title>
+    <meta name="description" content="Compilează programe în C și C++, rulează scripturi Python și lucrează în terminalul tău Linux. Proiectele tale rămân în cloud." />
     <meta name="author" content="EduCode" />
     <meta name="theme-color" content="#000000" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="EduCode Cloud Compiler — Your Code, Powered by the Cloud" />
-    <meta
-      property="og:description"
-      content="Write, compile, and run C++ and Python instantly in a dedicated, isolated Ubuntu 22.04 LTS environment right from your browser."
-    />
+    <meta property="og:title" content="EduCode — Compilator în browser și terminal Linux" />
+    <meta property="og:description" content="Compilezi C și C++, rulezi Python și ai propriul terminal Linux. Proiectele tale rămân în cloud." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="assets/logo1.png" type="image/png" />
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
-    />
+    <link rel="icon" href="assets/logo1.webp" type="image/webp" />
+    <link rel="stylesheet" href="css/glass-tokens.css" />
     <link rel="stylesheet" href="css/style_index.css" />
     <link rel="stylesheet" href="css/page-transitions.css" />
-    <script src="js/page-transitions.js"></script>
-      <link rel="stylesheet" href="css/responsive.css">
-    <script src="js/responsive.js" defer></script>
-</head>
-
+    <script src="js/page-transitions.js" defer></script>
+    <script type="module" src="js/script_index.js"></script>
+  </head>
   <body>
-    <a class="skip-link" href="#intro">Skip to content</a>
-
-    <!-- ============ Fixed backdrop ============ -->
-    <div class="backdrop" aria-hidden="true">
-      <div class="backdrop-base"></div>
-      <div class="illum-layer"></div>
-      <div class="grid-layer"></div>
-      <div class="noise-layer"></div>
-      <div class="backdrop-fade"></div>
-    </div>
-
-    <!-- ============ Navigation ============ -->
+    <a class="skip-link" href="#intro">Sari la conținut</a>
+    <div class="lights" aria-hidden="true"><div class="dust"></div><div class="cursor-light"></div></div>
     <header class="site-header">
-      <nav class="site-nav glass" aria-label="Primary" id="site-nav">
-        <a href="#intro" class="nav-brand" aria-label="EduCode home">
+      <nav class="site-nav frame glass" aria-label="Navigare principală">
+        <a href="#intro" class="nav-brand" aria-label="EduCode acasă">
           <span class="wordmark"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
         </a>
+        <div class="chapters" role="group" aria-label="Capitole">
+          <a href="#intro">Intro</a>
+          <a href="#cloud">Cloud</a>
+          <a href="#built">Compilator</a>
+          <a href="#run">CTF</a>
+          <a href="#environment">Terminal</a>
+          <a href="#sync">Sync</a>
+        </div>
         <div class="nav-actions">
-          <a class="nav-link" href="auth?action=login">SIGN IN</a>
-          <a class="nav-cta" href="auth?action=register">REGISTER<span class="hide-xs">&nbsp;FREE</span></a>
+          <a href="auth?action=login">Intră în cont</a>
+          <a class="nav-cta" href="auth?action=register">Creează cont</a>
         </div>
       </nav>
     </header>
 
-    <!-- ============ Story rail (desktop) ============ -->
-    <nav class="rail" aria-label="Story chapters">
-      <div class="rail-inner">
-        <div class="rail-track"><div class="rail-progress" id="rail-progress"></div></div>
-        <ol class="rail-list" id="rail-list">
-          <li><button type="button" data-goto="intro"><span class="rail-index">01</span><span class="rail-label">Intro</span></button></li>
-          <li><button type="button" data-goto="cloud"><span class="rail-index">02</span><span class="rail-label">Cloud</span></button></li>
-          <li><button type="button" data-goto="environment"><span class="rail-index">03</span><span class="rail-label">Environment</span></button></li>
-          <li><button type="button" data-goto="built"><span class="rail-index">04</span><span class="rail-label">Built to run</span></button></li>
-          <li><button type="button" data-goto="begin"><span class="rail-index">05</span><span class="rail-label">Begin</span></button></li>
-        </ol>
-      </div>
-      <p class="rail-percent" id="rail-percent">000%</p>
-    </nav>
-
-    <!-- ============ Story rail (mobile) ============ -->
-    <nav class="rail-mobile" aria-label="Story chapters">
-      <div class="rail-mobile-pill glass">
-        <span class="rail-mobile-index" id="m-index">01</span>
-        <span class="rail-mobile-label" id="m-label">Intro</span>
-        <ol class="rail-dots" id="rail-dots">
-          <li><button type="button" data-goto="intro" aria-label="01 Intro"><span></span></button></li>
-          <li><button type="button" data-goto="cloud" aria-label="02 Cloud"><span></span></button></li>
-          <li><button type="button" data-goto="environment" aria-label="03 Environment"><span></span></button></li>
-          <li><button type="button" data-goto="built" aria-label="04 Built to run"><span></span></button></li>
-          <li><button type="button" data-goto="begin" aria-label="05 Begin"><span></span></button></li>
-        </ol>
-      </div>
-      <div class="rail-mobile-bar"><div id="rail-mobile-progress"></div></div>
-    </nav>
-
     <main>
-      <!-- ============ 01/02 — Hero → Cloud (pinned) ============ -->
-      <section id="intro" class="hero-track" aria-labelledby="hero-title">
-        <div id="cloud" class="chapter-anchor" aria-hidden="true"></div>
-
-        <div class="hero-stage" id="hero-stage">
-          <div class="cloud-ring" data-cloud-ring aria-hidden="true">
-            <div class="cloud-ring-2"></div>
-            <div class="cloud-ring-3"></div>
+      <section id="intro" aria-label="Prezentare EduCode">
+        <div class="hero frame">
+          <div class="hero-copy">
+            <p class="prompt mono"><span class="accent-mint">~$</span> <span id="prompt-text">educode</span><span class="caret"></span></p>
+            <div class="titles">
+              <div class="title-card">
+                <h1 id="hero-title" class="headline"><span>Compilator</span> <span>în browser<b>.</b></span></h1>
+                <p class="hero-desc">Scrie și rulează cod în C, C++ sau Python, fără să instalezi nimic pe calculator.</p>
+              </div>
+            </div>
+            <div class="btn-row">
+              <a class="btn btn-primary magnetic" href="auth?action=register"><span class="btn-label">Începe acum <span aria-hidden="true">→</span></span></a>
+              <a class="btn btn-outline magnetic" href="#features">Cum funcționează</a>
+            </div>
           </div>
-
-          <div class="stage-inner">
-            <!-- Hero state -->
-            <div class="hero-copy" data-hero-copy data-depth="0.15">
-              <p data-hero-wordmark class="hero-wordmark">
-                <span class="wordmark wordmark-lg"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span><span class="caret" aria-hidden="true"></span></span>
-              </p>
-              <h1 id="hero-title" class="hero-title display-tight">
-                <span class="reveal-mask"><span class="reveal-line" data-hero-line>Your</span></span>
-                <span class="reveal-mask"><span class="reveal-line" data-hero-line>Code<span class="accent-sky">.</span></span></span>
-              </h1>
-              <p class="hero-desc" data-hero-desc>
-                Leave hardware limitations behind. Write, compile, and run complex algorithms instantly in a
-                dedicated Linux environment, right from your browser.
-              </p>
-              <div class="btn-row">
-                <span data-hero-cta>
-                  <a class="btn btn-primary magnetic" href="auth?action=register">
-                    <span class="btn-label">Start Coding Now <span aria-hidden="true" class="mono">→</span></span>
-                  </a>
-                </span>
-                <span data-hero-cta>
-                  <a class="btn btn-outline magnetic" href="#features"><span class="btn-label">Explore Features</span></a>
-                </span>
+          <div class="world" aria-hidden="true">
+            <div class="shot opening">
+              <div class="prism" aria-hidden="true">
+                <div class="orbit"><i></i></div>
+                <div class="orbit crossing"><i></i></div>
+                <picture class="badge python">
+                  <source media="(min-width: 930px) and (min-resolution: 1.5dppx)" srcset="assets/pycpp.png" />
+                  <img src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360" alt="" fetchpriority="high" />
+                </picture>
+                <picture class="badge cpp">
+                  <source media="(min-width: 930px) and (min-resolution: 1.5dppx)" srcset="assets/pycpp.png" />
+                  <img src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360" alt="" />
+                </picture>
+                <canvas aria-hidden="true"></canvas>
               </div>
             </div>
-
-            <!-- Floating Python / C++ asset -->
-            <div class="hero-asset-wrap" data-depth="0.6">
-              <div class="hero-asset" data-hero-asset>
-                <div class="hero-asset-glow" data-hero-asset-glow aria-hidden="true"></div>
-                <img
-                  src="assets/pycpp.png"
-                  alt="Python and C++ logos"
-                  width="1024"
-                  height="1024"
-                  fetchpriority="high"
-                  class="drift"
-                />
-              </div>
+          </div>
+          <div class="control-bar" hidden>
+            <button type="button" class="pause" aria-label="Pauză" title="Pauză"></button>
+            <div class="tracks" role="group" aria-label="Scene din prezentare">
+              <button type="button">Intro</button>
+              <button type="button">Cloud</button>
+              <button type="button">Compilator</button>
+              <button type="button">CTF</button>
+              <button type="button">Terminal</button>
+              <button type="button">Sync</button>
             </div>
-
-            <!-- Cloud state -->
-            <div class="cloud-copy" aria-hidden="true">
-              <p class="eyebrow eyebrow-sky" data-cloud-meta>02 — CLOUD</p>
-              <p class="cloud-title display-tight">
-                <span class="reveal-mask cloud-word-mask"><span data-cloud-word>Powered</span></span>
-                <span class="reveal-mask cloud-word-mask"><span data-cloud-word>by</span></span>
-                <span class="reveal-mask cloud-word-mask"><span data-cloud-word>the</span></span>
-                <span class="reveal-mask cloud-word-mask"><span data-cloud-word class="accent-sky">Cloud.</span></span>
-              </p>
-              <dl class="cloud-meta">
-                <div data-cloud-meta><dt>RUNTIME</dt><dd>Dedicated Linux environment</dd></div>
-                <div data-cloud-meta><dt>ACCESS</dt><dd>Right from your browser</dd></div>
-                <div data-cloud-meta><dt>WORKLOAD</dt><dd>Complex algorithms, instantly</dd></div>
-              </dl>
-            </div>
-
-            <div class="scroll-hint" data-hero-hint><span class="hint-line"></span>SCROLL</div>
+            <span class="time mono" aria-hidden="true">00:00 / 00:36</span>
+            <button class="next" type="button" aria-label="Scena următoare">→</button>
           </div>
         </div>
       </section>
 
-      <!-- ============ 03 — Environment (pinned) ============ -->
-      <section id="environment" class="env-track scene-edge" aria-labelledby="env-title">
-        <div class="env-stage" id="env-stage">
-          <p class="env-watermark" aria-hidden="true">22.04</p>
-
-          <div class="env-grid">
-            <!-- Copy -->
-            <div class="env-copy-col">
-              <p class="eyebrow eyebrow-ember">03 — ENVIRONMENT</p>
-              <div class="env-headings" id="env-headings">
-                <h2 id="env-title" class="env-heading display-tight" data-env-heading>
-                  <span>Ubuntu</span><span class="accent-ember">22.04 LTS</span>
-                </h2>
-                <h2 class="env-heading display-tight" data-env-heading>
-                  <span>GCC. Python3.</span><span class="muted-60">Pre-installed.</span>
-                </h2>
-                <h2 class="env-heading display-tight" data-env-heading>
-                  <span>No emulation.</span><span class="muted-60">Zero setup.</span>
-                </h2>
-              </div>
-              <p class="env-subtitle">A native Linux experience, zero setup required.</p>
-              <p class="env-text" data-env-copy>
-                Stop fighting with local installations. Experience a raw, high-performance Ubuntu environment
-                directly in your browser with <span class="accent-sky">no emulation</span>.
-              </p>
-
-              <ol class="env-dots" aria-label="Scene progress">
-                <li><span data-env-dot></span></li>
-                <li><span data-env-dot></span></li>
-                <li><span data-env-dot></span></li>
-              </ol>
-            </div>
-
-            <!-- Terminal window -->
-            <div class="env-window-col">
-              <div class="env-window glass" data-env-window>
-                <div class="env-window-bar">
-                  <span class="dot dot-ember"></span><span class="dot dot-grey"></span><span class="dot dot-mint"></span>
-                  <span class="env-window-title">you@educode — ubuntu 22.04 LTS</span>
-                </div>
-                <div class="env-window-body" id="env-states">
-                  <div data-env-state>
-                    <p class="env-state-eyebrow">STATE 1 / BOOT</p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>educode up</span></p>
-                    <p data-env-line><span class="muted-60">› allocating isolated container</span></p>
-                    <p data-env-line><span class="muted-60">› mounting persistent storage  /home/you</span></p>
-                    <p data-env-line><span class="accent-sky">› ubuntu 22.04 LTS  ready in &lt;2s</span></p>
-                  </div>
-                  <div data-env-state>
-                    <p class="env-state-eyebrow">STATE 2 / TOOLCHAIN</p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>gcc main.cpp -o main &amp;&amp; ./main</span></p>
-                    <p data-env-line><span class="muted-60">Hello from a real Linux kernel</span></p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>python3 solve.py</span></p>
-                    <p data-env-line><span class="accent-sky">42 ✓  (0.03s)</span></p>
-                  </div>
-                  <div data-env-state>
-                    <p class="env-state-eyebrow">STATE 3 / NATIVE</p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>uname -a</span></p>
-                    <p data-env-line><span class="muted-60">Linux educode 5.15 x86_64 GNU/Linux</span></p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>cat /etc/os-release | head -1</span></p>
-                    <p data-env-line><span class="accent-sky">PRETTY_NAME="Ubuntu 22.04 LTS"</span></p>
-                    <p><span class="accent-mint">~$ </span><span class="caret" aria-hidden="true"></span></p>
-                  </div>
-                </div>
-              </div>
-
-              <div class="env-asset" data-env-asset>
-                <div class="env-asset-glow" aria-hidden="true"></div>
-                <img
-                  src="assets/ubuntulinux.png"
-                  alt="Tux the Linux penguin with the Ubuntu logo"
-                  width="1024"
-                  height="1024"
-                  loading="lazy"
-                  class="drift"
-                />
+      <div id="features">
+        <section id="cloud" class="frame scene" data-prompt="cd atelier" aria-labelledby="files-title">
+          <div class="copy">
+            <p class="eyebrow">01 / Cloud</p>
+            <h2 class="headline" id="files-title"><span>Proiectele</span> <span>tale în cloud<b>.</b></span></h2>
+            <p class="hero-desc">Începi la școală și continui acasă. Intri în cont și îți găsești toate proiectele.</p>
+            <p class="detail">Încarcă fișierele în Explorer, apoi deschide proiectul în Workspace. Poți ține enunțul la îndemână în timp ce scrii soluția.</p>
+          </div>
+          <div class="shot files">
+            <div class="window glass">
+              <div class="chrome"><span class="traffic"></span> Explorer <small>Demo</small></div>
+              <div class="path mono">~ &nbsp;/&nbsp; Workspace &nbsp;/&nbsp; <strong>atelier</strong></div>
+              <div class="entries">
+                <div><i>PDF</i> enunt.pdf <small>PDF</small></div>
+                <div><i>01</i> date.in <small>TXT</small></div>
+                <div><i>Py</i> suma.py <small>Python</small></div>
+                <div><i>C++</i> main.cpp <small>C++</small></div>
               </div>
             </div>
+            <div class="slip glass"><small>date.in</small><span>17 &nbsp; 25</span></div>
           </div>
+        </section>
 
-        </div>
-      </section>
-
-      <!-- ============ 04 — Built to run ============ -->
-      <section id="built" class="built" aria-labelledby="built-title">
-        <span id="features" class="section-alias-anchor" aria-hidden="true"></span>
-        <div class="built-inner">
-          <div class="built-head">
-            <div class="built-title-col" data-title>
-              <p class="eyebrow eyebrow-mint">04 — BUILT TO RUN</p>
-              <h2 id="built-title" class="built-title display-tight">
-                <span class="reveal-mask"><span class="reveal-line" data-title-line>Built for Performance</span></span>
-                <span class="reveal-mask"><span class="reveal-line" data-title-line><span class="muted-40">and</span> Scale</span></span>
-              </h2>
+        <section id="built" class="frame scene" data-prompt="main.cpp" aria-labelledby="ws-title">
+          <div class="copy">
+            <p class="eyebrow">02 / Compilator</p>
+            <h2 class="headline" id="ws-title"><span>Compilează</span> <span>fără limitări<b>.</b></span></h2>
+            <p class="hero-desc">În terminal poți compila și rula cod în orice limbaj pentru care ai uneltele instalate, inclusiv în Assembly.</p>
+            <p class="detail">În Workspace ai un compilator C/C++ și un interpretor Python. Cu Build verifici dacă programul se compilează, iar cu Run îl testezi cu datele tale.</p>
+          </div>
+          <div class="shot editor">
+            <div class="window glass">
+              <div class="chrome"><span class="traffic"></span> Workspace <small>Demo</small></div>
+              <div class="tabs"><strong>main.cpp</strong><span>date.in</span><span>suma.py</span></div>
+              <pre class="source"><code><span><b>#include</b> <em>&lt;iostream&gt;</em></span>
+<span><b>int</b> main() {</span>
+<span>    <b>int</b> a, b;</span>
+<span>    std::cin &gt;&gt; a &gt;&gt; b;</span>
+<span>    std::cout &lt;&lt; a + b;</span>
+<span>}</span></code></pre>
+              <div class="status mono"><span>C++</span><span class="saved">✓ Autosaved</span></div>
             </div>
-            <aside class="big-stat" data-big-stat aria-label="Boot time">
-              <div class="big-stat-card glass">
-                <div class="big-stat-glow" aria-hidden="true"></div>
-                <p class="big-stat-eyebrow">DOCKER WORKSPACE BOOT</p>
-                <p class="big-stat-value display-tight">&lt;2<span class="accent-sky">s</span></p>
-                <p class="big-stat-note">No waiting.</p>
-              </div>
-            </aside>
+            <div class="slip glass"><span class="accent-mint">▶ &nbsp;Run</span></div>
           </div>
+        </section>
 
-          <ol class="ledger">
-            <li data-row>
-              <div class="hairline" data-row-line></div>
-              <div class="row-grid">
-                <div class="row-meta"><span class="row-num">01</span><span class="row-code">SPEED</span></div>
-                <div class="row-body" data-row-body>
-                  <h3>Lightning Fast</h3>
-                  <p>Powered by highly optimized Docker containers, your workspace boots up in under 2 seconds. No waiting.</p>
-                </div>
-                <div class="row-stat" data-row-stat><span class="stat accent-sky">&lt;2s</span><span class="stat-label">WORKSPACE BOOT</span></div>
+        <section id="run" class="frame scene" data-prompt="ctf" aria-labelledby="run-title">
+          <div class="copy">
+            <p class="eyebrow">03 / Capture the Flag</p>
+            <h2 class="headline" id="run-title"><span>Provocări</span> <span>CTF<b>.</b></span></h2>
+            <p class="hero-desc">Nu ai Kali Linux sau alt mediu Linux pe PC? Vei putea alege aici pachetele de securitate cibernetică pentru CTF.</p>
+            <p class="detail">Îți vei putea pregăti mediul de lucru în browser, în funcție de probele la care vrei să participi.</p>
+          </div>
+          <div class="shot packages">
+            <div class="window glass">
+              <div class="chrome"><span class="traffic"></span> Mediu CTF <small>În pregătire</small></div>
+              <p class="path">Pachete pentru CTF</p>
+              <div class="entries">
+                <div><i>✓</i> Criptografie</div>
+                <div><i>✓</i> Analiză de fișiere</div>
+                <div><i></i> Programare</div>
               </div>
-            </li>
-            <li data-row>
-              <div class="hairline" data-row-line></div>
-              <div class="row-grid">
-                <div class="row-meta"><span class="row-num">02</span><span class="row-code">STATE</span></div>
-                <div class="row-body" data-row-body>
-                  <h3>Persistent Storage</h3>
-                  <p>Close your browser, turn off your PC. Your code, files, and terminal history are safely saved in the cloud.</p>
-                </div>
-                <div class="row-stat" data-row-stat><span class="stat">∞</span><span class="stat-label">SESSION MEMORY</span></div>
-              </div>
-            </li>
-            <li data-row>
-              <div class="hairline" data-row-line></div>
-              <div class="row-grid">
-                <div class="row-meta"><span class="row-num">03</span><span class="row-code">ISOLATION</span></div>
-                <div class="row-body" data-row-body>
-                  <h3>Enterprise Security</h3>
-                  <p>Every user gets a strictly isolated container environment. Your data and processes are 100% private.</p>
-                </div>
-                <div class="row-stat" data-row-stat><span class="stat">100%</span><span class="stat-label">PRIVATE</span></div>
-              </div>
-            </li>
-            <li data-row>
-              <div class="hairline" data-row-line></div>
-              <div class="row-grid">
-                <div class="row-meta"><span class="row-num">04</span><span class="row-code">ACCESS</span></div>
-                <div class="row-body" data-row-body>
-                  <h3>True Cross-Platform</h3>
-                  <p>Code comfortably from your Windows desktop, your MacBook, a tablet, or even your smartphone.</p>
-                </div>
-                <div class="row-stat" data-row-stat><span class="stat">Any</span><span class="stat-label">DEVICE</span></div>
-              </div>
-            </li>
-            <li data-row>
-              <div class="hairline" data-row-line></div>
-              <div class="row-grid">
-                <div class="row-meta"><span class="row-num">05</span><span class="row-code">TOOLCHAIN</span></div>
-                <div class="row-body" data-row-body>
-                  <h3>Pre-configured Tools</h3>
-                  <p>GCC, Python3 everything you need is pre-installed. Just log in and start building.</p>
-                </div>
-                <div class="row-stat" data-row-stat><span class="stat">gcc · py3</span><span class="stat-label">PREINSTALLED</span></div>
-              </div>
-            </li>
-            <li data-row>
-              <div class="hairline" data-row-line></div>
-              <div class="row-grid">
-                <div class="row-meta"><span class="row-num">06</span><span class="row-code">CLASSROOM</span></div>
-                <div class="row-body" data-row-body>
-                  <h3>Perfect for Education</h3>
-                  <p>Standardized environments mean “it works on my machine” is a thing of the past for students and teachers.</p>
-                </div>
-                <div class="row-stat" data-row-stat><span class="stat">1</span><span class="stat-label">STANDARD ENV</span></div>
-              </div>
-            </li>
-            <li class="hairline" aria-hidden="true"></li>
-          </ol>
-        </div>
-      </section>
+              <div class="status mono"><span>Demo</span><span class="saved">2 pachete selectate</span></div>
+            </div>
+          </div>
+        </section>
 
-      <!-- ============ 05 — Begin ============ -->
-      <section id="begin" class="begin scene-edge" aria-labelledby="begin-title">
-        <div class="begin-halo" data-begin-halo aria-hidden="true"></div>
-        <div class="begin-inner">
-          <p class="eyebrow eyebrow-sky">05 — BEGIN</p>
-          <h2 id="begin-title" class="begin-title display-tight">
-            <span class="reveal-mask"><span class="reveal-line" data-begin-line>Start</span></span>
-            <span class="reveal-mask"><span class="reveal-line" data-begin-line>coding<span class="accent-sky">.</span></span></span>
-          </h2>
-          <p class="begin-desc">
-            A dedicated Ubuntu 22.04 LTS environment, ready in under 2 seconds, from any device. Just log in and
-            start building.
-          </p>
-          <div class="btn-row btn-row-lg">
-            <span data-begin-cta>
-              <a class="btn btn-primary btn-lg magnetic" href="auth?action=register">
-                <span class="btn-label">Start Coding Now <span aria-hidden="true" class="mono">→</span></span>
-              </a>
-            </span>
-            <span data-begin-cta>
-              <a class="btn btn-outline btn-lg magnetic" href="auth?action=register"><span class="btn-label">Register free</span></a>
-            </span>
-            <span data-begin-cta>
-              <a class="btn btn-ghost" href="auth?action=login"><span class="btn-label">Already have an account? Sign in</span></a>
-            </span>
+        <section id="environment" class="frame scene" data-prompt="bash" aria-labelledby="env-title">
+          <div class="copy">
+            <p class="eyebrow">04 / Terminal Linux</p>
+            <h2 class="headline" id="env-title"><span>Linux în</span> <span>browser<b>.</b></span></h2>
+            <p class="hero-desc">Ai propriul terminal Linux. Poți lucra în Ubuntu chiar dacă pe calculatorul tău ai Windows.</p>
+            <p class="detail">În același proiect poți deschide mai multe terminale Bash. Într-unul rulezi programul, iar în celălalt verifici rezultatele.</p>
           </div>
-          <div class="begin-sign">
-            <span class="hairline hairline-short"></span>
-            <span class="wordmark wordmark-sm"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
+          <div class="shot shell">
+            <div class="window glass env-window">
+              <div class="chrome"><span class="traffic"></span> Terminal · Ubuntu <small>Demo</small></div>
+              <div class="env-window-body mono">
+                <p><b>~/atelier $</b> uname -s</p>
+                <p>Linux</p>
+                <p><b>~/atelier $</b> ls *.in</p>
+                <p>date.in</p>
+                <p><b>~/atelier $</b> cat date.in</p>
+                <p>17 25</p>
+                <p><b>~/atelier $</b> <i class="caret"></i></p>
+              </div>
+            </div>
+            <img class="ubuntu" src="assets/ubuntulinux.png" srcset="assets/ubuntulinux.webp 1x" width="360" height="360" loading="lazy" alt="" />
           </div>
+        </section>
+
+        <section id="sync" class="frame scene" data-prompt="sync" aria-labelledby="sync-title">
+          <div class="copy">
+            <p class="eyebrow">05 / Sincronizare</p>
+            <h2 class="headline" id="sync-title"><span>Sincronizare</span> <span>automată<b>.</b></span></h2>
+            <p class="hero-desc">Tu alegi folderele de pe PC. Aplicația synq va salva automat modificările și va păstra o copie de siguranță în cloud.</p>
+            <p class="detail">În Workspace, codul se salvează deja automat. Cu aplicația synq pentru desktop, vei regăsi pe PC și modificările făcute în browser.</p>
+          </div>
+          <div class="shot files sync">
+            <div class="window glass">
+              <div class="chrome"><span class="traffic"></span> Sync <small>În pregătire</small></div>
+              <div class="path mono"><img src="assets/keyboard.svg" width="24" height="24" loading="lazy" alt="" /> PC-ul meu &nbsp; ⇄ &nbsp; <strong>EduCode</strong></div>
+              <div class="entries">
+                <div><i>⇄</i> teme <small>12 fișiere</small></div>
+                <div><i>⇄</i> olimpiadă <small>8 fișiere</small></div>
+                <div><i>⇄</i> jocuri <small>6 fișiere</small></div>
+                <div><i>⇄</i> atelier <small>4 fișiere</small></div>
+              </div>
+            </div>
+            <div class="slip glass synq"><span class="synq-mark" aria-hidden="true">⇄</span><strong>syn<span>q</span></strong></div>
+          </div>
+        </section>
+      </div>
+      <section id="begin" class="begin frame" aria-labelledby="begin-title">
+        <p class="eyebrow">~$ EduCode</p>
+        <h2 class="headline" id="begin-title">Ești pregătit<b>?</b></h2>
+        <div class="btn-row">
+          <a class="btn btn-primary magnetic" href="auth?action=register"><span class="btn-label">Creează cont <span aria-hidden="true">→</span></span></a>
+          <a class="btn btn-outline magnetic" href="auth?action=login">Intră în cont</a>
         </div>
       </section>
     </main>
-
     <!-- ============ Footer ============ -->
-    <footer class="site-footer">
+    <footer class="site-footer frame">
       <div class="footer-inner glass">
         <span class="wordmark"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
-        <nav aria-label="Social links">
+        <nav aria-label="Rețele sociale">
           <ul class="socials">
             <li>
               <a href="#" aria-label="GitHub">
@@ -400,14 +241,8 @@
             </li>
           </ul>
         </nav>
-        <p class="copyright">© 2026 EduCode Cloud. All rights reserved.</p>
+        <p class="copyright">© 2026 EduCode Cloud. Toate drepturile rezervate.</p>
       </div>
     </footer>
-
-    <!-- ============ Libraries (CDN) ============ -->
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/lenis@1.3.11/dist/lenis.min.js"></script>
-    <script src="js/script_index.js"></script>
   </body>
 </html>

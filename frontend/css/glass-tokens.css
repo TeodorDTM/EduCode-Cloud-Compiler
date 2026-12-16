@@ -1,0 +1,140 @@
+@font-face {
+  font-family: "Space Grotesk"; font-weight: 300 700; font-display: swap;
+  src: url("../vendor/space-grotesk-5.2.5/space-grotesk-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB;
+}
+@font-face {
+  font-family: "Space Grotesk"; font-weight: 300 700; font-display: swap;
+  src: url("../vendor/space-grotesk-5.2.5/space-grotesk-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono"; font-weight: 100 800; font-display: swap;
+  src: url("../vendor/jetbrains-mono-5.2.5/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+}
+:root {
+  color-scheme: dark;
+  --night: #010102;
+  --ink: #fafafa;
+  --muted: #acaeb5;
+  --sky: #53cafa;
+  --mint: #45d385;
+  --ember: #ff874d;
+  --light: 215, 231, 240;
+  --rim: rgba(255,255,255,.16);
+  --blur: 20px;
+  --panel: #111214;
+  --radius: 22px;
+  --shadow: 0 30px 75px #0009, inset 0 1px #fff1;
+  --display: "Space Grotesk", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  background: var(--night);
+  color: var(--ink);
+  font-family: var(--display);
+  scroll-padding-top: 6rem;
+}
+@supports (color: oklch(0 0 0)) {
+  :root {
+    --night: oklch(0.06 0.01 260);
+    --ink: oklch(0.985 0.002 250);
+    --muted: oklch(0.72 0.012 260);
+    --sky: oklch(0.78 0.13 225);
+    --mint: oklch(0.72 0.19 150);
+    --ember: oklch(0.7 0.19 45);
+  }
+}
+*, *::before, *::after { box-sizing: border-box }
+body, figure, h1, h2, h3, p, dl, dd, ul, ol, pre { margin: 0 }
+body { isolation: isolate; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased }
+ol, ul { list-style: none; padding: 0 }
+a { color: inherit; text-decoration: none }
+button, input, select { font: inherit; color: inherit }
+button { border: 0; background: none; cursor: pointer; padding: 0 }
+/* A long email may break anywhere. Controls wrap only between words. */
+button, .btn, .nav-brand { overflow-wrap: normal }
+.nav-brand { white-space: nowrap }
+button:disabled { cursor: wait }
+[hidden] { display: none !important }
+img { display: block; max-width: 100%; height: auto }
+:focus-visible, .skip-link:focus { outline: 3px solid var(--sky); outline-offset: 4px }
+::selection { color: #fff; background: #225573 }
+.skip-link { position: fixed; top: -10rem; left: 1rem; padding: .8rem 1rem; z-index: 99; background: var(--panel) }
+.skip-link:focus { top: 1rem }
+.glass {
+  background: linear-gradient(120deg, #ffffff09, #ffffff02), var(--panel);
+  border: 1px solid var(--rim); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --panel: rgba(12, 13, 15, .73) }
+  .glass { -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur)) }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --panel: #111214 }
+  .glass { -webkit-backdrop-filter: none; backdrop-filter: none }
+}
+.lights {
+  position: fixed; inset: 0; z-index: -2; pointer-events: none; overflow: hidden;
+  background: var(--night);
+}
+.lights::before, .lights::after, .cursor-light {
+  content: ""; position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%;
+  transition: transform 650ms cubic-bezier(.15,.55,.3,1);
+}
+.lights::before {
+  top: -11vmax; left: 39%; background: radial-gradient(closest-side, rgba(var(--light),.075), transparent);
+  transform: translate(var(--lx,0), var(--ly,0));
+}
+.lights::after {
+  right: -24vmax; bottom: -27vmax; background: radial-gradient(closest-side, #a1b6c00b, transparent);
+  transform: translate(calc(-1 * var(--lx,0px)), calc(-1 * var(--ly,0px)));
+}
+.cursor-light {
+  width: 34rem; height: 34rem; left: -17rem; top: -17rem;
+  transform: translate(var(--mx,75vw),var(--my,50vh));
+  background: radial-gradient(closest-side, rgba(var(--light),.07), transparent);
+  transition-duration: 240ms;
+}
+/* Sparse white points. No texture download or continuous JS on the static tier. */
+.dust, .dust::before, .dust::after {
+  position: absolute; width: 2px; height: 2px; border-radius: 50%; color: #fff;
+  box-shadow: 3vw 11vh, 12vw 84vh, 20vw 14vh, 33vw 18vh, 48vw 37vh,
+    60vw 16vh, 71vw 59vh, 87vw 20vh, 91vw 34vh, 93vw 73vh, 76vw 88vh,
+    65vw 75vh, 47vw 79vh, 55vw 66vh, 40vw 56vh, 29vw 88vh, 4vw 61vh,
+    7vw 33vh, 38vw 32vh, 25vw 44vh, 52vw 52vh, 69vw 25vh, 96vw 46vh,
+    9vw 47vh, 29vw 24vh, 54vw 90vh, 46vw 8vh, 86vw 64vh, 81vw 27vh,
+    58vw 69vh, 95vw 13vh, 36vw 74vh, 92vw 91vh;
+}
+.dust { opacity: .7 }
+.dust::before, .dust::after { content: ""; width: 1px; height: 1px; opacity: .86 }
+.dust::before { top: 6vh; left: 5vw }
+.dust::after { top: 98vh; left: 100vw; transform: scale(-1) }
+.mono, .eyebrow { font-family: var(--mono) }
+.eyebrow { color: var(--sky); letter-spacing: .14em; font-size: .75rem; font-weight: 500 }
+.accent-sky, .eyebrow-sky { color: var(--sky) }
+.accent-mint, .eyebrow-mint { color: var(--mint) }
+.accent-ember, .eyebrow-ember { color: var(--ember) }
+.muted-60, .muted-40 { color: var(--muted) }
+.wordmark, .nav-brand, .btn, .btn-label { display: inline-flex; align-items: center }
+.wordmark { font-weight: 700; letter-spacing: -.035em; font-size: 1.27rem; gap: .38em }
+.wordmark .wm-prompt { font: 500 .96em var(--mono); letter-spacing: -.05em; color: var(--mint) }
+.btn {
+  max-width: 100%; min-height: 3.25rem; justify-content: center; padding: .7rem 1.5rem;
+  text-align: center; line-height: 1.25;
+  font-size: .97rem; font-weight: 650; letter-spacing: -.015em; border: 1px solid transparent;
+  border-radius: 999px; transition: background-color .2s, border-color .2s, box-shadow .2s;
+}
+.btn-label { justify-content: center; gap: .65em; text-wrap: balance }
+.btn-label > [aria-hidden] { flex: none; line-height: 1 }
+.btn-primary { background: var(--ink); color: #070808; box-shadow: 0 8px 36px #fff1 }
+.btn-primary:hover { box-shadow: 0 8px 32px #c6edff33 }
+.btn-outline { background: var(--panel); border-color: var(--rim) }
+.btn-outline:hover { background-color: #1b1c1e; border-color: #fff6 }
+.btn-ghost { color: var(--muted) }
+.btn-ghost:hover { color: white }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; transition: none !important }
+}
+/* Avoid remapping the accents to a transparent fill in high contrast mode. */
+@media (forced-colors: active) {
+  .btn, .glass { border-color: ButtonText }
+  .lights { display: none }
+}
