@@ -58,14 +58,6 @@
     return Array.prototype.slice.call((root || document).querySelectorAll(sel));
   };
 
-  var reduceMotion =
-    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var isTouch =
-    window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse)").matches;
-  var gsapReady = function () {
-    return typeof window.gsap !== "undefined" && !reduceMotion;
-  };
-
   var panel = document.querySelector("[data-panel]");
   var backContainer = $("back-btn-container");
   var backBtn = $("back-btn");
@@ -83,22 +75,6 @@
         el.removeAttribute("tabindex");
       }
     });
-  }
-
-  function animateIn(screen) {
-    var blocks = all(".screen-head, .social-row, .divider, .progress, form, .screen-foot", screen);
-    if (!gsapReady()) {
-      blocks.forEach(function (el) {
-        el.style.opacity = "";
-        el.style.transform = "";
-      });
-      return;
-    }
-    window.gsap.fromTo(
-      blocks,
-      { opacity: 0, y: 14 },
-      { opacity: 1, y: 0, duration: 0.5, ease: "power3.out", stagger: 0.05, clearProps: "all" },
-    );
   }
 
   function updateChrome(screenId) {
@@ -133,10 +109,10 @@
     });
 
     currentScreen = screenId;
-    // Each new step starts at the top of the independently scrolling panel.
-    if (panel) panel.scrollTop = 0;
+    // Return to the form heading on short screens.
+
     updateChrome(screenId);
-    animateIn(next);
+    if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({block: "start"});
 
     // Move focus to the screen heading for screen-reader users.
     var heading = next.querySelector(".screen-title");
@@ -307,83 +283,6 @@
     });
   });
 
-  /* ---------------------------- Animations ---------------------------- */
-
-  function introAnimation() {
-    if (!gsapReady()) return;
-    var g = window.gsap;
-    g.fromTo(
-      "[data-reveal-line]",
-      { yPercent: 110 },
-      { yPercent: 0, duration: 0.9, ease: "power4.out", stagger: 0.08 },
-    );
-    g.fromTo(
-      ".eyebrow, .aside-desc, .aside-terminal, .aside-meta",
-      { opacity: 0, y: 18 },
-      { opacity: 1, y: 0, duration: 0.7, ease: "power3.out", stagger: 0.07, delay: 0.15, clearProps: "all" },
-    );
-    if (panel) {
-      g.fromTo(
-        panel,
-        { opacity: 0, y: 26 },
-        { opacity: 1, y: 0, duration: 0.8, ease: "power3.out", clearProps: "all" },
-      );
-    }
-    g.to(".aside-glow", {
-      scale: 1.12,
-      opacity: 0.75,
-      duration: 5,
-      repeat: -1,
-      yoyo: true,
-      ease: "sine.inOut",
-    });
-  }
-
-  function pointerEffects() {
-    if (reduceMotion || isTouch) return;
-
-    // Ambient illumination follows the cursor (same idea as the index page).
-    window.addEventListener(
-      "pointermove",
-      function (event) {
-        var root = document.documentElement;
-        root.style.setProperty("--mx", event.clientX + "px");
-        root.style.setProperty("--my", event.clientY + "px");
-
-        if (!gsapReady()) return;
-        var cx = event.clientX / window.innerWidth - 0.5;
-        var cy = event.clientY / window.innerHeight - 0.5;
-        all("[data-parallax]").forEach(function (el) {
-          var depth = parseFloat(el.getAttribute("data-parallax")) || 0.4;
-          window.gsap.to(el, {
-            x: cx * 18 * depth,
-            y: cy * 14 * depth,
-            duration: 0.9,
-            ease: "power3.out",
-          });
-        });
-      },
-      { passive: true },
-    );
-
-    if (!gsapReady()) return;
-
-    // Moderate magnetic effect — buttons only, never inputs.
-    all(".magnetic").forEach(function (btn) {
-      var label = btn.querySelector(".btn-label") || btn;
-      btn.addEventListener("pointermove", function (event) {
-        var r = btn.getBoundingClientRect();
-        var mx = (event.clientX - r.left) / r.width - 0.5;
-        var my = (event.clientY - r.top) / r.height - 0.5;
-        window.gsap.to(btn, { x: mx * 8, y: my * 5, duration: 0.35, ease: "power3.out" });
-        window.gsap.to(label, { x: mx * 4, y: my * 3, duration: 0.35, ease: "power3.out" });
-      });
-      btn.addEventListener("pointerleave", function () {
-        window.gsap.to([btn, label], { x: 0, y: 0, duration: 0.5, ease: "elastic.out(1, 0.5)" });
-      });
-    });
-  }
-
   /* ------------------------------ Startup ----------------------------- */
 
   function initialScreen() {
@@ -407,8 +306,6 @@
   });
 
   showScreen(initialScreen());
-  introAnimation();
-  pointerEffects();
 
   /* -------------------------- Developer API --------------------------- */
   /**

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-scene="begin">
+<html lang="en" data-tier="C">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -13,32 +13,23 @@
     <meta name="robots" content="noindex" />
     <link rel="icon" href="assets/logo1.png" type="image/png" />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
-    />
-    <link rel="stylesheet" href="css/style_auth.css" />
+    <link rel="icon" href="assets/logo1.webp" type="image/webp" />
+    <link rel="stylesheet" href="css/glass-tokens.css" />
     <link rel="stylesheet" href="css/custom-select.css" />
+    <link rel="stylesheet" href="css/style_auth.css" />
+    <script type="module" src="js/auth-lights.js"></script>
     <link rel="stylesheet" href="css/page-transitions.css" />
-    <script src="js/page-transitions.js"></script>
-      <link rel="stylesheet" href="css/dialogs.css">
+    <script src="js/page-transitions.js" defer></script>
+    <link rel="stylesheet" href="css/dialogs.css">
     <script src="js/dialogs.js" defer></script>
-    <link rel="stylesheet" href="css/responsive.css">
     <script src="js/responsive.js" defer></script>
-</head>
+  </head>
 
   <body>
     <a class="skip-link" href="#auth-panel">Skip to form</a>
 
-    <!-- ============ Fixed backdrop (same language as index) ============ -->
-    <div class="backdrop" aria-hidden="true">
-      <div class="backdrop-base"></div>
-      <div class="illum-layer" data-illum></div>
-      <div class="grid-layer"></div>
-      <div class="noise-layer"></div>
-      <div class="backdrop-fade"></div>
+    <div class="lights" aria-hidden="true">
+      <div class="dust"></div><div class="cursor-light"></div>
     </div>
 
     <header class="auth-header">
@@ -60,7 +51,7 @@
           <h2 class="aside-title display-tight">
             <span class="reveal-mask"><span class="reveal-line" data-reveal-line>Your</span></span>
             <span class="reveal-mask"><span class="reveal-line" data-reveal-line>Code<span class="accent-sky">.</span></span></span>
-            <span class="reveal-mask"><span class="reveal-line" data-reveal-line>Anywhere<span class="accent-ember">.</span></span></span>
+            <span class="reveal-mask"><span class="reveal-line aurora" data-reveal-line>Anywhere<span class="accent-ember">.</span></span></span>
           </h2>
           <p class="aside-desc">
             One account unlocks a dedicated Ubuntu 22.04 LTS environment with GCC and Python3 pre-installed.
@@ -70,7 +61,7 @@
           <div class="aside-terminal glass" data-parallax="0.5">
             <div class="term-bar">
               <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
-              <span class="term-title mono">educode@cloud: ~</span>
+              <span class="term-title mono">educode@cloud: ~</span><strong class="mono">DEMO</strong>
             </div>
             <pre class="term-body mono"><span class="muted-40">$</span> educode login
 <span class="accent-sky">→</span> allocating container ...
@@ -79,7 +70,7 @@
 <span class="accent-mint">✓</span> exit 0 <span class="muted-40">— 41ms</span><span class="caret" aria-hidden="true"></span></pre>
           </div>
 
-          <img class="aside-asset drift" src="assets/pycpp.png" alt="" width="512" height="512" data-parallax="0.9" />
+          <img class="aside-asset drift" src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" alt="" width="512" height="512" data-parallax="0.9" />
 
           <dl class="aside-meta">
             <div><dt class="mono">RUNTIME</dt><dd>Ubuntu 22.04 LTS</dd></div>
@@ -421,7 +412,6 @@
       </div>
     </main>
 
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script>
     <script src="js/password-policy.js" defer></script>
     <script src="js/auth-ui.js" defer></script>
     <script src="js/session.js" defer></script>
