@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 700">
+ <defs>
+  <linearGradient id="beam"><stop stop-color="#57ebff"/><stop offset=".46" stop-color="#568aff" stop-opacity=".06"/><stop offset="1" stop-color="#f58bff"/></linearGradient>
+  <radialGradient id="flare"><stop stop-color="white"/><stop offset=".1" stop-color="#8deeff"/><stop offset=".33" stop-color="#0077ff" stop-opacity=".65"/><stop offset="1" stop-color="#4542ff" stop-opacity="0"/></radialGradient>
+  <g id="spark"><circle r="26" fill="url(#flare)"/><path d="M-25 0-3-1 0-15 2-1 25 0 2 1 0 15-2 1Z" fill="#c6faff"/><circle r="4" fill="white"/></g>
+ </defs>
+ <g fill="none" stroke="url(#beam)">
+  <ellipse cx="350" cy="370" rx="354" ry="134" transform="rotate(-23 350 370)" opacity=".54"/>
+  <ellipse cx="350" cy="370" rx="365" ry="144" transform="rotate(-23 350 370)" stroke-dasharray="2 7" opacity=".58"/>
+  <ellipse cx="350" cy="338" rx="340" ry="138" transform="rotate(22 350 338)" opacity=".36"/>
+  <circle cx="350" cy="350" r="290" stroke-dasharray="1 9" opacity=".48"/>
+  <circle cx="350" cy="350" r="258" opacity=".14"/>
+ </g>
+ <use href="#spark" x="85" y="553"/><use href="#spark" x="521" y="115"/>
+ <use href="#spark" transform="translate(639 409) scale(.58)"/><use href="#spark" transform="translate(322 613) scale(.5)"/>
+ <g fill="#9cedff"><circle cx="93" cy="211" r="3"/><circle cx="308" cy="94" r="2"/><circle cx="49" cy="420" r="1.8"/><circle cx="278" cy="599" r="2"/></g>
+ <g fill="#e1aaff"><circle cx="619" cy="186" r="2"/><circle cx="652" cy="319" r="3"/><circle cx="479" cy="573" r="2"/></g>
+</svg>

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-scene="intro">
+<html lang="en" data-scene="intro" data-tier="C">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -18,234 +18,174 @@
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="assets/logo1.png" type="image/png" />
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
-    />
+    <link rel="icon" href="assets/logo1.webp" type="image/webp" />
+    <link rel="stylesheet" href="css/glass-tokens.css" />
     <link rel="stylesheet" href="css/style_index.css" />
     <link rel="stylesheet" href="css/page-transitions.css" />
-    <script src="js/page-transitions.js"></script>
-      <link rel="stylesheet" href="css/responsive.css">
-    <script src="js/responsive.js" defer></script>
-</head>
-
+    <script src="js/page-transitions.js" defer></script>
+    <script type="module" src="js/script_index.js"></script>
+  </head>
   <body>
     <a class="skip-link" href="#intro">Skip to content</a>
-
-    <!-- ============ Fixed backdrop ============ -->
-    <div class="backdrop" aria-hidden="true">
-      <div class="backdrop-base"></div>
-      <div class="illum-layer"></div>
-      <div class="grid-layer"></div>
-      <div class="noise-layer"></div>
-      <div class="backdrop-fade"></div>
-    </div>
-
-    <!-- ============ Navigation ============ -->
+    <div class="lights" aria-hidden="true"><div class="dust"></div><div class="cursor-light"></div></div>
     <header class="site-header">
-      <nav class="site-nav glass" aria-label="Primary" id="site-nav">
+      <nav class="site-nav frame" aria-label="Primary">
         <a href="#intro" class="nav-brand" aria-label="EduCode home">
           <span class="wordmark"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
         </a>
+        <div class="chapters" role="group" aria-label="Story chapters">
+          <a href="#intro"><span>01</span>Intro</a>
+          <a href="#cloud"><span>02</span>Cloud</a>
+          <a href="#environment"><span>03</span>Environment</a>
+          <a href="#built"><span>04</span>Built to run</a>
+          <a href="#begin"><span>05</span>Begin</a>
+        </div>
         <div class="nav-actions">
-          <a class="nav-link" href="auth?action=login">SIGN IN</a>
-          <a class="nav-cta" href="auth?action=register">REGISTER<span class="hide-xs">&nbsp;FREE</span></a>
+          <a href="auth?action=login">SIGN IN</a>
+          <a class="nav-cta" href="auth?action=register">REGISTER<span>&nbsp;FREE</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
+          </a>
         </div>
       </nav>
     </header>
 
-    <!-- ============ Story rail (desktop) ============ -->
-    <nav class="rail" aria-label="Story chapters">
-      <div class="rail-inner">
-        <div class="rail-track"><div class="rail-progress" id="rail-progress"></div></div>
-        <ol class="rail-list" id="rail-list">
-          <li><button type="button" data-goto="intro"><span class="rail-index">01</span><span class="rail-label">Intro</span></button></li>
-          <li><button type="button" data-goto="cloud"><span class="rail-index">02</span><span class="rail-label">Cloud</span></button></li>
-          <li><button type="button" data-goto="environment"><span class="rail-index">03</span><span class="rail-label">Environment</span></button></li>
-          <li><button type="button" data-goto="built"><span class="rail-index">04</span><span class="rail-label">Built to run</span></button></li>
-          <li><button type="button" data-goto="begin"><span class="rail-index">05</span><span class="rail-label">Begin</span></button></li>
-        </ol>
-      </div>
-      <p class="rail-percent" id="rail-percent">000%</p>
-    </nav>
-
-    <!-- ============ Story rail (mobile) ============ -->
-    <nav class="rail-mobile" aria-label="Story chapters">
-      <div class="rail-mobile-pill glass">
-        <span class="rail-mobile-index" id="m-index">01</span>
-        <span class="rail-mobile-label" id="m-label">Intro</span>
-        <ol class="rail-dots" id="rail-dots">
-          <li><button type="button" data-goto="intro" aria-label="01 Intro"><span></span></button></li>
-          <li><button type="button" data-goto="cloud" aria-label="02 Cloud"><span></span></button></li>
-          <li><button type="button" data-goto="environment" aria-label="03 Environment"><span></span></button></li>
-          <li><button type="button" data-goto="built" aria-label="04 Built to run"><span></span></button></li>
-          <li><button type="button" data-goto="begin" aria-label="05 Begin"><span></span></button></li>
-        </ol>
-      </div>
-      <div class="rail-mobile-bar"><div id="rail-mobile-progress"></div></div>
-    </nav>
-
     <main>
-      <!-- ============ 01/02 — Hero → Cloud (pinned) ============ -->
-      <section id="intro" class="hero-track" aria-labelledby="hero-title">
-        <div id="cloud" class="chapter-anchor" aria-hidden="true"></div>
-
-        <div class="hero-stage" id="hero-stage">
-          <div class="cloud-ring" data-cloud-ring aria-hidden="true">
-            <div class="cloud-ring-2"></div>
-            <div class="cloud-ring-3"></div>
+      <section id="intro" aria-labelledby="hero-title">
+        <div class="hero frame">
+          <div class="hero-copy">
+            <p class="prompt mono"><i></i><span>~$</span> EduCode Cloud Compiler<span class="caret"></span></p>
+            <h1 id="hero-title"><span>Your</span> <span class="aurora">Code.</span></h1>
+            <p class="hero-desc" data-hero-desc>
+              Leave hardware limitations behind. Write, compile, and run complex algorithms instantly in a
+              dedicated Linux environment, right from your browser.
+            </p>
+            <div class="btn-row">
+              <span data-hero-cta>
+                <a class="btn btn-primary magnetic" href="auth?action=register">
+                  <span class="btn-label">Start Coding Now <span aria-hidden="true" class="mono">→</span></span>
+                </a>
+              </span>
+              <span data-hero-cta>
+                <a class="btn btn-outline magnetic" href="#features"><span class="btn-label">Explore Features <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v15m-6-6 6 6 6-6"/></svg></span></a>
+              </span>
+            </div>
           </div>
-
-          <div class="stage-inner">
-            <!-- Hero state -->
-            <div class="hero-copy" data-hero-copy data-depth="0.15">
-              <p data-hero-wordmark class="hero-wordmark">
-                <span class="wordmark wordmark-lg"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span><span class="caret" aria-hidden="true"></span></span>
-              </p>
-              <h1 id="hero-title" class="hero-title display-tight">
-                <span class="reveal-mask"><span class="reveal-line" data-hero-line>Your</span></span>
-                <span class="reveal-mask"><span class="reveal-line" data-hero-line>Code<span class="accent-sky">.</span></span></span>
-              </h1>
-              <p class="hero-desc" data-hero-desc>
-                Leave hardware limitations behind. Write, compile, and run complex algorithms instantly in a
-                dedicated Linux environment, right from your browser.
-              </p>
-              <div class="btn-row">
-                <span data-hero-cta>
-                  <a class="btn btn-primary magnetic" href="auth?action=register">
-                    <span class="btn-label">Start Coding Now <span aria-hidden="true" class="mono">→</span></span>
-                  </a>
-                </span>
-                <span data-hero-cta>
-                  <a class="btn btn-outline magnetic" href="#features"><span class="btn-label">Explore Features</span></a>
-                </span>
-              </div>
+          <figure class="world" aria-label="Python and C++ logos">
+            <div class="orbits" aria-hidden="true"></div>
+            <div class="prism" aria-hidden="true">
+              <img src="assets/prism.svg" width="700" height="700" alt="" fetchpriority="high"/>
+              <canvas aria-hidden="true"></canvas>
             </div>
-
-            <!-- Floating Python / C++ asset -->
-            <div class="hero-asset-wrap" data-depth="0.6">
-              <div class="hero-asset" data-hero-asset>
-                <div class="hero-asset-glow" data-hero-asset-glow aria-hidden="true"></div>
-                <img
-                  src="assets/pycpp.png"
-                  alt="Python and C++ logos"
-                  width="1024"
-                  height="1024"
-                  fetchpriority="high"
-                  class="drift"
-                />
-              </div>
-            </div>
-
-            <!-- Cloud state -->
-            <div class="cloud-copy" aria-hidden="true">
-              <p class="eyebrow eyebrow-sky" data-cloud-meta>02 — CLOUD</p>
-              <p class="cloud-title display-tight">
-                <span class="reveal-mask cloud-word-mask"><span data-cloud-word>Powered</span></span>
-                <span class="reveal-mask cloud-word-mask"><span data-cloud-word>by</span></span>
-                <span class="reveal-mask cloud-word-mask"><span data-cloud-word>the</span></span>
-                <span class="reveal-mask cloud-word-mask"><span data-cloud-word class="accent-sky">Cloud.</span></span>
-              </p>
-              <dl class="cloud-meta">
-                <div data-cloud-meta><dt>RUNTIME</dt><dd>Dedicated Linux environment</dd></div>
-                <div data-cloud-meta><dt>ACCESS</dt><dd>Right from your browser</dd></div>
-                <div data-cloud-meta><dt>WORKLOAD</dt><dd>Complex algorithms, instantly</dd></div>
-              </dl>
-            </div>
-
-            <div class="scroll-hint" data-hero-hint><span class="hint-line"></span>SCROLL</div>
+            <div class="satellite python"><img alt="" src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360"/></div>
+            <div class="satellite cpp"><img alt="" src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360"/></div>
+            <i class="cube one"></i><i class="cube two"></i><i class="cube three"></i>
+          </figure>
+          <div class="scene-controls mono">
+            <a href="#cloud"><span class="mouse"></span> SCROLL</a>
+            <div class="meter"><div id="progress"></div></div>
+            <span id="percent" hidden>000%</span>
+            <button type="button" class="pause" aria-label="Pause motion" hidden></button>
           </div>
         </div>
       </section>
-
-      <!-- ============ 03 — Environment (pinned) ============ -->
-      <section id="environment" class="env-track scene-edge" aria-labelledby="env-title">
-        <div class="env-stage" id="env-stage">
-          <p class="env-watermark" aria-hidden="true">22.04</p>
-
-          <div class="env-grid">
-            <!-- Copy -->
-            <div class="env-copy-col">
-              <p class="eyebrow eyebrow-ember">03 — ENVIRONMENT</p>
-              <div class="env-headings" id="env-headings">
-                <h2 id="env-title" class="env-heading display-tight" data-env-heading>
-                  <span>Ubuntu</span><span class="accent-ember">22.04 LTS</span>
-                </h2>
-                <h2 class="env-heading display-tight" data-env-heading>
-                  <span>GCC. Python3.</span><span class="muted-60">Pre-installed.</span>
-                </h2>
-                <h2 class="env-heading display-tight" data-env-heading>
-                  <span>No emulation.</span><span class="muted-60">Zero setup.</span>
-                </h2>
-              </div>
-              <p class="env-subtitle">A native Linux experience, zero setup required.</p>
-              <p class="env-text" data-env-copy>
-                Stop fighting with local installations. Experience a raw, high-performance Ubuntu environment
-                directly in your browser with <span class="accent-sky">no emulation</span>.
-              </p>
-
-              <ol class="env-dots" aria-label="Scene progress">
-                <li><span data-env-dot></span></li>
-                <li><span data-env-dot></span></li>
-                <li><span data-env-dot></span></li>
-              </ol>
+      <section id="cloud" class="frame scene" aria-labelledby="cloud-title">
+        <div class="cloud-copy">
+          <p class="eyebrow">02 — CLOUD</p>
+          <h2 id="cloud-title"><span>Powered by</span> <span>the <b class="aurora">Cloud.</b></span></h2>
+          <dl class="cloud-meta">
+            <div data-cloud-meta><dt>RUNTIME</dt><dd>Dedicated Linux environment</dd></div>
+            <div data-cloud-meta><dt>ACCESS</dt><dd>Right from your browser</dd></div>
+            <div data-cloud-meta><dt>WORKLOAD</dt><dd>Complex algorithms, instantly</dd></div>
+          </dl>
+        </div>
+        <div class="cloud-art" aria-hidden="true">
+          <div class="orbits"></div>
+          <svg viewBox="0 0 400 320" fill="none" stroke-linecap="round">
+            <defs>
+              <linearGradient id="halo" x2="1" y2="1">
+                <stop stop-color="#6df8ff"/><stop offset="1" stop-color="#bc83ff"/>
+              </linearGradient>
+              <path id="cloud-path" d="M118 207a53 53 0 0 1-3-106 79 79 0 0 1 152-10 58 58 0 1 1 18 116Z"/>
+            </defs>
+            <g stroke="url(#halo)">
+              <use href="#cloud-path" y="16" stroke-width="2" fill="#131454"/>
+              <use href="#cloud-path" y="8" opacity=".8"/>
+              <use href="#cloud-path" fill="#273479" stroke-width="3"/>
+              <path d="m171 138 29-29 29 29m-29-28v63" stroke-width="10"/>
+              <ellipse cx="200" cy="265" rx="114" ry="23"/><ellipse cx="200" cy="265" rx="84" ry="15"/>
+              <path d="M164 222v34m72-34v34m-36-30v39" stroke-dasharray="2 10" stroke-width="3"/>
+            </g>
+          </svg>
+        </div>
+      </section>
+      <section id="environment" class="frame scene" aria-labelledby="env-title">
+        <p class="env-watermark" aria-hidden="true">22.04</p>
+        <div class="env-copy-col">
+          <p class="eyebrow eyebrow-ember">03 — ENVIRONMENT</p>
+          <div class="env-headings" id="env-headings">
+            <h2 id="env-title" class="env-heading display-tight" data-env-heading>
+              <span>Ubuntu</span> <span class="accent-ember">22.04 LTS</span>
+            </h2>
+            <h2 class="env-heading display-tight" data-env-heading>
+              <span>GCC. Python3.</span> <span class="muted-60">Pre-installed.</span>
+            </h2>
+            <h2 class="env-heading display-tight" data-env-heading>
+              <span>No emulation.</span> <span class="muted-60">Zero setup.</span>
+            </h2>
+          </div>
+          <p class="env-subtitle">A native Linux experience, zero setup required.</p>
+          <p class="env-text" data-env-copy>
+            Stop fighting with local installations. Experience a raw, high-performance Ubuntu environment
+            directly in your browser with <span class="accent-sky">no emulation</span>.
+          </p>
+        </div>
+        <div class="env-window-col">
+          <div class="env-window glass" data-env-window>
+            <div class="env-window-bar">
+              <span class="dot dot-ember"></span><span class="dot dot-grey"></span><span class="dot dot-mint"></span>
+              <span class="env-window-title">you@educode — ubuntu 22.04 LTS</span><strong>DEMO</strong>
             </div>
-
-            <!-- Terminal window -->
-            <div class="env-window-col">
-              <div class="env-window glass" data-env-window>
-                <div class="env-window-bar">
-                  <span class="dot dot-ember"></span><span class="dot dot-grey"></span><span class="dot dot-mint"></span>
-                  <span class="env-window-title">you@educode — ubuntu 22.04 LTS</span>
-                </div>
-                <div class="env-window-body" id="env-states">
-                  <div data-env-state>
-                    <p class="env-state-eyebrow">STATE 1 / BOOT</p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>educode up</span></p>
-                    <p data-env-line><span class="muted-60">› allocating isolated container</span></p>
-                    <p data-env-line><span class="muted-60">› mounting persistent storage  /home/you</span></p>
-                    <p data-env-line><span class="accent-sky">› ubuntu 22.04 LTS  ready in &lt;2s</span></p>
-                  </div>
-                  <div data-env-state>
-                    <p class="env-state-eyebrow">STATE 2 / TOOLCHAIN</p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>gcc main.cpp -o main &amp;&amp; ./main</span></p>
-                    <p data-env-line><span class="muted-60">Hello from a real Linux kernel</span></p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>python3 solve.py</span></p>
-                    <p data-env-line><span class="accent-sky">42 ✓  (0.03s)</span></p>
-                  </div>
-                  <div data-env-state>
-                    <p class="env-state-eyebrow">STATE 3 / NATIVE</p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>uname -a</span></p>
-                    <p data-env-line><span class="muted-60">Linux educode 5.15 x86_64 GNU/Linux</span></p>
-                    <p data-env-line><span class="accent-mint">~$ </span><span>cat /etc/os-release | head -1</span></p>
-                    <p data-env-line><span class="accent-sky">PRETTY_NAME="Ubuntu 22.04 LTS"</span></p>
-                    <p><span class="accent-mint">~$ </span><span class="caret" aria-hidden="true"></span></p>
-                  </div>
-                </div>
+            <div class="env-window-body" id="env-states">
+              <div data-env-state>
+                <p class="env-state-eyebrow">STATE 1 / BOOT</p>
+                <p data-env-line><span class="accent-mint">~$ </span><span>educode up</span></p>
+                <p data-env-line><span class="muted-60">› allocating isolated container</span></p>
+                <p data-env-line><span class="muted-60">› mounting persistent storage  /home/you</span></p>
+                <p data-env-line><span class="accent-sky">› ubuntu 22.04 LTS  ready in &lt;2s</span></p>
               </div>
-
-              <div class="env-asset" data-env-asset>
-                <div class="env-asset-glow" aria-hidden="true"></div>
-                <img
-                  src="assets/ubuntulinux.png"
-                  alt="Tux the Linux penguin with the Ubuntu logo"
-                  width="1024"
-                  height="1024"
-                  loading="lazy"
-                  class="drift"
-                />
+              <div data-env-state>
+                <p class="env-state-eyebrow">STATE 2 / TOOLCHAIN</p>
+                <p data-env-line><span class="accent-mint">~$ </span><span>gcc main.cpp -o main &amp;&amp; ./main</span></p>
+                <p data-env-line><span class="muted-60">Hello from a real Linux kernel</span></p>
+                <p data-env-line><span class="accent-mint">~$ </span><span>python3 solve.py</span></p>
+                <p data-env-line><span class="accent-sky">42 ✓  (0.03s)</span></p>
+              </div>
+              <div data-env-state>
+                <p class="env-state-eyebrow">STATE 3 / NATIVE</p>
+                <p data-env-line><span class="accent-mint">~$ </span><span>uname -a</span></p>
+                <p data-env-line><span class="muted-60">Linux educode 5.15 x86_64 GNU/Linux</span></p>
+                <p data-env-line><span class="accent-mint">~$ </span><span>cat /etc/os-release | head -1</span></p>
+                <p data-env-line><span class="accent-sky">PRETTY_NAME="Ubuntu 22.04 LTS"</span></p>
+                <p><span class="accent-mint">~$ </span><span class="caret" aria-hidden="true"></span></p>
               </div>
             </div>
           </div>
 
+          <div class="env-asset" data-env-asset>
+            <div class="env-asset-glow" aria-hidden="true"></div>
+            <img
+              src="assets/ubuntulinux.png" srcset="assets/ubuntulinux.webp 1x"
+              alt="Tux the Linux penguin with the Ubuntu logo"
+              width="1024"
+              height="1024"
+              loading="lazy"
+              class="drift"
+            />
+          </div>
         </div>
       </section>
-
       <!-- ============ 04 — Built to run ============ -->
-      <section id="built" class="built" aria-labelledby="built-title">
+      <section id="built" class="built frame" aria-labelledby="built-title">
         <span id="features" class="section-alias-anchor" aria-hidden="true"></span>
         <div class="built-inner">
           <div class="built-head">
@@ -258,7 +198,7 @@
             </div>
             <aside class="big-stat" data-big-stat aria-label="Boot time">
               <div class="big-stat-card glass">
-                <div class="big-stat-glow" aria-hidden="true"></div>
+                <div class="code-pane mono" aria-hidden="true"><span>main.cpp</span><br/>int main() {<br/> &nbsp; return 0;<br/>}</div>
                 <p class="big-stat-eyebrow">DOCKER WORKSPACE BOOT</p>
                 <p class="big-stat-value display-tight">&lt;2<span class="accent-sky">s</span></p>
                 <p class="big-stat-note">No waiting.</p>
@@ -330,17 +270,23 @@
                   <h3>Perfect for Education</h3>
                   <p>Standardized environments mean “it works on my machine” is a thing of the past for students and teachers.</p>
                 </div>
-                <div class="row-stat" data-row-stat><span class="stat">1</span><span class="stat-label">STANDARD ENV</span></div>
+                <div class="row-stat" data-row-stat><svg viewBox="0 0 150 56" class="network" aria-hidden="true">
+                  <path d="M12 43 48 11 76 41 110 17 141 43M12 43 76 41 141 43M48 11 110 17"/>
+                  <circle cx="12" cy="43" r="5"/><circle cx="48" cy="11" r="7"/><circle cx="76" cy="41" r="8"/>
+                  <circle cx="110" cy="17" r="6"/><circle cx="141" cy="43" r="5"/>
+                </svg><span class="stat">1</span><span class="stat-label">STANDARD ENV</span></div>
               </div>
             </li>
             <li class="hairline" aria-hidden="true"></li>
           </ol>
         </div>
       </section>
-
-      <!-- ============ 05 — Begin ============ -->
-      <section id="begin" class="begin scene-edge" aria-labelledby="begin-title">
-        <div class="begin-halo" data-begin-halo aria-hidden="true"></div>
+      <section id="begin" class="begin" aria-labelledby="begin-title">
+        <div class="sync" aria-hidden="true">
+          <svg viewBox="0 0 64 50"><path d="M9 35V6h46v29ZM3 41h58l-5 4H8Z"/></svg>
+          <i></i>
+          <svg viewBox="0 0 64 50"><path d="M17 42a13 13 0 0 1-1-26 16 16 0 0 1 31 1 12.5 12.5 0 1 1 0 25Z"/></svg>
+        </div>
         <div class="begin-inner">
           <p class="eyebrow eyebrow-sky">05 — BEGIN</p>
           <h2 id="begin-title" class="begin-title display-tight">
@@ -373,7 +319,7 @@
     </main>
 
     <!-- ============ Footer ============ -->
-    <footer class="site-footer">
+    <footer class="site-footer frame">
       <div class="footer-inner glass">
         <span class="wordmark"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
         <nav aria-label="Social links">
@@ -403,11 +349,5 @@
         <p class="copyright">© 2026 EduCode Cloud. All rights reserved.</p>
       </div>
     </footer>
-
-    <!-- ============ Libraries (CDN) ============ -->
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/lenis@1.3.11/dist/lenis.min.js"></script>
-    <script src="js/script_index.js"></script>
   </body>
 </html>
