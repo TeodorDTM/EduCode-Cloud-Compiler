@@ -42,7 +42,9 @@ Referințele indică revizia `dd6b788` și sarcinile din [docs/PLAN.md](../docs/
 | `backend/services/sandboxPolicy.js:4–37` | Verifică extern serviciul, identitatea tabelului, regulile active, apartenența bridge-ului, gateway-ul și configurația DNS. Pentru indisponibilitate sau abatere, refuză pornirea și execuția. Nu acorda procesului web CAP_NET_ADMIN, sudo sau acces la daemon. |
 | `backend/services/dockerService.js:18–33, 39–66, 81–144` | Aplică verificările la prima pornire, reutilizare, reconectare și retry. Dacă verificarea de după pornire eșuează, oprește instanța. `dns=configured` descrie scrierea în invitat. Nu confirmă filtrarea sau funcționarea DNS. Un fișier DNS personalizat nu extinde excepțiile gazdei. |
 
-**Acceptare de verificat.** Repetă [t10](../infra/verify/t10-egress.sh) după integrare cu două conturi, inclusiv după restarturi. Testează separat serviciul inactiv, absența tabelului și schimbarea rețelei. Regula pe IP și port permite și alte nume găzduite la aceeași adresă. Evaluează riscul adreselor CDN comune și al tunelării DNS înainte de accesul elevilor. Nu presupune că probele din laborator validează serverul sau vechiul backend.
+**Acceptare în laborator.** La [retestarea pe Kubuntu](../infra/REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu), t10 a trecut separat și în suita de zece teste. Contorul `protect_peers` a confirmat refuzul între cele două medii în ambele direcții și după stop/start. Probele IPv6 au indicat lipsa rutei sau a stivei.
+
+**După integrare.** Repetă [t10](../infra/verify/t10-egress.sh) cu două conturi, inclusiv după repornirea Docker și a gazdei. Testează separat serviciul inactiv, absența tabelului și schimbarea rețelei. Regula pe IP și port permite și alte nume găzduite la aceeași adresă. Evaluează riscul adreselor CDN comune și al tunelării DNS înainte de accesul elevilor. Nu presupune că probele din laborator validează serverul sau vechiul backend.
 
 ## 06 · Cote și persistență
 

@@ -6,11 +6,11 @@ Etapa 1 se testează pe o gazdă locală dedicată, fără elevi sau date reale.
 
 ## Actualizare pe laptopul configurat
 
-Pe laptopul Kubuntu, [toate cele nouă teste au trecut](REPORT-STAGE1.md#verificarea-cotelor-pe-laptop) pe 15 decembrie 2026 la 22:54 EET. t09 a trecut și separat. XFS a refuzat crearea de fișiere la 128 de inode în home și 256 în sys. Al doilea elev a putut salva și rula după fiecare refuz. Au rămas două avertismente opționale de compatibilitate în t05.
+**16 decembrie 2026, 20:52 EET · Kubuntu · [10/10 teste trecute](REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu)** la `f2b1b01`. t10 a trecut și separat. S-au confirmat refuzul traficului între cei doi elevi în ambele direcții, accesul la DNS, APT și pip prin excepțiile aprobate și păstrarea filtrării după stop/start. În t05 au rămas două avertismente opționale. Vezi și [rezultatele pentru cotele de inode](REPORT-STAGE1.md#verificarea-cotelor-pe-laptop).
 
-Acest rezultat precedă filtrarea de ieșire. Pentru versiunea curentă urmează [pașii pentru filtrare](#filtrarea-traficului-de-ieșire--sarcina-05) înainte de pornirea elevilor sau de verificarea suitei.
+Dacă filtrul de la `f2b1b01` este deja activ, actualizarea documentației nu cere reinstalare. Pentru versiuni anterioare ale filtrului urmează [pașii pentru filtrare](#filtrarea-traficului-de-ieșire--sarcina-05).
 
-Pentru o instalare EduCode mai veche căreia îi lipsesc opțiunile de mai sus, oprește întâi containerele active. Pașii următori repornesc Docker. Prima instalare pe o gazdă goală este descrisă în secțiunea următoare.
+Pentru o instalare EduCode mai veche fără opțiunile runsc sau configurarea XFS necesare, oprește întâi containerele active. Pașii următori repornesc Docker. Prima instalare pe o gazdă goală este descrisă în secțiunea următoare.
 
 ```bash
 cd /home/teodor/EduCode
@@ -88,7 +88,7 @@ sudo ./infra/setup-storage.sh --prod --device "$device" --format-empty-device "$
 
 ## Filtrarea traficului de ieșire · sarcina 05
 
-**Stare de laborator.** Pe Kubuntu, [prima verificare cu filtru](REPORT-STAGE1.md#verificarea-filtrului-pe-laptop) a dat 9/10. Corecția pentru t10 necesită o nouă rulare. Pentru utilizare sunt necesare un checkout de încredere, Docker Engine local, systemd, Python 3.10+, nftables cu suport JSON, iproute2 și `dig` (dnsutils). Pe o gazdă deja configurată verifică întâi `./infra/preflight.sh`. Dacă lipsesc utilitare, pregătește-le separat. Scriptul nu instalează pachete și nu pornește serviciul global nftables. Nu încărca un fișier care conține `flush ruleset`.
+**Stare de laborator.** După [prima verificare cu filtru](REPORT-STAGE1.md#verificarea-filtrului-pe-laptop) cu 9/10, [retestarea pe Kubuntu](REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu) a confirmat 10/10. Probele IPv6 au indicat lipsa unei rute sau stive utilizabile. Persistența la repornirea Docker și a gazdei rămâne de verificat. Pentru utilizare sunt necesare un checkout de încredere, Docker Engine local, systemd, Python 3.10+, nftables cu suport JSON, iproute2 și `dig` (dnsutils). Pe o gazdă deja configurată verifică întâi `./infra/preflight.sh`. Dacă lipsesc utilitare, pregătește-le separat. Scriptul nu instalează pachete și nu pornește serviciul global nftables. Nu încărca un fișier care conține `flush ruleset`.
 
 ### Actualizare și verificare pe laptop
 
@@ -191,4 +191,4 @@ Testele folosesc elevi temporari `zz-test-*`. Rulează pe un sistem fără alte 
 
 - t10 creează doi elevi după confirmarea filtrului, verifică fiecare direcție și repetă probele pentru primul elev după stop/start. Testează adresele gazdei din afara loopback, gateway-ul, LAN-ul prin gateway-ul IPv4 implicit, IP-ul vecinului, o adresă din bridge-ul Docker implicit, RFC1918, link-local, metadata, multicast, IPv6 public și ULA, `example.org`, DNS neaprobat pe TCP și UDP și alt port la resolverul aprobat. Cere timeout și creșterea contorului de refuz. Pentru vecin verifică exclusiv lanțul `protect_peers`, în ambele direcții și din nou după repornire. Pentru celelalte destinații verifică lanțul `student_out` separat. La eșec raportul indică etapa, proba și, în caz de timeout fără dovadă, valorile contorului înainte și după. Pentru IPv6 raportează separat lipsa stivei sau a unei rute. Rezolvarea DNS, actualizarea APT, instalarea pachetului `hello` și descărcarea fără cache a pachetului `idna==3.10` prin pip trebuie să reușească și să crească fiecare contorul categoriei sale. Contoarele sunt comune elevilor. Rulează fără alt trafic de elev. Curățarea reîncearcă ștergerea la eroare. La o întrerupere brutală sau un daemon indisponibil, verifică ID-urile de test rămase și folosește `student-delete.sh` cu ID-ul confirmat și `--yes`.
 
-Aceste verificări nu autorizează accesul elevilor. Repetă suita pe Ubuntu Server și verifică izolarea independent pe gazda țintă. Criptarea, validarea pe trafic real și separarea serviciului Docker rămân de făcut. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).
+Aceste verificări nu autorizează accesul elevilor. Repetă suita pe Ubuntu Server și verifică izolarea independent pe gazda țintă. Criptarea, validarea pe server și separarea serviciului Docker rămân de făcut. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).

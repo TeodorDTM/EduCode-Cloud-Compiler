@@ -199,3 +199,21 @@ t10 cere doi elevi noi, repetă probele pentru amândoi și reia verificarea pri
 | Restart Docker, reboot, revenire de urgență și verificări separate pentru traficul gazdei | not run |
 
 Pentru [retestare](README.md#actualizare-și-verificare-pe-laptop), oprește elevii și reinstalează filtrul. Acceptarea R2 rămâne deschisă.
+
+### Retestarea filtrului pe Kubuntu
+
+**16 decembrie 2026, 20:52:02 EET · 10/10 la `f2b1b01`.** t10 a trecut separat la 20:46:56 EET și apoi în suita completă. Secțiunile t10 din jurnalul operatorului sunt identice. Raportul complet corespunde fișierului local `infra/verify/RESULTS.md`, cu SHA-256 `8de41432c8fdb735041d487e664eee2aa995c617623239bdfa15990fc1143e0a`. Fișierul generat rămâne în afara Git.
+
+Cu elevii opriți, operatorul a eliminat instalarea anterioară, a verificat noua configurație prin simularea cu sudo și a aplicat-o. Preflight a raportat un bridge existent, două adrese DNS, 12 adrese APT și patru adrese pip. Pe gazdă, nftables a afișat lanțul `protect_peers` la prioritatea `raw - 10` (−310). Ambele rulări au confirmat că filtrul era activ înainte de crearea celor doi elevi temporari.
+
+| Etapă t10, în fiecare rulare | Refuz spre vecin în `protect_peers` | Alte refuzuri cu contor nft | Probe IPv6 fără rută sau stivă | DNS, APT și pip |
+|---|---|---:|---:|---|
+| Primul elev spre al doilea | confirmat | 18 | 10 | reușite |
+| Al doilea elev spre primul | confirmat | 18 | 10 | reușite |
+| Primul elev după stop/start | confirmat | 18 | 10 | reușite |
+
+Celelalte refuzuri au acoperit adrese ale gazdei, gateway, LAN, altă rețea Docker, RFC1918, link-local, metadata, multicast, internet neaprobat și DNS în afara excepțiilor. În fiecare etapă au reușit rezolvarea DNS aprobată, actualizarea APT, instalarea pachetului `hello` și descărcarea `idna` prin pip. t01–t09 au trecut, cu avertismentele opționale `nmap SYN` și `tcpdump (lo)` în t05.
+
+**Concluzie pentru sarcina 05 · R2.** Criteriul cu doi elevi a trecut pe această configurație de laborator. IPv6 a fost inaccesibil în invitat. Lipsa unei rute sau stive nu demonstrează trecerea unui pachet IPv6 prin regula de refuz a gazdei. Rezultatul privește scripturile de laborator și sursele testate. Limitele privind adresele CDN partajate și conținutul întrebărilor DNS rămân valabile.
+
+**Neverificate în această rundă.** Persistența după repornirea Docker și a gazdei, conectivitatea separată a gazdei, SSH și a containerelor independente, revenirea completă după eliminarea versiunii corectate și validarea pe Ubuntu Server. Vezi [verificările suplimentare](README.md#diagnostic-și-verificări-suplimentare).
