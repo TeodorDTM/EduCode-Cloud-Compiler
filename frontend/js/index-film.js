@@ -69,7 +69,7 @@ function compose(shot, title, burst) {
     arrive(shot.querySelector(".saved"),"translateY(110%)",3060);
   }
   if (shot.matches(".shell")) {
-    const timing = [[500,850],[1450,150],[1640,150],[2070,1600],[3920,120],[4140,100]];
+    const timing = [[500,780],[1370,160],[1660,690],[2450,160],[2770,1070],[3930,180],[4240,150]];
     all(shot,".env-window-body p").forEach((el,i)=>type(el,...timing[i]));
     arrive(shot.querySelector(".ubuntu"),"translate3d(-85%,68%,160px) rotate(-64deg)",1070,920);
   }
@@ -135,9 +135,13 @@ export function createFilm(onState) {
     effects = [];
     clock = null;
   }
+  function formatTime(ms) {
+    const seconds = Math.floor(ms / 1000);
+    return [Math.floor(seconds / 60), seconds % 60].map(n=>String(n).padStart(2,"0")).join(":");
+  }
   function updateTime() {
-    const seconds = Math.min(30,Math.floor((current*duration+(clock?.currentTime||0))/1000));
-    time.textContent = "00:"+String(seconds).padStart(2,"0")+" / 00:30";
+    const elapsed = current * duration + (clock?.currentTime || 0);
+    time.textContent = formatTime(elapsed) + " / " + formatTime(scenes.length * duration);
   }
   function sync() {
     const active = running && inView && !document.hidden && !limited;

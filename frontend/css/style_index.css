@@ -111,6 +111,8 @@ main { overflow: clip }
 .traffic { width: 1.55cqw; height: 1.55cqw; border-radius: 50%; background: #ff874d; box-shadow: 2.7cqw 0 0 #f1e4ce,5.4cqw 0 0 var(--mint); margin-right: 5.4cqw }
 .path { color: var(--muted); padding: 3.2cqw 4cqw; font-size: 2.75cqw }
 .path strong { color: var(--ink) }
+.sync .path { display: flex; align-items: center }
+.sync .path img { width: 4.5cqw; margin-right: 1.5cqw }
 .entries { padding: 0 2cqw 4cqw }
 .entries div { padding: 2.2cqw 3cqw; border-radius: 1.6cqw }
 .entries i { color: var(--sky); font-size: 2.55cqw; font-style: normal; width: 6cqw }
@@ -134,7 +136,7 @@ main { overflow: clip }
 .pulses { font-size: 4.8cqw; gap: 4cqw; margin-top: 6cqw }
 .pulses span { padding: 1cqw 5cqw; background: #fff1; border-radius: 2cqw; outline: 1px solid #fff3 }
 .pulses i { font-style: normal; color: var(--sky) }
-.answer { font: 700 31cqw/1.13 var(--display); letter-spacing: -.09em; margin: 0 3cqw 5cqw 0 }
+.answer { font: 700 18cqw/1.95 var(--display); letter-spacing: -.06em; margin: 0 0 5cqw }
 .env-window-body { font-size: 3.25cqw; padding: 5cqw 3.7cqw 7cqw; line-height: 1.9 }
 .env-window-body p { width: fit-content; white-space: nowrap }
 .env-window-body p:nth-child(4) { margin-top: 3cqw }

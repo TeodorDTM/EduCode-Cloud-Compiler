@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>EduCode — Scrie și rulează cod în browser</title>
-    <meta name="description" content="Lucrează la probleme de informatică în C, C++ și Python. Editează fișiere, testează programe și folosește un terminal Linux în browser." />
+    <title>EduCode — C++, Python și Linux în browser</title>
+    <meta name="description" content="Compilează programe în C și C++, rulează scripturi Python și lucrează în terminalul tău Linux. Proiectele tale rămân în cloud." />
     <meta name="author" content="EduCode" />
     <meta name="theme-color" content="#000000" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="EduCode — Scrie și rulează cod în browser" />
-    <meta property="og:description" content="Editor de cod, compilator și terminal Linux pentru proiectele tale de informatică." />
+    <meta property="og:title" content="EduCode — C++, Python și Linux în browser" />
+    <meta property="og:description" content="Compilezi C și C++, rulezi Python și ai propriul terminal Linux. Proiectele tale rămân în cloud." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="assets/logo1.png" type="image/png" />
     <link rel="icon" href="assets/logo1.webp" type="image/webp" />
@@ -29,10 +29,11 @@
         </a>
         <div class="chapters" role="group" aria-label="Capitole">
           <a href="#intro">Intro</a>
-          <a href="#cloud">Explorer</a>
-          <a href="#built">Workspace</a>
-          <a href="#run">Run</a>
+          <a href="#cloud">Cloud</a>
+          <a href="#built">Compilator</a>
+          <a href="#run">CTF</a>
           <a href="#environment">Terminal</a>
+          <a href="#sync">Sync</a>
         </div>
         <div class="nav-actions">
           <a href="auth?action=login">Intră în cont</a>
@@ -48,13 +49,13 @@
             <p class="prompt mono"><span class="accent-mint">~$</span> <span id="prompt-text">educode</span><span class="caret"></span></p>
             <div class="titles">
               <div class="title-card">
-                <h1 id="hero-title" class="headline"><span>Scrie cod.</span> <span>Dă-i viață<b>.</b></span></h1>
-                <p class="hero-desc">De la prima linie la primul rezultat. Scrie și rulează programe în C, C++ și Python direct în browser.</p>
+                <h1 id="hero-title" class="headline"><span>C++ sau</span> <span>Python<b>?</b></span></h1>
+                <p class="hero-desc">Fie că te pregătești de olimpiadă sau lucrezi la primul tău joc, scrii și rulezi cod direct în browser.</p>
               </div>
             </div>
             <div class="btn-row">
               <a class="btn btn-primary magnetic" href="auth?action=register"><span class="btn-label">Începe acum <span aria-hidden="true">→</span></span></a>
-              <a class="btn btn-outline magnetic" href="#features">Vezi funcțiile</a>
+              <a class="btn btn-outline magnetic" href="#features">Cum funcționează</a>
             </div>
           </div>
           <div class="world" aria-hidden="true">
@@ -78,12 +79,13 @@
             <button type="button" class="pause" aria-label="Pauză" title="Pauză"></button>
             <div class="tracks" role="group" aria-label="Scene din prezentare">
               <button type="button">Intro</button>
-              <button type="button">Explorer</button>
-              <button type="button">Workspace</button>
-              <button type="button">Run</button>
+              <button type="button">Cloud</button>
+              <button type="button">Compilator</button>
+              <button type="button">CTF</button>
               <button type="button">Terminal</button>
+              <button type="button">Sync</button>
             </div>
-            <span class="time mono" aria-hidden="true">00:00 / 00:30</span>
+            <span class="time mono" aria-hidden="true">00:00 / 00:36</span>
             <button class="next" type="button" aria-label="Scena următoare">→</button>
           </div>
         </div>
@@ -92,10 +94,10 @@
       <div id="features">
         <section id="cloud" class="frame scene" data-prompt="cd atelier" aria-labelledby="files-title">
           <div class="copy">
-            <p class="eyebrow">01 / Explorer</p>
-            <h2 class="headline" id="files-title"><span>Deschide</span> <span>proiectul<b>.</b></span></h2>
-            <p class="hero-desc">Încarcă enunțul, creează un fișier pentru soluție și păstrează datele de test în același dosar.</p>
-            <p class="detail">În Explorer poți să muți, să copiezi și să redenumești fișiere. Deschide proiectul în Workspace ca să vezi enunțul lângă cod.</p>
+            <p class="eyebrow">01 / Cloud</p>
+            <h2 class="headline" id="files-title"><span>Codul tău,</span> <span>în cloud<b>.</b></span></h2>
+            <p class="hero-desc">Începi la școală și continui acasă. Intri în cont și îți găsești toate proiectele.</p>
+            <p class="detail">Încarcă fișierele în Explorer, apoi deschide proiectul în Workspace. Poți ține enunțul la îndemână în timp ce scrii soluția.</p>
           </div>
           <div class="shot files">
             <div class="window glass">
@@ -114,10 +116,10 @@
 
         <section id="built" class="frame scene" data-prompt="main.cpp" aria-labelledby="ws-title">
           <div class="copy">
-            <p class="eyebrow">02 / Workspace</p>
-            <h2 class="headline" id="ws-title"><span>Scrie</span> <span>soluția<b>.</b></span></h2>
-            <p class="hero-desc">Citește două numere și calculează suma lor. Editorul îți semnalează erorile pe măsură ce scrii.</p>
-            <p class="detail">Ține deschise mai multe fișiere în file separate. Workspace salvează automat modificările și îți arată diagnostice pentru C, C++ și Python.</p>
+            <p class="eyebrow">02 / Compilator</p>
+            <h2 class="headline" id="ws-title"><span>Scrii cod.</span> <span>Dai Run<b>.</b></span></h2>
+            <p class="hero-desc">Ai la îndemână un compilator C/C++ și un interpretor Python. Nu trebuie să instalezi nimic.</p>
+            <p class="detail">În Workspace, apeși Build ca să verifici dacă programul se compilează sau Run ca să-l testezi cu datele tale. Editorul îți salvează automat modificările.</p>
           </div>
           <div class="shot editor">
             <div class="window glass">
@@ -135,43 +137,66 @@
           </div>
         </section>
 
-        <section id="run" class="frame scene" data-prompt="./main" aria-labelledby="run-title">
+        <section id="run" class="frame scene" data-prompt="ctf" aria-labelledby="run-title">
           <div class="copy">
-            <p class="eyebrow">03 / Run</p>
-            <h2 class="headline" id="run-title"><span>Apasă</span> <span>Run<b>.</b></span></h2>
-            <p class="hero-desc">Introdu 17 și 25 când programul cere date. Vezi imediat ce afișează codul tău.</p>
-            <p class="detail">Cu Build verifici dacă soluția se compilează. Cu Run poți să interacționezi cu programul chiar în timp ce rulează.</p>
+            <p class="eyebrow">03 / Capture the Flag</p>
+            <h2 class="headline" id="run-title"><span>Găsește</span> <span>flagul<b>.</b></span></h2>
+            <p class="hero-desc">Vei putea rezolva provocări CTF chiar în EduCode. În fiecare probă cauți un cod ascuns, numit „flag”.</p>
+            <p class="detail">Pentru încălzire, adună cele două numere și pune suma în locul semnului de întrebare din CTF{?}.</p>
           </div>
           <div class="shot output">
             <div class="window glass">
-              <div class="chrome"><span class="traffic"></span> Output <small>Demo</small></div>
+              <div class="chrome"><span class="traffic"></span> CTF <small>În pregătire</small></div>
               <div class="pulses mono"><span>17</span><i>+</i><span>25</span></div>
-              <div class="answer">42<span>.</span></div>
-              <div class="status mono"><span>main.cpp</span><span class="saved">✓ exit 0</span></div>
+              <div class="answer"><span>CTF{</span>42<span>}</span></div>
+              <div class="status mono"><span>Demo</span><span class="saved">✓ Flag corect</span></div>
             </div>
           </div>
         </section>
 
-        <section id="environment" class="frame scene" data-prompt="python3 suma.py" aria-labelledby="env-title">
+        <section id="environment" class="frame scene" data-prompt="bash" aria-labelledby="env-title">
           <div class="copy">
-            <p class="eyebrow">04 / Terminal</p>
-            <h2 class="headline" id="env-title"><span>Încearcă</span> <span>și Python<b>.</b></span></h2>
-            <p class="hero-desc">Deschide un terminal Linux în proiect. Rulează aceeași soluție în Python cu numerele din date.in.</p>
-            <p class="detail">Poți deschide mai multe terminale Bash în același proiect. Într-unul rulezi programul, în altul verifici fișierele.</p>
+            <p class="eyebrow">04 / Terminal Linux</p>
+            <h2 class="headline" id="env-title"><span>Linux în</span> <span>browser<b>.</b></span></h2>
+            <p class="hero-desc">Ai propriul terminal Linux. Poți lucra în Ubuntu chiar dacă pe calculatorul tău ai Windows.</p>
+            <p class="detail">În același proiect poți deschide mai multe terminale Bash. Într-unul rulezi programul, iar în celălalt verifici rezultatele.</p>
           </div>
           <div class="shot shell">
             <div class="window glass env-window">
               <div class="chrome"><span class="traffic"></span> Terminal · Ubuntu <small>Demo</small></div>
               <div class="env-window-body mono">
-                <p><b>~/atelier $</b> cat suma.py</p>
-                <p>a, b = map(int, input().split())</p>
-                <p>print(a + b)</p>
-                <p><b>~/atelier $</b> python3 suma.py &lt; date.in</p>
-                <p>42</p>
+                <p><b>~/atelier $</b> uname -s</p>
+                <p>Linux</p>
+                <p><b>~/atelier $</b> ls *.in</p>
+                <p>date.in</p>
+                <p><b>~/atelier $</b> cat date.in</p>
+                <p>17 25</p>
                 <p><b>~/atelier $</b> <i class="caret"></i></p>
               </div>
             </div>
             <img class="ubuntu" src="assets/ubuntulinux.png" srcset="assets/ubuntulinux.webp 1x" width="360" height="360" loading="lazy" alt="" />
+          </div>
+        </section>
+
+        <section id="sync" class="frame scene" data-prompt="sync" aria-labelledby="sync-title">
+          <div class="copy">
+            <p class="eyebrow">05 / Sincronizare</p>
+            <h2 class="headline" id="sync-title"><span>Pe PC și</span> <span>în cloud<b>.</b></span></h2>
+            <p class="hero-desc">Vei putea sincroniza proiectele de pe PC cu EduCode. Tu alegi folderele.</p>
+            <p class="detail">Ce modifici pe calculatorul de acasă se va actualiza și în cloud. Iar ce schimbi la școală, în browser, vei găsi pe PC când te întorci acasă.</p>
+          </div>
+          <div class="shot files sync">
+            <div class="window glass">
+              <div class="chrome"><span class="traffic"></span> Sync <small>În pregătire</small></div>
+              <div class="path mono"><img src="assets/keyboard.svg" width="24" height="24" loading="lazy" alt="" /> PC-ul meu &nbsp; ⇄ &nbsp; <strong>EduCode</strong></div>
+              <div class="entries">
+                <div><i>⇄</i> teme <small>12 fișiere</small></div>
+                <div><i>⇄</i> olimpiadă <small>8 fișiere</small></div>
+                <div><i>⇄</i> jocuri <small>6 fișiere</small></div>
+                <div><i>⇄</i> atelier <small>4 fișiere</small></div>
+              </div>
+            </div>
+            <div class="slip glass"><small>Demo · atelier</small><span>PC ⇄ Cloud</span></div>
           </div>
         </section>
       </div>
