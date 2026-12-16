@@ -1,118 +1,90 @@
 import * as T from "../vendor/three-0.180.0/three.module.min.js";
 
-// A tiny equirectangular studio. The vertical strips reflect at the rounded corners.
-function studio() {
-  const panel = document.createElement("canvas");
-  panel.width = 256;
-  panel.height = 64;
-  const ctx = panel.getContext("2d");
-  const ramp = ctx.createLinearGradient(0, 0, 256, 0);
-  ["#355bd6","#7efbff","#0b1451","#528fff","#16144e","#c785ff","#e04dff","#355bd6"]
-    .forEach((color, i) => ramp.addColorStop(i / 7, color));
-  ctx.fillStyle = ramp;
-  ctx.fillRect(0,0,256,64);
-  ctx.fillStyle = "#ecffff";
-  for (const x of [6, 27, 55, 81, 115, 119, 131, 175, 188, 206, 232]) ctx.fillRect(x, 6, 2, 52);
-  const texture = new T.CanvasTexture(panel);
-  // Symmetric vertically. Keep UNPACK_FLIP_Y off for renderer reinitialization.
-  texture.flipY = false;
-  texture.wrapS = T.RepeatWrapping;
-  return texture;
-}
-
 const vertex = `
-  varying vec3 local, n, p;
+  uniform sampler2D artwork;
+  uniform vec2 pointer;
+  varying vec3 local, n;
+  varying float env;
   void main(){
     local = position;
-    n = normalize(normalMatrix * normal);
-    p = (modelMatrix * vec4(position,1.)).xyz;
-    gl_Position = projectionMatrix * viewMatrix * vec4(p,1.);
+    n = normalMatrix * normal;
+    vec3 ray = reflect(vec3(0.,0.,-1.),normalize(n));
+    vec2 envUV = vec2(atan(ray.x,ray.z)*.15915,asin(clamp(ray.y,-1.,1.))*.31831)+.5;
+    env = textureLod(artwork,envUV+pointer*.055,4.).a;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
   }`;
 
-// Linear distances in slab space keep the etched rings and status lights
-// attached to the rotating mesh. Only A traces rays to the internal light grid.
+// The two faces share the original pycpp image with the CSS fallback. Its
+// blurred alpha doubles as a monochrome environment reflected by the bevel.
 const glass = `
-  uniform sampler2D studioMap;
+  uniform sampler2D artwork;
   uniform vec2 pointer;
-  uniform float t, level;
-  varying vec3 local, n, p;
-  float edge(vec2 uv) {
-    vec2 d = abs(uv) - 1.36;
-    return .34 - length(max(d,0.)) - min(max(d.x,d.y),0.);
+  uniform float t;
+  uniform bool cpp;
+  varying vec3 local, n;
+  varying float env;
+  vec4 logo(vec2 point) {
+    vec2 tile = vec2(point.x,-point.y)/2.72 + .5;
+    vec2 uv = cpp ? (tile+vec2(.48,.47))/1.28 : (tile-vec2(.11,.13))/1.06;
+    vec4 ink = texture2D(artwork,uv);
+    float second = step(1.12,uv.x+uv.y);
+    ink.a *= (cpp ? second : 1.-second) * (1.-step(1.,max(uv.x,uv.y)));
+    return ink;
+  }
+  float edge(vec2 point) {
+    vec2 d = abs(point)-.76;
+    return .60-length(max(d,0.))-min(max(d.x,d.y),0.);
   }
   float line(float d, float width) {
-    return 1. - smoothstep(width,width + .012,abs(d));
-  }
-  float segment(vec2 q, vec2 a, vec2 b){
-    vec2 v = b-a;
-    return length(q-a-v*clamp(dot(q-a,v)/dot(v,v),0.,1.));
-  }
-  vec3 environment(vec3 ray) {
-    vec2 uv=vec2(atan(ray.x,ray.z)*.159155+.5, .5+asin(clamp(ray.y,-1.,1.))*.31831);
-    return texture2D(studioMap, uv + pointer*.026 + vec2(t*.007,0.)).rgb;
+    return 1.-smoothstep(width,width+max(.006,fwidth(d)),abs(d));
   }
   void main() {
-    float x = p.x*.215+.5;
-    float z = local.z;
     vec3 N = normalize(n);
-    vec3 eye = vec3(0.,0.,1.);
-    float fresnel = pow(1.-abs(N.z), 3.);
-    vec3 env = environment(reflect(-eye,N));
-    vec3 tint = mix(vec3(.02,.81,1.),vec3(.27,.29,1.),smoothstep(.0,.54,x));
-    tint = mix(tint,vec3(1.,.32,.93),smoothstep(.45,1.,x));
+    float fresnel = pow(1.-abs(N.z),3.);
     float d = edge(local.xy);
-    float face = step(.404,z);
-    float sweep = sin(6.*(x-.1*pointer.x) + 1.3*t + .4*level);
-    float flare = pow(max(0.,sweep),12.);
-    vec3 color = vec3(.08,.084,.26) + tint * (.11 + .017*level + .095*flare);
-    color += env * (.11 + fresnel*.38);
-    if(face>.5){
-      color += tint * (.46*exp(-d*4.) + .085*cos(6.*x+z));
-      color += vec3(.55,.75,1.)*(line(d-.075,.002)*.47 + line(d-.21,.001)*.32);
-      float streak = smoothstep(.49,.5,x+.12*p.z)*(1.-smoothstep(.5,.69,x+.12*p.z));
-      color += vec3(.06,.08,.105)*streak;
+    float z = local.z;
+    float sweep = dot(local.xy,vec2(.58,-.46)) + .29*sin(t*.52) - .55*pointer.x + .21*pointer.y;
+    float reflection = (1.-smoothstep(-1.5,-.35,sweep))*.155
+                     + (1.-smoothstep(0.,.025,sweep))*.033
+                     + smoothstep(.5,1.58,sweep)*.055;
+    vec3 color = vec3(.064,.069,.078);
+    float alpha = .84;
+    if (z>.1999) {
+      vec2 point = local.xy;
+      #ifdef TRANSMISSION
+        // Trace the view ray through the clear cover to the printed plane.
+        vec3 transmitted = refract(vec3(0.,0.,-1.),N,.67);
+        point += .24*transmitted.xy/max(.25,-transmitted.z);
+        color += .21*exp(-abs(edge(point)-.066)*60.);
+        color *= 1.-.52*logo(point+vec2(.02,.095)).a;
+      #endif
+      color += .15*exp(-d*10.) + .085*line(d-.092,.004);
+      vec4 ink = logo(point);
+      color = mix(color,ink.rgb,ink.a);
+      alpha = mix(alpha,1.,ink.a);
+      color += reflection + .028*env;
     } else {
-      float band = abs(z-.19);
-      color += env * (.29 + .19*cos(18.*z)) + tint * (.17 + .13*cos(26.*z));
-      color += tint * .42*exp(-abs(p.x)*9.);
-      color += vec3(.4,.69,.97)*line(band-.135,.002)*.5;
-      float led = step(.54,fract(local.y*10.))*step(.46,local.y)*step(local.y,1.19)*step(local.x,-1.62);
-      color += led * line(z-.17,.04) * vec3(.6,1.,1.);
+      float lip = line(z-.195,.003)+.58*line(z+.05,.004);
+      color += .07 + env*.29 + fresnel*.48 + lip*.5 + .11*cos(39.*z);
+      color += .24*exp(-abs(sweep+.52)*8.);
     }
     #ifdef TRANSMISSION
-      vec3 ray = refract(-eye,N,.68);
-      vec3 ray2 = refract(-eye,N,.65);
-      vec2 hit = local.xy + .45*ray.xy / max(.3,-ray.z);
-      float inner = edge(hit);
-      vec3 transmitted = vec3(environment(ray2).r,environment(ray).gb);
-      color += (.45*line(inner,.012)+.23*exp(-abs(inner)*9.))*transmitted;
-      color += transmitted * (.06 + .2*fresnel);
-      color += vec3(1.)*pow(max(0.,dot(N,normalize(vec3(pointer*.45+vec2(-.42,.66),.51)))),36.);
+      vec3 light = normalize(vec3(-.62+.54*pointer.x,.81-.58*pointer.y,.52));
+      color += .94*pow(max(0.,dot(N,light)),34.);
     #endif
-    float lip = max(line(z-.405,.028),line(z+.025,.018));
-    if(face > .5 && level < 1.5) color *= 1. - .52*smoothstep(.04,.55,d);
-    color = color * color * .63 + color*.12;
-    color += lip*(tint*.76+vec3(.38)) + fresnel*.4;
-    if(level>1.5 && face>.5){
-      vec2 q=vec2(local.x-local.y,-local.x-local.y)*vec2(.7071,.36);
-      vec2 r=vec2(abs(q.x),abs(q.y));
-      float mark=min(segment(r,vec2(.48,.33),vec2(.96,0.)),segment(q,vec2(.21,-.5),vec2(-.21,.5)));
-      color += vec3(.28,.59,.9)*exp(-mark*9.);
-      color = mix(color, vec3(.96,1.,1.), line(mark,.077));
-    }
-    gl_FragColor = vec4(color,1.);
+    gl_FragColor = vec4(color,alpha);
   }`;
 
-function slab() {
-  const s = new T.Shape();
-  const a = 1.36, b = 1.64;
-  s.moveTo(-a,-b);
-  s.lineTo(a,-b); s.quadraticCurveTo(b,-b,b,-a);
-  s.lineTo(b,a); s.quadraticCurveTo(b,b,a,b);
-  s.lineTo(-a,b); s.quadraticCurveTo(-b,b,-b,a);
-  s.lineTo(-b,-a); s.quadraticCurveTo(-b,-b,-a,-b);
-  return new T.ExtrudeGeometry(s, {
-    depth: .38, bevelThickness: .06, bevelSize: .06, bevelSegments: 4, curveSegments: 8
+function plaque() {
+  const shape = new T.Shape();
+  const a = .76, radius = .54;
+  shape.absarc(a,-a,radius,-Math.PI/2,0);
+  shape.absarc(a,a,radius,0,Math.PI/2);
+  shape.absarc(-a,a,radius,Math.PI/2,Math.PI);
+  shape.absarc(-a,-a,radius,Math.PI,1.5*Math.PI);
+  shape.closePath();
+  return new T.ExtrudeGeometry(shape, {
+    depth: .14, bevelThickness: .06, bevelSize: .06, bevelSegments: 5, curveSegments: 9
   });
 }
 
@@ -134,14 +106,14 @@ function bloom() {
       uniform vec2 stepUV;
       void main(){
         vec3 glow=vec3(0.);
-        for(int i=-5;i<=5;i++){
+        for(int i=-3;i<=3;i++){
           float x=float(i);
           vec3 sampleColor=texture2D(blurMap,v+x*stepUV).rgb;
           if(!finalPass) sampleColor*=smoothstep(.58,.93,dot(sampleColor,vec3(.25,.55,.2)));
-          glow+=sampleColor*exp(-x*x*.08)*.164;
+          glow+=sampleColor*exp(-x*x*.22)*.27;
         }
         vec4 c=texture2D(original,v);
-        gl_FragColor=finalPass ? vec4(c.rgb+glow*.29,max(c.a,length(glow)*.35)) : vec4(glow,1.);
+        gl_FragColor=finalPass ? vec4(c.rgb+glow*.13,max(c.a,length(glow)*.35)) : vec4(glow,1.);
       }`
   }));
   quad.frustumCulled = false;
@@ -172,38 +144,42 @@ function bloom() {
 
 export function createScene(canvas, context, pointer, tier) {
   const renderer = new T.WebGLRenderer({ canvas, context, alpha: true, antialias: true });
-  renderer.debug.onShaderError = () => { throw new Error("Cannot compile prism"); };
+  renderer.debug.onShaderError = () => { throw new Error("Cannot compile glass material"); };
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-3.5,3.5,3.5,-3.5,.1,30);
-  const shell = slab(), map = studio(), cursor = new T.Vector2();
-  const layers = [0,1,2].map(level => {
-    const mesh = new T.Mesh(shell, new T.ShaderMaterial({
-      vertexShader: vertex, fragmentShader: glass,
+  camera.position.z = 9;
+  const shell = plaque(), cursor = new T.Vector2();
+  const map = new T.Texture(canvas.parentElement.querySelector(".python img"));
+  map.flipY = false;
+  map.needsUpdate = true;
+
+  const badges = [false,true].map(cpp => {
+    const mesh = new T.Mesh(shell,new T.ShaderMaterial({
+      vertexShader: vertex, fragmentShader: glass, transparent: true,
       defines: tier === "A" ? { TRANSMISSION: 1 } : {},
-      uniforms: { t: {value:0}, pointer: {value:cursor}, studioMap: {value:map}, level: {value:level} }
+      uniforms: { t: {value:0}, pointer: {value:cursor}, artwork: {value:map}, cpp: {value:cpp} }
     }));
     mesh.rotation.order = "YXZ";
-    mesh.rotation.x = -Math.PI / 2;
     scene.add(mesh);
     return mesh;
   });
   const points = new T.BufferGeometry();
   const positions = [];
-  for (let i=0; i<200; i++) {
-    const angle = i*2.39996, radius = 1.7 + Math.random()*1.5;
-    positions.push(Math.cos(angle)*radius, (Math.random()-.5)*4, Math.sin(angle)*radius);
+  for (let i=0; i<144; i++) {
+    const angle = i*2.39996, radius = .8 + Math.random()*2.58;
+    positions.push(Math.cos(angle)*radius,Math.sin(angle)*radius,-1.-Math.random()*3);
   }
   points.setAttribute("position",new T.Float32BufferAttribute(positions,3));
-  const stars = new T.Points(points,new T.PointsMaterial({ size: 2, color: 0xb6edff, transparent:true, opacity:.72 }));
+  const stars = new T.Points(points,new T.PointsMaterial({ size: 1.65, color: 0xffffff, transparent:true, opacity:.72 }));
   scene.add(stars);
   let post = tier === "A" ? bloom() : null;
   let time = 0;
   function resize() {
     const width = canvas.clientWidth || 1;
-    const max = post ? 1400 : 780;
+    const max = post ? 1400 : 560;
     renderer.setPixelRatio(Math.min(devicePixelRatio,post ? 2 : 1.5,max / width));
     renderer.setSize(width,width,false);
-    points.setDrawRange(0,post ? 200 : 52);
+    points.setDrawRange(0,post ? 144 : 44);
   }
   resize();
   return {
@@ -211,7 +187,7 @@ export function createScene(canvas, context, pointer, tier) {
     lighten() {
       post?.dispose();
       post = null;
-      for (const mesh of layers) {
+      for (const mesh of badges) {
         mesh.material.defines = {};
         mesh.material.needsUpdate = true;
       }
@@ -220,12 +196,16 @@ export function createScene(canvas, context, pointer, tier) {
     draw(delta, travel) {
       time += Math.min(delta/1000,.06);
       cursor.lerp(pointer,.075);
-      camera.position.set(cursor.x*.75, 5 + cursor.y*.45 + travel*3, 8.66);
-      camera.lookAt(0,0,0);
-      stars.rotation.y = time*.045;
-      layers.forEach((mesh,i) => {
-        mesh.rotation.y = Math.PI/4 + .095*Math.sin(time*.58) + travel*(i+1)*.52;
-        mesh.position.y = -.19 + (i-1)*(.89+travel*.65) + Math.sin(time*1.35+i*.4)*.068;
+      stars.rotation.z = time*.021;
+      stars.position.set(-cursor.x*.08,cursor.y*.08,0);
+      badges.forEach((mesh,i) => {
+        const side = i ? 1 : -1;
+        const wave = Math.sin(time*.82+i*1.6);
+        mesh.position.set(side*(1.04+travel*.26+cursor.x*.085),
+          -side*(1.04+travel*.34+cursor.y*.08)+wave*.065,side*.73);
+        mesh.rotation.set(.16+cursor.y*.19+wave*.045+travel*.32,
+          -side*(.32+travel*.45)+cursor.x*.26+Math.cos(time*.65+i)*.08,
+          -side*(.21+travel*.28)+wave*.027);
         mesh.material.uniforms.t.value = time;
       });
       if (post) post.render(renderer,scene,camera);
@@ -233,7 +213,7 @@ export function createScene(canvas, context, pointer, tier) {
     },
     dispose() {
       post?.dispose();
-      layers.forEach(mesh => mesh.material.dispose());
+      badges.forEach(mesh => mesh.material.dispose());
       shell.dispose(); map.dispose(); points.dispose(); stars.material.dispose();
       renderer.resetState();
       renderer.dispose();

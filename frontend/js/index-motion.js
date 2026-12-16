@@ -26,8 +26,9 @@ export function animateStory() {
         y, rotation, ease: "none", scrollTrigger: scrub(trigger)
       });
     };
-    depth(".cloud-art svg", "#cloud", -36, 4);
-    depth(".cloud-art .orbits", "#cloud", 38, -18);
+    document.querySelectorAll("[data-cloud-meta]").forEach((panel, i) => {
+      depth(panel, "#cloud", 12 - i * 12, 0);
+    });
     depth(".env-asset", "#environment", -56, 8);
     depth(".env-window", "#environment", 18, 0);
     depth(".code-pane", ".built-head", -30, -10);
@@ -52,7 +53,7 @@ export function animateStory() {
         .from(row.querySelector(".row-body"), { y: 19 }, 0)
         .from(row.querySelector(".row-stat"), { x: 16 }, 0);
     }
-    gsap.from(".network circle", {
+    gsap.from(".network i", {
       scale: .35, transformOrigin: "center", stagger: .2,
       scrollTrigger: scrub(".network","top 90%","top 55%")
     });
@@ -60,25 +61,15 @@ export function animateStory() {
       scrollTrigger: scrub("#begin", "top bottom", "top top") });
 
     if (matchMedia("(pointer:fine)").matches) {
-      for (const el of document.querySelectorAll(".magnetic, .satellite, .cube")) {
-        const button = el.classList.contains("magnetic");
+      for (const el of document.querySelectorAll(".magnetic")) {
         const x = gsap.quickTo(el, "x", {duration: .55});
         const y = gsap.quickTo(el, "y", {duration: .55});
-        if (button) {
-          el.addEventListener("pointermove", e => {
-            const rect = el.getBoundingClientRect();
-            x((e.clientX-rect.left-rect.width/2)*.07);
-            y((e.clientY-rect.top-rect.height/2)*.14);
-          }, options);
-          el.addEventListener("pointerleave", () => { x(0); y(0); }, options);
-        } else {
-          const amount = el.classList.contains("cube") ? -34 : 24;
-          window.addEventListener("pointermove", e => {
-            if (scrollY > innerHeight || e.pointerType === "touch") return;
-            x((e.clientX/innerWidth-.5)*amount);
-            y((e.clientY/innerHeight-.5)*amount);
-          }, options);
-        }
+        el.addEventListener("pointermove", e => {
+          const rect = el.getBoundingClientRect();
+          x((e.clientX-rect.left-rect.width/2)*.07);
+          y((e.clientY-rect.top-rect.height/2)*.14);
+        }, options);
+        el.addEventListener("pointerleave", () => { x(0); y(0); }, options);
       }
     }
   });

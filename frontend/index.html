@@ -29,7 +29,7 @@
     <a class="skip-link" href="#intro">Skip to content</a>
     <div class="lights" aria-hidden="true"><div class="dust"></div><div class="cursor-light"></div></div>
     <header class="site-header">
-      <nav class="site-nav frame" aria-label="Primary">
+      <nav class="site-nav frame glass" aria-label="Primary">
         <a href="#intro" class="nav-brand" aria-label="EduCode home">
           <span class="wordmark"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span></span>
         </a>
@@ -43,7 +43,6 @@
         <div class="nav-actions">
           <a href="auth?action=login">SIGN IN</a>
           <a class="nav-cta" href="auth?action=register">REGISTER<span>&nbsp;FREE</span>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
           </a>
         </div>
       </nav>
@@ -53,8 +52,8 @@
       <section id="intro" aria-labelledby="hero-title">
         <div class="hero frame">
           <div class="hero-copy">
-            <p class="prompt mono"><i></i><span>~$</span> EduCode Cloud Compiler<span class="caret"></span></p>
-            <h1 id="hero-title"><span>Your</span> <span class="aurora">Code.</span></h1>
+            <p class="prompt wordmark"><span class="wm-prompt">~$</span><span>Edu<span class="accent-sky">Code</span></span><span class="caret"></span></p>
+            <h1 id="hero-title"><span>Your</span> <span>Code<span class="accent-sky">.</span></span></h1>
             <p class="hero-desc" data-hero-desc>
               Leave hardware limitations behind. Write, compile, and run complex algorithms instantly in a
               dedicated Linux environment, right from your browser.
@@ -66,19 +65,22 @@
                 </a>
               </span>
               <span data-hero-cta>
-                <a class="btn btn-outline magnetic" href="#features"><span class="btn-label">Explore Features <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v15m-6-6 6 6 6-6"/></svg></span></a>
+                <a class="btn btn-outline magnetic" href="#features"><span class="btn-label">Explore Features</span></a>
               </span>
             </div>
           </div>
           <figure class="world" aria-label="Python and C++ logos">
-            <div class="orbits" aria-hidden="true"></div>
             <div class="prism" aria-hidden="true">
-              <img src="assets/prism.svg" width="700" height="700" alt="" fetchpriority="high"/>
+              <picture class="badge python">
+                <source media="(min-width: 930px) and (min-resolution: 1.5dppx)" srcset="assets/pycpp.png" />
+                <img src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360" alt="" fetchpriority="high" />
+              </picture>
+              <picture class="badge cpp">
+                <source media="(min-width: 930px) and (min-resolution: 1.5dppx)" srcset="assets/pycpp.png" />
+                <img src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360" alt="" />
+              </picture>
               <canvas aria-hidden="true"></canvas>
             </div>
-            <div class="satellite python"><img alt="" src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360"/></div>
-            <div class="satellite cpp"><img alt="" src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360"/></div>
-            <i class="cube one"></i><i class="cube two"></i><i class="cube three"></i>
           </figure>
           <div class="scene-controls mono" role="group" aria-label="Scene progress">
             <a href="#cloud"><span class="mouse"></span> SCROLL</a>
@@ -91,31 +93,14 @@
       <section id="cloud" class="frame scene" aria-labelledby="cloud-title">
         <div class="cloud-copy">
           <p class="eyebrow">02 — CLOUD</p>
-          <h2 id="cloud-title"><span>Powered by</span> <span>the <b class="aurora">Cloud.</b></span></h2>
-          <dl class="cloud-meta">
-            <div data-cloud-meta><dt>RUNTIME</dt><dd>Dedicated Linux environment</dd></div>
-            <div data-cloud-meta><dt>ACCESS</dt><dd>Right from your browser</dd></div>
-            <div data-cloud-meta><dt>WORKLOAD</dt><dd>Complex algorithms, instantly</dd></div>
-          </dl>
+          <h2 id="cloud-title"><span>Powered by</span> <span>the <b class="accent-sky">Cloud.</b></span></h2>
         </div>
-        <div class="cloud-art" aria-hidden="true">
-          <div class="orbits"></div>
-          <svg viewBox="0 0 400 320" fill="none" stroke-linecap="round">
-            <defs>
-              <linearGradient id="halo" x2="1" y2="1">
-                <stop stop-color="#6df8ff"/><stop offset="1" stop-color="#bc83ff"/>
-              </linearGradient>
-              <path id="cloud-path" d="M118 207a53 53 0 0 1-3-106 79 79 0 0 1 152-10 58 58 0 1 1 18 116Z"/>
-            </defs>
-            <g stroke="url(#halo)">
-              <use href="#cloud-path" y="16" stroke-width="2" fill="#131454"/>
-              <use href="#cloud-path" y="8" opacity=".8"/>
-              <use href="#cloud-path" fill="#273479" stroke-width="3"/>
-              <path d="m171 138 29-29 29 29m-29-28v63" stroke-width="10"/>
-              <ellipse cx="200" cy="265" rx="114" ry="23"/><ellipse cx="200" cy="265" rx="84" ry="15"/>
-              <path d="M164 222v34m72-34v34m-36-30v39" stroke-dasharray="2 10" stroke-width="3"/>
-            </g>
-          </svg>
+        <div class="cloud-art">
+          <dl class="cloud-meta">
+            <div data-cloud-meta class="glass"><dt>RUNTIME</dt><dd>Dedicated Linux environment</dd></div>
+            <div data-cloud-meta class="glass"><dt>ACCESS</dt><dd>Right from your browser</dd></div>
+            <div data-cloud-meta class="glass"><dt>WORKLOAD</dt><dd>Complex algorithms, instantly</dd></div>
+          </dl>
         </div>
       </section>
       <section id="environment" class="frame scene" aria-labelledby="env-title">
@@ -270,11 +255,7 @@
                   <h3>Perfect for Education</h3>
                   <p>Standardized environments mean “it works on my machine” is a thing of the past for students and teachers.</p>
                 </div>
-                <div class="row-stat" data-row-stat><svg viewBox="0 0 150 56" class="network" aria-hidden="true">
-                  <path d="M12 43 48 11 76 41 110 17 141 43M12 43 76 41 141 43M48 11 110 17"/>
-                  <circle cx="12" cy="43" r="5"/><circle cx="48" cy="11" r="7"/><circle cx="76" cy="41" r="8"/>
-                  <circle cx="110" cy="17" r="6"/><circle cx="141" cy="43" r="5"/>
-                </svg><span class="stat">1</span><span class="stat-label">STANDARD ENV</span></div>
+                <div class="row-stat" data-row-stat><span class="network" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="stat">1</span><span class="stat-label">STANDARD ENV</span></div>
               </div>
             </li>
             <li class="hairline" aria-hidden="true"></li>
@@ -282,11 +263,7 @@
         </div>
       </section>
       <section id="begin" class="begin" aria-labelledby="begin-title">
-        <div class="sync" aria-hidden="true">
-          <svg viewBox="0 0 64 50"><path d="M9 35V6h46v29ZM3 41h58l-5 4H8Z"/></svg>
-          <i></i>
-          <svg viewBox="0 0 64 50"><path d="M17 42a13 13 0 0 1-1-26 16 16 0 0 1 31 1 12.5 12.5 0 1 1 0 25Z"/></svg>
-        </div>
+        <div class="sync" aria-hidden="true"><i></i></div>
         <div class="begin-inner">
           <p class="eyebrow eyebrow-sky">05 — BEGIN</p>
           <h2 id="begin-title" class="begin-title display-tight">

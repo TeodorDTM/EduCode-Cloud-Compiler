@@ -15,6 +15,5 @@ for(const html of ["index.html","auth.html"]) {
 }
 sizes("scene",["js/index-scene.js","vendor/three-0.180.0/three.module.min.js","vendor/three-0.180.0/three.core.min.js"]);
 sizes("scroll",["js/index-motion.js","vendor/gsap-3.13.0/gsap.min.js","vendor/gsap-3.13.0/ScrollTrigger.min.js"]);
-sizes("SVG",["assets/orbit.svg","assets/prism.svg","assets/stars.svg"]);
 sizes("WebP",["assets/logo1.webp","assets/pycpp.webp","assets/ubuntulinux.webp"]);
 sizes("Latin",["vendor/space-grotesk-5.2.5/space-grotesk-latin-wght-normal.woff2","vendor/jetbrains-mono-5.2.5/jetbrains-mono-latin-wght-normal.woff2"]);

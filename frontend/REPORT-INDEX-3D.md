@@ -16,16 +16,18 @@ These claims are **unchanged and unsupported** by the measurements in this repor
 
 ## Delivery
 
+The revised design restores the original near-black background, white type and buttons, green prompt and cyan punctuation. White particles and glass highlights respond to motion. The Python and C++ artwork comes from the original `assets/pycpp.png` in both the CSS and 3D views. All original files in `assets/` are unchanged. The three illustrations added in the first design pass have been removed.
+
 | Changed or added | Purpose |
 |---|---|
-| `index.html`, `css/style_index.css`, `js/script_index.js` | Native chapter links, SVG glass stack, orbit layers, CTA, clearly labeled demo, quality controls and lazy loading. |
+| `index.html`, `css/style_index.css`, `js/script_index.js` | Native chapter links, two CSS glass panels with the original Python and C++ logos, CTA, clearly labeled demo, quality controls and lazy loading. |
 | `auth.html`, `css/style_auth.css`, `js/auth-ui.js`, `js/auth-lights.js` | Login and registration still share `/auth?action=login` and `/auth?action=register`. CSS lights respond to pointer, focus and form states. The API integration, session, password, contact and OAuth code paths are unchanged. |
 | `css/glass-tokens.css`, `js/glass-lights.js`, `js/glass-quality.js` | Local type, color, focus, solid panel fallback, pointer updates, idle probe and governor. |
-| `js/index-scene.js`, `js/index-motion.js` | Three extruded slabs, custom optical shaders, studio map, camera movement, particles, optional bloom, scroll reveals, terminal typing, workspace panes, classroom nodes and sync illustration. |
-| `assets/{prism,orbit,stars}.svg`, `assets/{logo1,pycpp,ubuntulinux}.webp` | Original vector art and small encodings of the supplied PNGs. The original PNGs, noise texture and inline social icons remain. |
+| `js/index-scene.js`, `js/index-motion.js` | Two extruded glass panels, pointer-driven reflections, white particles, optional bloom, scroll depth, terminal typing, workspace panes, classroom nodes and sync dots. |
+| `assets/{logo1,pycpp,ubuntulinux}.webp` | Lightweight encodings of the supplied PNGs. The original inline social icons remain. |
 | `vendor/three-0.180.0/`, `vendor/gsap-3.13.0/`, `vendor/lenis-1.3.11/` | Local, versioned npm distributions with licenses or upstream license banners. GSAP includes ScrollTrigger. Lenis is vendored and left unloaded to keep native scrolling. |
 | `vendor/space-grotesk-5.2.5/`, `vendor/jetbrains-mono-5.2.5/` | Local Fontsource variable WOFF2 subsets and licenses. No runtime font service. |
-| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts, 31 WebP screenshots and this report. |
+| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts, 32 WebP screenshots and this report. |
 
 ### How quality is selected
 
@@ -33,11 +35,11 @@ The first paint is C. On the index an intersection observer waits for the hero. 
 
 | Tier | Runtime | Measured FPS at 1440 × 900 |
 |---|---|---|
-| A | Refracted studio lighting, internal light grid, Fresnel reflections, bloom, 200 particles. DPR ≤2 and buffer width ≤1400. | **9.91** over 35 frames in 3.533 s |
-| B | Single pass with Fresnel and environment reflections, 52 particles. DPR ≤1.5 and buffer width ≤780. | **29.72** over 104 frames in 3.500 s |
-| C | Static SVG, layered gradients, native anchors and CSS scroll depth where supported. Reduced motion removes that depth animation. | No continuous animation loop |
+| A | Refraction through glass to the logo plane, Fresnel reflections, bloom and 144 white particles. DPR ≤2 and buffer width ≤1400. | **11.37** over 40 frames in 3.517 s |
+| B | Single pass with Fresnel and environment reflections, 44 white particles. DPR ≤1.5 and buffer width ≤560. | **22.75** over 80 frames in 3.517 s |
+| C | Static logos, glass, white dots, layered gradients, native anchors and CSS scroll depth where supported. Reduced motion removes that depth animation. | No continuous animation loop |
 
-**These are software-renderer results.** The host has no exposed hardware GPU. Headless Brave 159 used SwiftShader for WebGL2. The benchmark invoked each production scene mode directly after six warm-up frames with a 760 × 760 drawing buffer. It isolated the renderer from the governor. These measurements do not predict hardware GPU performance.
+**These are software-renderer results.** The host has no exposed hardware GPU. Headless Brave 159 used SwiftShader for WebGL2. The benchmark invoked each production scene mode directly after six warm-up frames with drawing buffers of 723 × 723 in A and 560 × 560 in B. At twice the display density, B measured 30.00 FPS at 390 × 844 and 22.57 FPS at 1440 × 900. This benchmark isolates the renderer from the governor. These measurements do not predict hardware GPU performance.
 
 Two consecutive windows of at least 1.3 s below 36 FPS in A or 22 FPS in B trigger a one-way downgrade. Hiding the document or scrolling the hero off screen suspends the renderer and resets sampling. C removes the canvas presentation, disposes GL resources and restores the static artwork. The user can also pause motion manually.
 
@@ -47,13 +49,12 @@ Measured with [budgets.cjs](qa/budgets.cjs). Each static file was compressed sep
 
 | Resource group | File bytes | Gzip bytes |
 |---|---:|---:|
-| Initial index HTML, CSS and JS, all tiers | 55,015 | **17,235** |
-| Initial shared auth HTML, CSS and JS, including phone validation | 365,705 | **95,665** |
-| Three.js core, renderer and scene, A/B only | 729,624 | **183,149** |
-| Optional GSAP, ScrollTrigger and motion code, A/B only | 120,262 | 47,444 |
-| Three SVG assets | 7,063 | 2,222 |
+| Initial index HTML, CSS and JS, all tiers | 52,051 | **16,121** |
+| Initial shared auth HTML, CSS and JS, including phone validation | 365,474 | **95,509** |
+| Three.js core, renderer and scene, A/B only | 728,404 | **182,521** |
+| Optional GSAP, ScrollTrigger and motion code, A/B only | 119,828 | 47,309 |
 
-Both HTML/CSS/JS estimates are below 150 KB gzip. The combined scene and scroll code is 230,593 bytes gzip, below 500 KB. The WebP images total 28,780 bytes on disk, including the lazy Ubuntu image. The two Latin font files total 62,688 bytes, with another 18,252 bytes for the extended Space Grotesk subset when used. The environment map is generated locally. No remote texture or model is required.
+Both HTML/CSS/JS estimates are below 150 KB gzip. The combined scene and scroll code is 229,830 bytes gzip, below 500 KB. The WebP images total 28,780 bytes on disk, including the lazy Ubuntu image. The two Latin font files total 62,688 bytes, with another 18,252 bytes for the extended Space Grotesk subset when used. At widths ≥930 CSS pixels and densities ≥1.5 dppx, the hero uses the original 193,686-byte PNG in place of its WebP. The renderer reuses the loaded image for both panels and a blurred alpha channel for monochrome environment reflections. No other texture or model download is required.
 
 ## Verification
 
@@ -65,9 +66,11 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 | Index, login and register at all three dimensions | ran: passed | [Screens](qa/screens.js) checked layout width, image loads and requests. No horizontal overflow. Default headless Brave chose C on index and CSS B on auth. |
 | Five scroll stops | ran: passed | All three widths in C plus a separate enhanced desktop pass. Links below. |
 | Pointer, keyboard and focus lights | ran: passed | Changed cursor-light transform on index, pointer coordinates and focus colors on auth. Tab reached visible focus rings. |
-| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 57 text backgrounds at desktop size. Minimum ratios were 9.28 on index, 10.04 on login and 9.91 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
+| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 57 text backgrounds at desktop size. Minimum ratios were 7.58 on index, 7.40 on login and 7.32 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
 | Console and external requests | ran: passed | No normal navigation errors or warnings. The intentionally blocked scene produced the expected network error. No runtime CDN requests on these screens. |
-| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled the center 64 × 64 pixels. Both had 4,096 lit pixels. Red channel ranged from 22 to 255 in A and 16 to 237 in B. |
+| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled every fourth row and column across the drawing buffer. A had 3,081 lit samples of 32,761 and B had 1,711 of 19,600. Both spanned 0–255. The check also requires Python gold and C++ blue in their respective quadrants. |
+| High-density texture upload | ran: passed | A 2x image descriptor originally led to a WebGL size mismatch. Picture sources now select the image without scaling its intrinsic dimensions. B passed the color and WebGL checks at 2× density on phone and desktop viewports. |
+| Temporary static preview | ran: passed | The index, sign-in and both registration steps loaded remotely. The console stayed clear in mobile and desktop WebGL checks. The copy serves only selected public assets. Inputs are read-only, POST returned 405, and API, workspace, session scripts and QA paths returned 404. |
 | CPU throttle, sustained low FPS and downgrade | ran: passed | [Governor](qa/governor.js) supplied an 8-core, 8 GB, 60 Hz selection profile, then used real frame timestamps, 6× CPU throttling and added frame work. Observed A → B → C. |
 | Pause and resume | ran: passed | Actual offscreen scrolling and manual pause/resume passed. WebGL draw counts stopped and resumed under an injected hidden-document signal. Headless Brave kept GL tabs visible when switching windows, so the real OS tab transition remains unverified. |
 | Slow network, weak hardware, Save-Data | ran: passed | [Fallback](qa/fallback.js) used 6× CPU, 350 ms latency, 65,000 B/s down and 30,000 B/s up, cache disabled. Brave lacks the network information API, so 2G and Save-Data hints were supplied in the test. Low-memory and two-core profiles also stayed C with zero GL attempts and zero animation downloads. |
@@ -84,7 +87,7 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 | 1024 × 768 | [Index](qa/index-1024.webp) | [25](qa/index-1024-25.webp) | [50](qa/index-1024-50.webp) | [75](qa/index-1024-75.webp) | [100](qa/index-1024-100.webp) | [Login](qa/login-1024.webp) | [Register](qa/register-1024.webp) |
 | 390 × 844 | [Index](qa/index-390.webp) | [25](qa/index-390-25.webp) | [50](qa/index-390-50.webp) | [75](qa/index-390-75.webp) | [100](qa/index-390-100.webp) | [Login](qa/login-390.webp) | [Register](qa/register-390.webp) |
 
-Enhanced desktop views include [0%](qa/live-0.webp), [25%](qa/live-25.webp), [50%](qa/live-50.webp), [75%](qa/live-75.webp) and [100%](qa/live-100.webp). Compare [A](qa/scene-A.webp) and [B](qa/scene-B.webp). Fallback checks captured the feature anchor with [JS disabled](qa/no-js.webp), [reduced motion](qa/reduce.webp) and a [slow connection](qa/slow.webp).
+Enhanced desktop views include [0%](qa/live-0.webp), [25%](qa/live-25.webp), [50%](qa/live-50.webp), [75%](qa/live-75.webp) and [100%](qa/live-100.webp). Compare [A](qa/scene-A.webp), [B](qa/scene-B.webp) and [mobile B at 2×](qa/scene-mobile.webp). Fallback checks captured the feature anchor with [JS disabled](qa/no-js.webp), [reduced motion](qa/reduce.webp) and a [slow connection](qa/slow.webp).
 
 ### Rerun
 

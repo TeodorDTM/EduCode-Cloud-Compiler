@@ -101,6 +101,7 @@ async function start() {
     const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "low-power" });
     if (!gl) return fallback();
     const {createScene} = await import("./index-scene.js");
+    await canvas.parentElement.querySelector(".python img").decode();
     if (cancelled()) return;
     if (!visible || document.hidden || staticOnly()) return reset();
     scene = createScene(canvas, gl, pointer, tier);
