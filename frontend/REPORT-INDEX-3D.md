@@ -36,7 +36,7 @@ The revised design restores the original near-black background, white type and b
 | `assets/{logo1,pycpp,ubuntulinux}.webp` | Lightweight encodings of the supplied PNGs. Language logos appear in the opening. The Ubuntu artwork accompanies only the Linux shell demo. Sync uses the existing 298-byte `assets/keyboard.svg`. The original inline social icons remain. |
 | `vendor/three-0.180.0/`, `vendor/gsap-3.13.0/`, `vendor/lenis-1.3.11/` | Local, versioned npm distributions with licenses or upstream license banners. GSAP includes ScrollTrigger. Lenis is vendored and left unloaded to keep native scrolling. |
 | `vendor/space-grotesk-5.2.5/`, `vendor/jetbrains-mono-5.2.5/` | Local Fontsource variable WOFF2 subsets and licenses. No runtime font service. |
-| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts, 44 WebP screenshots, one MP4 recording and this report. |
+| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts, 48 WebP screenshots, one MP4 recording and this report. |
 
 ### How quality is selected
 
@@ -44,11 +44,11 @@ The first paint is C. On the index an intersection observer waits for the hero. 
 
 | Tier | Runtime | Measured FPS at 1440 × 900 |
 |---|---|---|
-| A | Refracted texture coordinates and illuminated logo edges, Fresnel reflections, bloom and 144 white particles. DPR ≤2 and buffer width ≤1400. | **11.94** over 42 frames in 3.517 s |
-| B | Single pass with Fresnel and environment reflections, 44 white particles. DPR ≤1.5 and buffer width ≤520. | **24.00** over 84 frames in 3.500 s |
+| A | Refracted texture coordinates and illuminated logo edges, Fresnel reflections, bloom and 144 white particles. DPR ≤2 and buffer width ≤1400. | **24.57** over 86 frames in 3.500 s |
+| B | Single pass with Fresnel and environment reflections, 44 white particles. DPR ≤1.5 and buffer width ≤520. | **56.57** over 198 frames in 3.500 s |
 | C | Static logos, glass, white dots, layered gradients, native anchors and CSS scroll depth where supported. Reduced motion removes that depth animation. | No continuous animation loop |
 
-**These are software-renderer results.** The host has no exposed hardware GPU. Headless Brave 159 used SwiftShader for WebGL2. The benchmark invoked each production scene mode directly after six warm-up frames with drawing buffers of 711 × 711 in A and 520 × 520 in B. At twice the display density, B measured 30.00 FPS at 390 × 844 and 23.77 FPS at 1440 × 900. This benchmark isolates the renderer from the governor. These measurements do not predict hardware GPU performance.
+**These are software-renderer results.** The host has no exposed hardware GPU. Headless Brave 159 used SwiftShader for WebGL2. The benchmark invoked each production scene mode directly after six warm-up frames with drawing buffers of 711 × 711 in A and 520 × 520 in B. At twice the display density, B measured 60.00 FPS at 390 × 844 and 58.86 FPS at 1440 × 900. This benchmark isolates the renderer from the governor. Performance varied with host load. An earlier run of the same shader on this machine measured 11.94 FPS in A and 24.00 FPS in B. These measurements do not predict hardware GPU performance.
 
 Two consecutive windows of at least 1.3 s below 36 FPS in A or 22 FPS in B trigger a one-way downgrade. Hiding the document or scrolling the hero off screen suspends the renderer and resets sampling. C removes the canvas presentation, disposes GL resources and restores the static artwork. The player starts automatically in A and B. Only the opening scene uses the WebGL renderer. Pause freezes the timeline and rendering. The presentation never scrolls the page. A fallback to C ends autoplay. On this host the software renderer sometimes started in C or dropped to it during the introduction. Where preferences and resource hints allow motion, Redă demo starts the lightweight animation on demand. Reduced motion, Save-Data, 2G and the weakest device profiles keep manual cuts only. Without JavaScript the full demonstration remains in the normal scroll flow.
 
@@ -58,8 +58,8 @@ Measured with [budgets.cjs](qa/budgets.cjs). Each static file was compressed sep
 
 | Resource group | File bytes | Gzip bytes |
 |---|---:|---:|
-| Initial index HTML, CSS and JS, all tiers | 59,249 | **19,439** |
-| Initial shared auth HTML, CSS and JS, including phone validation | 365,474 | **95,509** |
+| Initial index HTML, CSS and JS, all tiers | 61,460 | **20,064** |
+| Initial shared auth HTML, CSS and JS, including phone validation | 365,840 | **95,691** |
 | Three.js core, renderer and scene, A/B only | 729,148 | **182,746** |
 | Optional GSAP, ScrollTrigger and motion code, A/B only | 118,949 | 47,034 |
 
@@ -72,15 +72,16 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 | Check | Result | Observation |
 |---|---|---|
 | Index features, assets and auth contract | ran: passed | Three [regression tests](qa/regression.test.cjs) cover Romanian feature copy and links, original asset references and icons, auth text, IDs, fields, provider markup and unchanged integration scripts. |
-| Playback and controls | ran: passed | [Player checks](qa/film.js) observed a 36.29 s loop through scenes 0 → 1 → 2 → 3 → 4 → 5 → 0 on the lightweight player. Verified per-scene image sources, borderless logos, the synq badge, changing text masks, no page movement, pause, keyboard resume, next, reduced motion and manual selection at 390 px. Checked the layout of navigation, titles and player controls across all six scenes at 19 widths between 320 and 1440 px. |
-| Index, login and register at all three dimensions | ran: passed | [Screens](qa/screens.js) checked layout width, image loads and requests. No horizontal overflow. Default headless Brave chose C on index and CSS B on auth. |
+| Button typography | ran: passed | [Layout checks](qa/buttons.js) covered 25,236 visible controls in Brave at 47 widths from 320 to 1920 CSS px, across both player states and seven auth views. Local fonts ran at 100%, 125%, 150% and 200% root text size. System font fallbacks ran at 100% and 125%. Checked text fragments, clipping, label centering, row width and header overlap. At 200%, long captions can wrap at spaces. |
+| Playback and controls | ran: passed | [Player checks](qa/film.js) observed a 36.23 s loop through scenes 0 → 1 → 2 → 3 → 4 → 5 → 0 on the lightweight player. Verified per-scene image sources, borderless logos, the synq badge, changing text masks, no page movement, pause, keyboard resume, next, reduced motion and manual selection at 390 px. Checked the layout of navigation, titles and player controls across all six scenes at 19 widths between 320 and 1440 px. |
+| Index, login and register at all three dimensions | ran: passed | [Screens](qa/screens.js) checked layout width, image loads and requests. No horizontal overflow. Default headless Brave chose C on index and CSS A on auth. |
 | Five scroll stops | ran: passed | All three widths in C plus a separate enhanced desktop pass. Links below. |
 | Pointer, keyboard and focus lights | ran: passed | Changed cursor-light transform on index, pointer coordinates and focus colors on auth. Tab reached visible focus rings. |
-| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 81 text backgrounds at desktop size. Minimum ratios were 6.75 on index, 7.41 on login and 7.38 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
+| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 81 text backgrounds at desktop size. Minimum ratios were 6.72 on index, 7.43 on login and 7.39 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
 | Console and external requests | ran: passed | No normal navigation errors or warnings. The intentionally blocked scene produced the expected network error. No runtime CDN requests on these screens. |
-| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled every fourth row and column across the drawing buffer. A had 3,992 lit samples of 31,684 and B had 2,201 of 16,900. Both spanned 0–255. The check also requires Python gold and C++ blue in their respective quadrants. |
+| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled every fourth row and column across the drawing buffer. A had 4,139 lit samples of 31,684 and B had 2,203 of 16,900. Both spanned 0–255. The check also requires Python gold and C++ blue in their respective quadrants. |
 | High-density texture upload | ran: passed | A 2x image descriptor originally led to a WebGL size mismatch. Picture sources now select the image without scaling its intrinsic dimensions. B passed the color and WebGL checks at 2× density on phone and desktop viewports. |
-| Temporary static preview | ran: passed | Sign-in, both registration steps and the updated index loaded through localhost.run. Playback reached the cloud chapter and the synq badge without console errors. The service throttled requests. An initial 53 s full-load check timed out. On retry the index reached DOMContentLoaded in about 26 s and each auth view took about 40–50 s. The separate Cloudflare URL failed DNS resolution during verification. The copy serves only selected public assets. Inputs are read-only, POST returned 405, and API, workspace, session scripts and QA paths returned 404. |
+| Temporary static preview | ran: passed | Sign-in, both registration steps and the updated index loaded through localhost.run. Playback reached the cloud chapter and the synq badge without console errors. The service throttled requests. An initial 53 s full-load check timed out. On retry the index reached DOMContentLoaded in about 26 s and each auth view took about 40–50 s. The separate Cloudflare URL initially failed DNS resolution, then loaded in 808 ms on a later check. Both temporary links expired before the typography pass. The new button checks were run locally. The copy serves only selected public assets. Inputs are read-only, POST returned 405, and API, workspace, session scripts and QA paths returned 404. |
 | CPU throttle, sustained low FPS and downgrade | ran: passed | [Governor](qa/governor.js) supplied an 8-core, 8 GB, 60 Hz selection profile, then used real frame timestamps, 6× CPU throttling and added frame work. Observed A → B → C. |
 | Pause and resume | ran: passed | Actual offscreen scrolling and manual pause/resume passed. WebGL draw counts stopped and resumed under an injected hidden-document signal. Headless Brave kept GL tabs visible when switching windows, so the real OS tab transition remains unverified. |
 | Slow network, weak hardware, Save-Data | ran: passed | [Fallback](qa/fallback.js) used 6× CPU, 350 ms latency, 65,000 B/s down and 30,000 B/s up, cache disabled. Brave lacks the network information API, so 2G and Save-Data hints were supplied in the test. Low-memory and two-core profiles also stayed C with zero GL attempts and zero animation downloads. |
@@ -88,6 +89,12 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 | Failed scene request | ran: passed | Aborting `/js/index-scene.js` left the static illustration visible and the page navigable. |
 | Sizes and FPS | ran: passed | Tables above. Hardware GPU timing is unmeasured. |
 | Register and login submissions | ran: passed | [Submit checks](qa/submit.js) exercised invalid input, password mismatch and reveal, loading and disabled states, JSON fields, request origin and `X-EduCode-Request: 1`. Both POSTs returned 200. Registration reached verification. The mail fixture marked the synthetic user verified. Login reached the redirect to `/home`, intercepted before loading the dashboard. No live OAuth, email or Docker integration was attempted. |
+
+### Button layout
+
+At 768 CSS px the last two letters of “Compilator” fell onto a second line. The shared body rule allowed a break inside any word, so measuring only the outer width missed it. An additional browser check verified the text inside the chapter buttons, navigation and page actions at every integer width from 580 to 1024 CSS px with the default font size. The player now reserves the intrinsic width of each chapter label. Narrow screens use the existing numbered controls. The navigation uses Space Grotesk for Romanian actions so “ă” comes from the same font as the rest of the label. Login and registration place buttons on separate rows when the current font and icon no longer fit side by side. These changes affect `css/glass-tokens.css`, `css/style_index.css` and `css/style_auth.css`.
+
+Compare the [768 px player](qa/buttons-tablet.webp), [320 px intro at 125%](qa/buttons-mobile.webp), [390 px login at 125%](qa/buttons-login.webp) and [390 px registration at 150%](qa/buttons-register.webp).
 
 ### Screenshot links
 
@@ -118,7 +125,7 @@ In a second terminal run the following. The separate SwiftShader profile is for 
 export PATH="$HOME/.local/bin:$PATH"
 node --test frontend/qa/regression.test.cjs
 node frontend/qa/budgets.cjs
-for script in screens contrast fallback submit film
+for script in screens contrast fallback submit film buttons
 do
   dev-browser -b educode-qa --headless -t 90 run "frontend/qa/$script.js"
 done
