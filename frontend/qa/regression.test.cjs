@@ -32,13 +32,19 @@ test("Original auth copy, artwork, icons and local references remain",()=>{
   }
 });
 
-test("The Romanian presentation describes shipped features and keeps navigation",()=>{
+test("Romanian copy distinguishes available features and planned demos",()=>{
   const html=read("index.html");
   assert.match(html, /lang="ro"/);
-  for (const word of ["Explorer","Workspace","Run","Build","Terminal","Demo","suma.py","main.cpp","42"]) {
+  for (const word of ["Explorer","Workspace","Run","Build","Terminal","Demo","suma.py","main.cpp","42","compilator C/C++","interpretor Python","terminal Linux","CTF","sincroniza","cloud"]) {
     assert.ok(html.includes(word),word);
   }
-  for(const name of ["intro","features","cloud","environment","built","begin"]) assert.ok(html.includes('id="'+name+'"'));
+  for(const name of ["intro","features","cloud","environment","built","run","sync","begin"]) assert.ok(html.includes('id="'+name+'"'));
   for(const action of ["login","register"]) assert.ok(html.includes('href="auth?action='+action+'"'));
+  const section=id=>html.split('<section id="'+id+'"')[1].split('</section>')[0];
+  for (const id of ["run","sync"]) assert.match(section(id),/În pregătire/);
+  assert.match(section("intro"),/assets\/pycpp\.png/);
+  assert.match(section("environment"),/assets\/ubuntulinux\.png/);
+  assert.doesNotMatch(section("environment"),/python|\.py\b/i);
+  assert.match(section("sync"),/assets\/keyboard\.svg/);
   assert.doesNotMatch(html,/100% private|∞|<2s|under (?:2|two) seconds|Classroom|desktop sync/i);
 });

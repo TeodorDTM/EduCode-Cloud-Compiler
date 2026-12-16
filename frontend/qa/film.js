@@ -18,12 +18,13 @@ try{
   await p.goto(url,{waitUntil:"load"});
   await p.waitForSelector(".pause.play");
   await p.click(".pause");
+  check(await p.evaluate(()=>document.querySelector(".time").textContent.endsWith("00:36")),"timeline");
   const started=Date.now();
   const order=[];
-  for(const n of [0,1,2,3,4,0]){
+  for(const n of [0,1,2,3,4,5,0]){
     await p.waitForSelector('html.playing[data-shot="'+n+'"]',{timeout:8500});
     order.push(n);
-    if(order.length===6) break;
+    if(order.length===7) break;
     await wait(1750);
     if(n===2 || n===4) {
       const typed=()=>p.evaluate(()=>[...document.querySelectorAll(".world .shot:not([hidden]) code span,.world .shot:not([hidden]) .env-window-body p")].map(e=>getComputedStyle(e).clipPath).join(""));
@@ -32,6 +33,12 @@ try{
       check(early!==await typed(),"no live text");
     }
     await wait(n===2 || n===4 ? 1700 : 2400);
+    const assets=await p.evaluate(()=>{
+      const shot=document.querySelector(".world .shot:not([hidden])");
+      return [...shot.querySelectorAll("img")].map(el=>el.naturalWidth ? el.getAttribute("src") : "missing");
+    });
+    const expected=[["assets/pycpp.png","assets/pycpp.png"],[],[],[],["assets/ubuntulinux.png"],["assets/keyboard.svg"]];
+    check(JSON.stringify(assets)===JSON.stringify(expected[n]),"artwork in scene "+n+" "+assets);
     await p.screenshot({path:"frontend/qa/film-1440-"+n+".webp",quality:94});
   }
   console.log("Real time loop",order,Date.now()-started);
@@ -53,7 +60,7 @@ try{
   await p.emulateMediaFeatures([{name:"prefers-reduced-motion",value:"reduce"}]);
   await p.waitForSelector(".pause[hidden]");
   await p.setViewport({width:390,height:844});
-  for(let i=0;i<5;i++){
+  for(let i=0;i<6;i++){
     await p.click(".tracks button:nth-child("+(i+1)+")");
     const result=await p.evaluate(()=>[document.documentElement.dataset.shot,document.querySelector(".hero").getAnimations({subtree:true}).filter(a=>a.playState==="running").length,document.documentElement.scrollWidth]);
     check(result[0]===String(i) && !result[1] && result[2]===390,"reduced chapter "+result);

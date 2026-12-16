@@ -18,9 +18,9 @@ These original claims remain **unsupported**. The requested copy rewrite replace
 
 [Watch one browser-recorded loop](qa/presentation.mp4) at 1280 × 800. The recording demonstrates the on-demand, WebGL-free player. The site does not load it. The two 3D modes are captured separately in [A](qa/scene-A.webp) and [B](qa/scene-B.webp).
 
-The five 6-second scenes follow a single exercise. The opening shows the supplied language logos. Explorer reveals the project files. Workspace types a C++ solution. Run combines 17 and 25 into 42. A Bash transcript uses the same input file with Python. Each panel is marked Demo. The sample never executes student code. The underlying slide content is shared with the scrollable sections.
+The six 6-second scenes introduce C++ and Python, cloud files, the compiler, a sample CTF puzzle, a personal Linux terminal and PC sync. Each scene takes its title, caption and visual from the same content as the scrollable page. The mock panels never execute student code. The animated header shows the same status labels as the page.
 
-The copy follows [the project plan](../docs/PLAN.md) rows 1–3 and the controls in `explorer.html` and `workspace.html`. Classroom and desktop synchronization are absent in the plan's implementation inventory. The presentation avoids marketing either as available.
+The copy follows the project plan in `docs/PLAN.md` rows 1–5 and the controls in `explorer.html` and `workspace.html`. Run supports C, C++ and Python. The Romanian copy distinguishes C/C++ compilation from Python interpretation. Both CTF challenges and two-way sync of chosen PC folders are marked “În pregătire”. The CTF arithmetic example is an illustration only. No desktop client, CTF service or account changes are included.
 
 ## Delivery
 
@@ -32,11 +32,11 @@ The revised design restores the original near-black background, white type and b
 | `auth.html`, `css/style_auth.css`, `js/auth-ui.js`, `js/auth-lights.js` | Login and registration still share `/auth?action=login` and `/auth?action=register`. CSS lights respond to pointer, focus and form states. The API integration, session, password, contact and OAuth code paths are unchanged. |
 | `css/glass-tokens.css`, `js/glass-lights.js`, `js/glass-quality.js` | Local type, color, focus, solid panel fallback, pointer updates, idle probe and governor. |
 | `js/index-film.js` | Native Web Animations timelines, automatic chapter changes, manual selection, pause and resume, timed code and shell output, and scroll-triggered panel entrances. |
-| `js/index-scene.js`, `js/index-motion.js` | Two extruded glass panels, pointer-driven reflections, white particles, optional bloom, scroll depth, terminal typing, workspace panes, classroom nodes and sync dots. |
-| `assets/{logo1,pycpp,ubuntulinux}.webp` | Lightweight encodings of the supplied PNGs. The original inline social icons remain. |
+| `js/index-scene.js`, `js/index-motion.js` | Two extruded glass panels, pointer-driven reflections, white particles, optional bloom, scroll depth, terminal typing and animated project panels. |
+| `assets/{logo1,pycpp,ubuntulinux}.webp` | Lightweight encodings of the supplied PNGs. Language logos appear in the opening. The Ubuntu artwork accompanies only the Linux shell demo. Sync uses the existing 298-byte `assets/keyboard.svg`. The original inline social icons remain. |
 | `vendor/three-0.180.0/`, `vendor/gsap-3.13.0/`, `vendor/lenis-1.3.11/` | Local, versioned npm distributions with licenses or upstream license banners. GSAP includes ScrollTrigger. Lenis is vendored and left unloaded to keep native scrolling. |
 | `vendor/space-grotesk-5.2.5/`, `vendor/jetbrains-mono-5.2.5/` | Local Fontsource variable WOFF2 subsets and licenses. No runtime font service. |
-| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts, 42 WebP screenshots, one MP4 recording and this report. |
+| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts, 44 WebP screenshots, one MP4 recording and this report. |
 
 ### How quality is selected
 
@@ -44,8 +44,8 @@ The first paint is C. On the index an intersection observer waits for the hero. 
 
 | Tier | Runtime | Measured FPS at 1440 × 900 |
 |---|---|---|
-| A | Refraction through glass to the logo plane, Fresnel reflections, bloom and 144 white particles. DPR ≤2 and buffer width ≤1400. | **11.60** over 41 frames in 3.533 s |
-| B | Single pass with Fresnel and environment reflections, 44 white particles. DPR ≤1.5 and buffer width ≤520. | **23.03** over 81 frames in 3.517 s |
+| A | Refraction through glass to the logo plane, Fresnel reflections, bloom and 144 white particles. DPR ≤2 and buffer width ≤1400. | **11.50** over 41 frames in 3.567 s |
+| B | Single pass with Fresnel and environment reflections, 44 white particles. DPR ≤1.5 and buffer width ≤520. | **23.32** over 82 frames in 3.517 s |
 | C | Static logos, glass, white dots, layered gradients, native anchors and CSS scroll depth where supported. Reduced motion removes that depth animation. | No continuous animation loop |
 
 **These are software-renderer results.** The host has no exposed hardware GPU. Headless Brave 159 used SwiftShader for WebGL2. The benchmark invoked each production scene mode directly after six warm-up frames with drawing buffers of 711 × 711 in A and 520 × 520 in B. At twice the display density, B measured 30.00 FPS at 390 × 844 and 22.75 FPS at 1440 × 900. This benchmark isolates the renderer from the governor. These measurements do not predict hardware GPU performance.
@@ -58,12 +58,12 @@ Measured with [budgets.cjs](qa/budgets.cjs). Each static file was compressed sep
 
 | Resource group | File bytes | Gzip bytes |
 |---|---:|---:|
-| Initial index HTML, CSS and JS, all tiers | 56,668 | **18,826** |
+| Initial index HTML, CSS and JS, all tiers | 58,525 | **19,244** |
 | Initial shared auth HTML, CSS and JS, including phone validation | 365,474 | **95,509** |
 | Three.js core, renderer and scene, A/B only | 728,458 | **182,538** |
 | Optional GSAP, ScrollTrigger and motion code, A/B only | 118,949 | 47,034 |
 
-Both HTML/CSS/JS estimates are below 150 KB gzip. The combined scene and scroll code is 229,572 bytes gzip, below 500 KB. The WebP images total 28,780 bytes on disk, including the lazy Ubuntu image. The two Latin font files total 62,688 bytes, with another 18,252 bytes for the extended Space Grotesk subset when used. At widths ≥930 CSS pixels and densities ≥1.5 dppx, the hero uses the original 193,686-byte PNG in place of its WebP. The renderer reuses the loaded image for both panels and a blurred alpha channel for monochrome environment reflections. No other texture or model download is required.
+Both HTML/CSS/JS estimates are below 150 KB gzip. The combined scene and scroll code is 229,572 bytes gzip, below 500 KB. The existing keyboard icon weighs 298 bytes. The WebP images total 28,780 bytes on disk, including the lazy Ubuntu image. The two Latin font files total 62,688 bytes, with another 18,252 bytes for the extended Space Grotesk subset when used. At widths ≥930 CSS pixels and densities ≥1.5 dppx, the hero uses the original 193,686-byte PNG in place of its WebP. The renderer reuses the loaded image for both panels and a blurred alpha channel for monochrome environment reflections. No other texture or model download is required.
 
 ## Verification
 
@@ -72,13 +72,13 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 | Check | Result | Observation |
 |---|---|---|
 | Index features, assets and auth contract | ran: passed | Three [regression tests](qa/regression.test.cjs) cover Romanian feature copy and links, original asset references and icons, auth text, IDs, fields, provider markup and unchanged integration scripts. |
-| Playback and controls | ran: passed | [Player checks](qa/film.js) observed a 30.34 s loop through scenes 0 → 1 → 2 → 3 → 4 → 0 on the lightweight player. Verified changing text masks, no page movement, pause, keyboard resume, next, reduced motion and manual selection at 390 px. At 1024 × 768 with a 60 Hz selection probe, the enhanced player started in B. After a jump to Explorer it advanced through Workspace, Run and Terminal and returned to the WebGL introduction without console issues or page movement. |
+| Playback and controls | ran: passed | [Player checks](qa/film.js) observed a 36.58 s loop through scenes 0 → 1 → 2 → 3 → 4 → 5 → 0 on the lightweight player. Verified per-scene image sources, changing text masks, no page movement, pause, keyboard resume, next, reduced motion and manual selection at 390 px. Checked the layout of navigation, titles and player controls at 19 widths between 320 and 1440 px. |
 | Index, login and register at all three dimensions | ran: passed | [Screens](qa/screens.js) checked layout width, image loads and requests. No horizontal overflow. Default headless Brave chose C on index and CSS B on auth. |
 | Five scroll stops | ran: passed | All three widths in C plus a separate enhanced desktop pass. Links below. |
 | Pointer, keyboard and focus lights | ran: passed | Changed cursor-light transform on index, pointer coordinates and focus colors on auth. Tab reached visible focus rings. |
-| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 71 text backgrounds at desktop size. Minimum ratios were 6.79 on index, 7.41 on login and 7.39 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
+| Contrast and solid fallback | ran: passed | [Contrast](qa/contrast.js) sampled 82 text backgrounds at desktop size. Minimum ratios were 6.81 on index, 7.41 on login and 7.38 on register. These are representative samples. Reduced transparency disabled panel blur. Unsupported blur falls back to the default solid token. |
 | Console and external requests | ran: passed | No normal navigation errors or warnings. The intentionally blocked scene produced the expected network error. No runtime CDN requests on these screens. |
-| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled every fourth row and column across the drawing buffer. A had 2,972 lit samples of 31,684 and B had 1,532 of 16,900. Both spanned 0–255. The check also requires Python gold and C++ blue in their respective quadrants. |
+| Nonblank GL output | ran: passed | [Pixel check](qa/scene.js) sampled every fourth row and column across the drawing buffer. A had 2,965 lit samples of 31,684 and B had 1,529 of 16,900. Both spanned 0–255. The check also requires Python gold and C++ blue in their respective quadrants. |
 | High-density texture upload | ran: passed | A 2x image descriptor originally led to a WebGL size mismatch. Picture sources now select the image without scaling its intrinsic dimensions. B passed the color and WebGL checks at 2× density on phone and desktop viewports. |
 | Temporary static preview | ran: passed | The index, sign-in and both registration steps loaded remotely. The console stayed clear in mobile and desktop WebGL checks. The copy serves only selected public assets. Inputs are read-only, POST returned 405, and API, workspace, session scripts and QA paths returned 404. |
 | CPU throttle, sustained low FPS and downgrade | ran: passed | [Governor](qa/governor.js) supplied an 8-core, 8 GB, 60 Hz selection profile, then used real frame timestamps, 6× CPU throttling and added frame work. Observed A → B → C. |
@@ -91,10 +91,10 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 
 ### Screenshot links
 
-| Player | Intro | Explorer | Workspace | Run | Terminal |
-|---|---|---|---|---|---|
-| Desktop playback | [Intro](qa/film-1440-0.webp) | [Explorer](qa/film-1440-1.webp) | [Workspace](qa/film-1440-2.webp) | [Run](qa/film-1440-3.webp) | [Terminal](qa/film-1440-4.webp) |
-| Phone, reduced motion | [Intro](qa/film-390-0.webp) | [Explorer](qa/film-390-1.webp) | [Workspace](qa/film-390-2.webp) | [Run](qa/film-390-3.webp) | [Terminal](qa/film-390-4.webp) |
+| Player | Intro | Cloud | Compiler | CTF | Terminal | Sync |
+|---|---|---|---|---|---|---|
+| Desktop playback | [Intro](qa/film-1440-0.webp) | [Cloud](qa/film-1440-1.webp) | [Compiler](qa/film-1440-2.webp) | [CTF](qa/film-1440-3.webp) | [Terminal](qa/film-1440-4.webp) | [Sync](qa/film-1440-5.webp) |
+| Phone, reduced motion | [Intro](qa/film-390-0.webp) | [Cloud](qa/film-390-1.webp) | [Compiler](qa/film-390-2.webp) | [CTF](qa/film-390-3.webp) | [Terminal](qa/film-390-4.webp) | [Sync](qa/film-390-5.webp) |
 
 | Viewport | Intro | 25% | 50% | 75% | 100% | Login | Register |
 |---|---|---|---|---|---|---|---|
