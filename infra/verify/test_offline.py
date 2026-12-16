@@ -630,7 +630,9 @@ def fake_table(policy):
             {"chain": {"name": "owner_" + policy["token"]}},
             {"set": {"name": "students", "elem": list(map(fw.bridge_name, policy["networks"]))}},
             {"set": {"name": "resolvers", "elem": [{"elem": {"val": policy["dns"][0], "expires": 500}}]}},
-            {"rule": {"handle": 1, "expr": [{"counter": {"packets": 1}}, {"drop": None}]}}]
+            {"chain": {"name": fw.PEER_CHAIN, "hook": "prerouting", "prio": fw.PEER_PRIORITY}},
+            {"rule": {"chain": fw.PEER_CHAIN, "expr": [{"counter": {"packets": 0}}, {"drop": None}]}},
+            {"rule": {"chain": "student_out", "handle": 1, "expr": [{"counter": {"packets": 1}}, {"drop": None}]}}]
 
 
 class EgressPolicy(unittest.TestCase):
@@ -660,7 +662,7 @@ class EgressPolicy(unittest.TestCase):
     def test_nft_scope_and_order(self):
         text = fw.rules(fake_policy())
         self.assertIn('"br-bbbbbbbbbbbb"', text)
-        self.assertEqual(text.count("policy accept;"), 3)
+        self.assertEqual(text.count("policy accept;"), 4)
         for hook in ("prerouting", "input", "forward"):
             self.assertIn("hook " + hook, text)
         for line in text.splitlines():
@@ -681,6 +683,27 @@ class EgressPolicy(unittest.TestCase):
                 fw.rules(dict(fake_policy(), networks=[bad]))
         with self.assertRaises(ValueError):
             fw.rules(dict(fake_policy(), networks=["a" * 64, "a" * 12 + "c" * 52]))
+
+    def test_peer_drop_runs_before_docker_raw_on_student_interfaces_only(self):
+        text = fw.rules(fake_policy())
+        self.assertLess(-400, fw.PEER_PRIORITY)
+        self.assertLess(fw.PEER_PRIORITY, -300)
+        chain = text.split(f"chain {fw.PEER_CHAIN} {{", 1)[1].split("}", 1)[0]
+        self.assertEqual(chain.split(), (
+            f"type filter hook prerouting priority {fw.PEER_PRIORITY}; policy accept; "
+            "iifname @students meta nfproto ipv4 fib daddr type unicast fib daddr oifname @students counter drop"
+        ).split())
+        self.assertIn("hook prerouting priority -150;", text)
+
+    def test_old_signed_policy_and_late_peer_hook_are_refused(self):
+        policy = fake_policy()
+        for chain in ({}, {"name": fw.PEER_CHAIN, "hook": "forward", "prio": fw.PEER_PRIORITY},
+                      {"name": fw.PEER_CHAIN, "hook": "prerouting", "prio": -150}):
+            rows = fake_table(policy)
+            rows[4]["chain"] = chain
+            policy["signature"] = fw.signature(rows)
+            with patch.object(fw, "inspect_table", return_value=rows), self.assertRaisesRegex(ValueError, "între elevi"):
+                fw.verify(policy)
 
     def test_refresh_rotates_only_validated_answers(self):
         policy = fake_policy()

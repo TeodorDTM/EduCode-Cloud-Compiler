@@ -16,6 +16,8 @@ import time
 BASE = Path("/etc/educode-egress")
 UNIT = "educode-egress.service"
 TABLE = "inet educode_egress"
+PEER_CHAIN = "protect_peers"
+PEER_PRIORITY = -310  # After defragmentation (-400), before Docker's raw PREROUTING (-300).
 REFRESH = 45
 LIFETIME = 180
 BRIDGE_NAME = "com.docker.network.bridge.name"
@@ -123,6 +125,10 @@ table {TABLE} {{
     chain before_nat {{
         type filter hook prerouting priority -150; policy accept;
         iifname @students jump student_out
+    }}
+    chain {PEER_CHAIN} {{
+        type filter hook prerouting priority {PEER_PRIORITY}; policy accept;
+        iifname @students meta nfproto ipv4 fib daddr type unicast fib daddr oifname @students counter drop
     }}
     chain protect_host {{
         type filter hook input priority -10; policy accept;
@@ -250,6 +256,10 @@ def values(rows, name):
 def verify(policy, *, sync=False):
     rows = inspect_table(policy)
     require(signature(rows) == policy["signature"], "Regulile nft s-au modificat.")
+    # A previous installation can match its own signature but lack the early drop.
+    peer = next((r["chain"] for r in rows if r.get("chain", {}).get("name") == PEER_CHAIN), {})
+    require(peer.get("hook") == "prerouting" and peer.get("prio") == PEER_PRIORITY,
+            "Lipsește filtrul timpuriu între elevi. Reinstalează politica egress cu elevii opriți.")
     require(set(values(rows, "resolvers")) <= set(policy["dns"]), "Resolver neaprobat în nft.")
     expected = sorted(map(bridge_name, policy["networks"]))
     if sorted(values(rows, "students")) != expected:
