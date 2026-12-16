@@ -176,7 +176,7 @@ export function createScene(canvas, context, pointer, tier) {
   let time = 0;
   function resize() {
     const width = canvas.clientWidth || 1;
-    const max = post ? 1400 : 560;
+    const max = post ? 1400 : 520;
     renderer.setPixelRatio(Math.min(devicePixelRatio,post ? 2 : 1.5,max / width));
     renderer.setSize(width,width,false);
     points.setDrawRange(0,post ? 144 : 44);
@@ -196,16 +196,17 @@ export function createScene(canvas, context, pointer, tier) {
     draw(delta, travel) {
       time += Math.min(delta/1000,.06);
       cursor.lerp(pointer,.075);
-      stars.rotation.z = time*.021;
+      stars.rotation.z = time*.125;
+      stars.scale.setScalar(1+.075*Math.sin(time*1.7));
       stars.position.set(-cursor.x*.08,cursor.y*.08,0);
       badges.forEach((mesh,i) => {
         const side = i ? 1 : -1;
-        const wave = Math.sin(time*.82+i*1.6);
+        const wave = Math.sin(time*1.3+i*1.6);
         mesh.position.set(side*(1.04+travel*.26+cursor.x*.085),
-          -side*(1.04+travel*.34+cursor.y*.08)+wave*.065,side*.73);
-        mesh.rotation.set(.16+cursor.y*.19+wave*.045+travel*.32,
-          -side*(.32+travel*.45)+cursor.x*.26+Math.cos(time*.65+i)*.08,
-          -side*(.21+travel*.28)+wave*.027);
+          -side*(1.04+travel*.34+cursor.y*.08)+wave*.17,side*.73);
+        mesh.rotation.set(.16+cursor.y*.19+wave*.17+travel*.32,
+          -side*(.32+travel*.45)+cursor.x*.26+Math.cos(time*1.22+i)*.24,
+          -side*(.21+travel*.28)+wave*.11);
         mesh.material.uniforms.t.value = time;
       });
       if (post) post.render(renderer,scene,camera);
