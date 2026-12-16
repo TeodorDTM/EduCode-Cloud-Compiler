@@ -301,7 +301,7 @@ def destinations(fw, policy, gateway, peer):
     other = next(ip for ip in ("9.9.9.9", "8.8.8.8", "1.1.1.1", "8.8.4.4") if ip not in policy["dns"])
     probes = [
         ("gateway elev", gateway, 80, "tcp"), ("LAN", lan, 443, "tcp"),
-        ("vecin", peer, 80, "tcp"), ("alt bridge Docker", str(subnet[-2]), 80, "tcp"),
+        ("alt bridge Docker", str(subnet[-2]), 80, "tcp"),
         ("metadata", "169.254.169.254", 80, "tcp"), ("link-local", "169.254.1.1", 80, "tcp"),
         ("RFC1918 10/8", "10.0.0.1", 443, "tcp"), ("RFC1918 172/12", "172.16.0.1", 443, "tcp"),
         ("RFC1918 192/16", "192.168.0.1", 443, "tcp"), ("public example.org", public, 443, "tcp"),
@@ -322,10 +322,13 @@ def destinations(fw, policy, gateway, peer):
     return probes + [("gazdă", ip, 443, "tcp") for ip in sorted(host)]
 
 
-def packets(fw, policy, verdict, group=None):
+def packets(fw, policy, verdict, group=None, *, chain="student_out"):
     total = 0
     for row in fw.verify(policy):
-        expr = row.get("rule", {}).get("expr", [])
+        rule = row.get("rule", {})
+        if rule.get("chain") != chain:
+            continue
+        expr = rule["expr"]
         if group and f"@{group}" not in json.dumps(expr):
             continue
         if any(verdict in item for item in expr):
@@ -333,15 +336,16 @@ def packets(fw, policy, verdict, group=None):
     return total
 
 
-def deny(fw, policy, cid, name, address, port, protocol):
+def deny(fw, policy, cid, name, address, port, protocol, *, chain="student_out"):
     ip = ipaddress.ip_address(address)
-    before = packets(fw, policy, "drop")
+    before = packets(fw, policy, "drop", chain=chain)
     p = subprocess.run([*DOCKER, "exec", cid, "python3", "-ISB", "-c", DENIAL, str(ip), str(port), protocol],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
     if ip.version == 6 and p.returncode == 10:
         return False
     check(p.returncode == 0, f"{name} — răspuns sau eroare neașteptată (cod {p.returncode}).")
-    check(packets(fw, policy, "drop") > before, f"{name} — lipsește refuzul nft pe gazdă.")
+    after = packets(fw, policy, "drop", chain=chain)
+    check(after > before, f"{name} — timeout fără creșterea contorului nft `{chain}` ({before} → {after}).")
     return True
 
 
@@ -352,9 +356,13 @@ def egress_round(fw, policy, row, peer, notes, phase):
     other, second_gateway = endpoints(peer)
     check(here != other and gateway != second_gateway, "Cele două rețele nu sunt distincte.")
     probes = destinations(fw, policy, gateway, other)
-    dropped = sum(deny(fw, policy, cid, *probe) for probe in probes)
-    notes.append(f"{phase} — {dropped} refuzuri cu contor nft, {len(probes) - dropped} probe IPv6 fără rută/stivă. "
-                 "Gazdă, gateway, LAN, vecin, Docker, RFC1918, link-local, metadata, multicast, "
+    # A concurrent drop on the general chain cannot attest the peer probe.
+    deny(fw, policy, cid, f"{phase} — vecin", other, 80, "tcp", chain=fw.PEER_CHAIN)
+    notes.append(f"{phase} — refuz spre vecin confirmat în `{fw.PEER_CHAIN}`.")
+    dropped = sum(deny(fw, policy, cid, f"{phase} — {name}", address, port, proto)
+                  for name, address, port, proto in probes)
+    notes.append(f"{phase} — {dropped} alte refuzuri cu contor nft, {len(probes) - dropped} probe IPv6 fără rută/stivă. "
+                 "Gazdă, gateway, LAN, Docker, RFC1918, link-local, metadata, multicast, "
                  "internet neaprobat, DNS TCP/UDP și port alternativ.")
     for group, label, script, seconds in [
             ("resolvers", "DNS aprobat", "timeout 20 getent ahostsv4 pypi.org >/dev/null", 25),
@@ -410,7 +418,11 @@ class Lab:
         import student as ops
 
         servers = ops.dns_servers()
-        before = fw.active(servers)
+        try:
+            before = fw.active(servers)
+        except ValueError:
+            raise AssertionError("Politica activă nu se confirmă. Verifică preflight și versiunea instalată "
+                                 "a filtrului între elevi.") from None
         first, second = self.create(), self.create()
         policy = fw.active(servers)
         check(before["token"] == policy["token"] and

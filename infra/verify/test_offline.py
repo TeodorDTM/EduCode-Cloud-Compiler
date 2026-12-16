@@ -918,6 +918,52 @@ class EgressProbe(unittest.TestCase):
                 else:
                     self.assertIs(checks.deny(*args), result)
 
+    def test_t10_peer_timeout_needs_the_peer_counter_in_each_direction(self):
+        policy = fake_policy()
+        baseline = fake_table(policy)
+        for group in ("resolvers", "apt4", "pip4"):
+            expr = [{"match": {"right": "@" + group}}, {"counter": {"packets": 0}}, {"return": None}]
+            baseline.append({"rule": {"chain": "student_out", "expr": expr}})
+        policy["signature"] = fw.signature(baseline)
+        first, second = dict(container_id="a" * 64, dns="configured"), dict(container_id="b" * 64, dns="configured")
+        def endpoint(row):
+            return ("172.19.0.2", "172.19.0.1") if row == first else ("172.20.0.2", "172.20.0.1")
+
+        for src, dst, phase in [(first, second, "Primul elev"), (second, first, "Al doilea elev")]:
+            for counted, code in [("student_out", 0), (fw.PEER_CHAIN, 0), (fw.PEER_CHAIN, 1)]:
+                updated = copy.deepcopy(baseline)
+                for item in updated:
+                    rule = item.get("rule", {})
+                    if rule.get("chain") == counted or {"return": None} in rule.get("expr", []):
+                        rule["expr"][-2]["counter"]["packets"] += 1
+                notes = []
+                with self.subTest(phase=phase, counted=counted, code=code), \
+                        patch.object(fw, "inspect_table", side_effect=[baseline, updated] * 4), \
+                        patch.object(checks, "endpoints", side_effect=endpoint), \
+                        patch.object(checks, "destinations", return_value=[]), patch.object(checks, "guest") as guest, \
+                        patch.object(checks.subprocess, "run", return_value=Mock(returncode=code)) as run:
+                    args = (fw, policy, src, dst, notes, phase)
+                    if counted == fw.PEER_CHAIN and code == 0:
+                        checks.egress_round(*args)
+                        self.assertIn(fw.PEER_CHAIN, notes[0])
+                        self.assertEqual(guest.call_count, 3)
+                    else:
+                        with self.assertRaisesRegex(AssertionError, phase + " — vecin"):
+                            checks.egress_round(*args)
+                        guest.assert_not_called()
+                        self.assertFalse(notes)
+                    self.assertEqual(run.call_args.args[0][4], src["container_id"])
+                    self.assertEqual(run.call_args.args[0][-3:], [endpoint(dst)[0], "80", "tcp"])
+
+    def test_t10_stops_before_creating_students_on_an_old_policy(self):
+        lab = checks.Lab()
+        with patch.object(setup.ops, "dns_servers", return_value=["9.9.9.9"]), \
+                patch.object(fw, "active", side_effect=ValueError("private")), patch.object(lab, "create") as create:
+            with self.assertRaisesRegex(AssertionError, "versiunea instalată") as error:
+                lab.egress()
+            self.assertNotIn("private", str(error.exception))
+            create.assert_not_called()
+
     def test_t10_both_directions_and_real_restart_required(self):
         before = fake_policy()
         after = dict(before, networks=before["networks"] + ["c" * 64, "d" * 64])
