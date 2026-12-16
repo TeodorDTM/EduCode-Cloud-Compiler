@@ -1,0 +1,32 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const root = path.join(__dirname, "..");
+const read = file => readFileSync(path.join(root,file),"utf8");
+const before = file => execFileSync("git",["show","82f5a8b:frontend/"+file],{encoding:"utf8",cwd:root});
+
+test("Authentication integration, control attributes and provider buttons stay intact",()=>{
+  for(const name of ["script_auth","session","password-policy","contact-policy","auth-contact"]) {
+    assert.equal(read("js/"+name+".js"),before("js/"+name+".js"));
+  }
+  const controls = html => html.replaceAll("\r","").match(/<(?:form|input|button|select)\b[^>]*>|\bid="[^"]+"/g);
+  assert.deepEqual(controls(read("auth.html")),controls(before("auth.html")));
+  const oauth = html => html.replaceAll("\r","").match(/<button[^>]+data-auth-provider[^]*?<\/button>/g);
+  assert.deepEqual(oauth(read("auth.html")),oauth(before("auth.html")));
+});
+test("Original text fragments, metadata, icons and image paths remain",()=>{
+  const text = s=>s.replace(/<!--[\s\S]*?-->/g,"").replace(/<[^>]*>/g,"").replace(/&nbsp;|\s/g,"");
+  for(const file of ["index.html","auth.html"]) {
+    const source=before(file), now=read(file);
+    const copy=text(now);
+    for(const node of source.replace(/<!--[\s\S]*?-->/g,"").split(/<[^>]*>/)) {
+      if(text(node)) assert.ok(copy.includes(text(node)),node);
+    }
+    for(const [fragment] of source.matchAll(/(?:href|src)="assets\/[^"]+"|content="[^"]+"|<svg[^>]*>[^]*?<\/svg>/g)) {
+      assert.ok(now.replaceAll("\r","").includes(fragment.replaceAll("\r","")),fragment.slice(0,40));
+    }
+    assert.doesNotMatch(now,/(?:src|href)="https?:/);
+  }
+});

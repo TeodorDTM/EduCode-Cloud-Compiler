@@ -62,6 +62,10 @@ h1 > span { display: block; width: fit-content; padding-right: .07em }
   border: 1px solid #ade7ff90; background: linear-gradient(145deg,#3468a6,#131d4399 47%,#609eff55);
   box-shadow: 0 14px 40px #02094c70, inset 0 0 14px #76d9ff4f, inset 1px 2px 3px #ffffff77;
 }
+.satellite::before {
+  content: ""; position: absolute; inset: 0; opacity: .06;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
 .satellite img { position: absolute; width: 118%; max-width: none }
 .python { top: 16%; left: 9%; transform: rotate(-14deg) }
 .python img { top: 7%; left: 6%; clip-path: polygon(0 0, 70% 0, 70% 47%, 50% 65%, 0 65%) }
@@ -122,7 +126,7 @@ dd { font-size: 1.15rem }
 .big-stat { margin-right: 4%; position: relative }
 .big-stat-card { padding: 1.5rem 2.25rem; transform: rotate(4deg) }
 .big-stat-value { font-size: clamp(4rem, 7vw, 6rem); font-weight: 700; letter-spacing: -.07em }
-.code-pane { background: #111933; border: 1px solid var(--rim); position: absolute; padding: 1rem; width: 84%; right: 58%; bottom: 65%; color: var(--mint); font-size: .82rem; border-radius: 15px; transform: rotate(-9deg); z-index: -1 }
+.code-pane { background: #111933; border: 1px solid var(--rim); position: absolute; padding: 1rem; width: 84%; right: 52%; bottom: 62%; color: var(--mint); font-size: .82rem; border-radius: 15px; transform: rotate(-9deg); z-index: -1 }
 .code-pane span { color: var(--iris) }
 .ledger { margin-top: 4.5rem }
 .hairline { height: 1px; background: var(--rim); transform-origin: 0% }
@@ -159,7 +163,7 @@ dd { font-size: 1.15rem }
   .world { width: 60%; right: -5% }
   .btn { padding-inline: 1rem; font-size: .9rem }
   .env-asset { bottom: -4rem; right: -1rem }
-  .code-pane { right: 26% }
+  .code-pane { right: 22%; bottom: 78% }
 }
 @media (max-width: 930px) {
   .site-nav { flex-wrap: wrap; min-height: 0; padding-block: 1.25rem }
@@ -179,7 +183,7 @@ dd { font-size: 1.15rem }
   .cloud-art { grid-area: auto; width: min(100%, 28rem); margin: -2rem auto }
   .env-asset { width: min(22%, 7rem); right: 0 }
   .env-window-body { padding-bottom: 3rem }
-  .built-head { flex-direction: column; align-items: start; gap: 6rem }
+  .built-head { flex-direction: column; align-items: start; gap: 8rem }
   .built-title-col { max-width: none }
   .big-stat { align-self: center; margin: 0 0 0 10% }
   .row-grid { grid-template-columns: 1fr auto; gap: 1rem }
@@ -218,8 +222,7 @@ dd { font-size: 1.15rem }
   }
 }
 
-.site-header { position: fixed }
-.scrolled .site-header { background: var(--panel); border-bottom: 1px solid var(--rim); backdrop-filter: blur(20px) }
+.scrolled .site-header { position: fixed; background: var(--panel); border-bottom: 1px solid var(--rim); backdrop-filter: blur(20px) }
 .scrolled .site-nav { min-height: 72px }
 [data-tier="A"] .caret, [data-tier="B"] .caret { animation: blink 1.15s steps(2) infinite }
 @keyframes blink { 0%, 45% { opacity: 1 } 55%, 100% { opacity: 0 } }
@@ -228,9 +231,17 @@ dd { font-size: 1.15rem }
   html { scroll-padding-top: 7rem }
 }
 @media (max-height: 540px) {
-  .site-header { position: absolute }
+  .scrolled .site-header { position: absolute }
 }
 @media (prefers-reduced-transparency: reduce) {
   .scrolled .site-header { backdrop-filter: none }
 }
 .paused .world .orbits { animation: none }
+@media (max-width: 550px) {
+  .begin { padding: 3.5rem 5% 2.5rem }
+  .begin-title { font-size: clamp(2.65rem, 13.8vw, 4rem) }
+  .begin-sign { margin-top: 1.5rem }
+  .begin-desc { font-size: 1rem; margin-block: 1.5rem }
+  .begin .btn-ghost { min-height: 2rem }
+  .footer-inner { padding-block: 1rem; gap: .5rem; margin-bottom: 1rem }
+}

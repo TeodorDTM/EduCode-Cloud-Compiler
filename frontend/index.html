@@ -80,7 +80,7 @@
             <div class="satellite cpp"><img alt="" src="assets/pycpp.png" srcset="assets/pycpp.webp 1x" width="360" height="360"/></div>
             <i class="cube one"></i><i class="cube two"></i><i class="cube three"></i>
           </figure>
-          <div class="scene-controls mono">
+          <div class="scene-controls mono" role="group" aria-label="Scene progress">
             <a href="#cloud"><span class="mouse"></span> SCROLL</a>
             <div class="meter"><div id="progress"></div></div>
             <span id="percent" hidden>000%</span>
@@ -197,8 +197,8 @@
               </h2>
             </div>
             <aside class="big-stat" data-big-stat aria-label="Boot time">
+              <div class="code-pane mono" aria-hidden="true"><span>main.cpp</span><br/>int main() {<br/> &nbsp; return 0;<br/>}</div>
               <div class="big-stat-card glass">
-                <div class="code-pane mono" aria-hidden="true"><span>main.cpp</span><br/>int main() {<br/> &nbsp; return 0;<br/>}</div>
                 <p class="big-stat-eyebrow">DOCKER WORKSPACE BOOT</p>
                 <p class="big-stat-value display-tight">&lt;2<span class="accent-sky">s</span></p>
                 <p class="big-stat-note">No waiting.</p>

@@ -122,3 +122,8 @@ img { display: block; max-width: 100%; height: auto }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; transition: none !important }
 }
+/* Avoid remapping the accents to a transparent fill in high contrast mode. */
+@media (forced-colors: active) {
+  .btn, .glass { border-color: ButtonText }
+  .lights { display: none }
+}

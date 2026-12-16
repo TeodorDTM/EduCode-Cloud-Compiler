@@ -14,6 +14,8 @@ function studio() {
   ctx.fillStyle = "#ecffff";
   for (const x of [6, 27, 55, 81, 115, 119, 131, 175, 188, 206, 232]) ctx.fillRect(x, 6, 2, 52);
   const texture = new T.CanvasTexture(panel);
+  // Symmetric vertically. Keep UNPACK_FLIP_Y off for renderer reinitialization.
+  texture.flipY = false;
   texture.wrapS = T.RepeatWrapping;
   return texture;
 }
@@ -232,7 +234,9 @@ export function createScene(canvas, context, pointer, tier) {
     dispose() {
       post?.dispose();
       layers.forEach(mesh => mesh.material.dispose());
-      shell.dispose(); map.dispose(); points.dispose(); stars.material.dispose(); renderer.dispose();
+      shell.dispose(); map.dispose(); points.dispose(); stars.material.dispose();
+      renderer.resetState();
+      renderer.dispose();
     }
   };
 }
