@@ -16,7 +16,7 @@ These original claims remain **unsupported**. The requested copy rewrite replace
 
 ## Presentation
 
-[Watch one browser-recorded loop](qa/presentation.mp4) at 1280 × 800. The recording demonstrates the on-demand, WebGL-free player. The site does not load it. The two 3D modes are captured separately in [A](qa/scene-A.webp) and [B](qa/scene-B.webp).
+The original 1280 × 800 recording and screenshots are available in Git at revision `64678b7` under `frontend/qa/`. New captures are local outputs. The site does not load them.
 
 The six 6-second scenes introduce the browser compiler, cloud files, compiling and running code, CTF package selection, a personal Linux terminal and PC sync. The closing section asks “Ești pregătit?” Each scene takes its title, caption and visual from the same content as the scrollable page. The mock panels never execute student code. The animated header shows the same status labels as the page.
 
@@ -36,7 +36,7 @@ The revised design restores the original near-black background, white type and b
 | `assets/{logo1,pycpp,ubuntulinux}.webp` | Lightweight encodings of the supplied PNGs. Language logos appear in the opening. The Ubuntu artwork accompanies only the Linux shell demo. Sync uses the existing 298-byte `assets/keyboard.svg`. The original inline social icons remain. |
 | `vendor/three-0.180.0/`, `vendor/gsap-3.13.0/`, `vendor/lenis-1.3.11/` | Local, versioned npm distributions with licenses or upstream license banners. GSAP includes ScrollTrigger. Lenis is vendored and left unloaded to keep native scrolling. |
 | `vendor/space-grotesk-5.2.5/`, `vendor/jetbrains-mono-5.2.5/` | Local Fontsource variable WOFF2 subsets and licenses. No runtime font service. |
-| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts, 48 WebP screenshots, one MP4 recording and this report. |
+| `docs/index-inventory.md`, `qa/`, `REPORT-INDEX-3D.md` | Inventory, reproducible scripts and this report. The scripts write local QA captures. |
 
 ### How quality is selected
 
@@ -94,29 +94,16 @@ Brave was driven with dev-browser 1.0.0. [serve.cjs](qa/serve.cjs) starts the pr
 
 At 768 CSS px the last two letters of “Compilator” fell onto a second line. The shared body rule allowed a break inside any word, so measuring only the outer width missed it. An additional browser check verified the text inside the chapter buttons, navigation and page actions at every integer width from 580 to 1024 CSS px with the default font size. The player now reserves the intrinsic width of each chapter label. Narrow screens use the existing numbered controls. The navigation uses Space Grotesk for Romanian actions so “ă” comes from the same font as the rest of the label. Login and registration place buttons on separate rows when the current font and icon no longer fit side by side. These changes affect `css/glass-tokens.css`, `css/style_index.css` and `css/style_auth.css`.
 
-Compare the [768 px player](qa/buttons-tablet.webp), [320 px intro at 125%](qa/buttons-mobile.webp), [390 px login at 125%](qa/buttons-login.webp) and [390 px registration at 150%](qa/buttons-register.webp).
+### Local captures
 
-### Screenshot links
-
-| Player | Intro | Cloud | Compiler | CTF | Terminal | Sync |
-|---|---|---|---|---|---|---|
-| Desktop playback | [Intro](qa/film-1440-0.webp) | [Cloud](qa/film-1440-1.webp) | [Compiler](qa/film-1440-2.webp) | [CTF](qa/film-1440-3.webp) | [Terminal](qa/film-1440-4.webp) | [Sync](qa/film-1440-5.webp) |
-| Phone, reduced motion | [Intro](qa/film-390-0.webp) | [Cloud](qa/film-390-1.webp) | [Compiler](qa/film-390-2.webp) | [CTF](qa/film-390-3.webp) | [Terminal](qa/film-390-4.webp) | [Sync](qa/film-390-5.webp) |
-
-| Viewport | Intro | 25% | 50% | 75% | 100% | Login | Register |
-|---|---|---|---|---|---|---|---|
-| 1440 × 900 | [Index](qa/index-1440.webp) | [25](qa/index-1440-25.webp) | [50](qa/index-1440-50.webp) | [75](qa/index-1440-75.webp) | [100](qa/index-1440-100.webp) | [Login](qa/login-1440.webp) | [Register](qa/register-1440.webp) |
-| 1024 × 768 | [Index](qa/index-1024.webp) | [25](qa/index-1024-25.webp) | [50](qa/index-1024-50.webp) | [75](qa/index-1024-75.webp) | [100](qa/index-1024-100.webp) | [Login](qa/login-1024.webp) | [Register](qa/register-1024.webp) |
-| 390 × 844 | [Index](qa/index-390.webp) | [25](qa/index-390-25.webp) | [50](qa/index-390-50.webp) | [75](qa/index-390-75.webp) | [100](qa/index-390-100.webp) | [Login](qa/login-390.webp) | [Register](qa/register-390.webp) |
-
-Enhanced desktop views include [0%](qa/live-0.webp), [25%](qa/live-25.webp), [50%](qa/live-50.webp), [75%](qa/live-75.webp) and [100%](qa/live-100.webp). Compare [A](qa/scene-A.webp), [B](qa/scene-B.webp) and [mobile B at 2×](qa/scene-mobile.webp). Fallback checks captured the feature anchor with [JS disabled](qa/no-js.webp), [reduced motion](qa/reduce.webp) and a [slow connection](qa/slow.webp).
+The QA scripts save button, playback, viewport, 3D and fallback screenshots in `frontend/qa/`. To view a previous capture without regenerating it, use a checkout with the original history, for example `git show 64678b7:frontend/qa/scene-A.webp > /tmp/scene-A.webp`.
 
 ### Rerun
 
-Run from the branch root with Node 22.22.1 and installed project dependencies. In a full checkout, use `node frontend/qa/serve.cjs`. For this sparse worktree, use the existing server checkout in the first terminal.
+Run from the branch root with Node 22.22.1 and installed project dependencies. Start the fixture server in the first terminal.
 
 ```sh
-node frontend/qa/serve.cjs /home/teodor/EduCode
+node frontend/qa/serve.cjs
 ```
 
 In a second terminal run the following. The separate SwiftShader profile is for local QA on this Linux host without an exposed GPU.
