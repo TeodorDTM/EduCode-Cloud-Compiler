@@ -1,0 +1,36 @@
+[Unit]
+Description=EduCode Express and Socket.IO
+Wants=educode-manager.socket
+After=educode-manager.socket
+
+[Service]
+Type=simple
+User=educode-web
+Group=educode-web
+WorkingDirectory=/opt/educode
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/educode/web.env
+UnsetEnvironment=NODE_OPTIONS NODE_PATH DOCKER_HOST DOCKER_CONFIG DOCKER_CONTEXT DOCKER_CERT_PATH DOCKER_TLS_VERIFY SSH_AUTH_SOCK
+ExecStart=/usr/bin/node /opt/educode/backend/server.js
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectProc=invisible
+ReadWritePaths=/opt/educode/data
+InaccessiblePaths=-/run/docker.sock -/run/educode-verify.sock -/run/docker -/run/containerd -/run/user -/root -/opt/educode/manager -/opt/educode/infra
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

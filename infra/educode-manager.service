@@ -1,0 +1,34 @@
+[Unit]
+Description=EduCode environment manager
+Requires=educode-manager.socket educode-verify.socket
+After=educode-verify.socket docker.service educode-egress.service
+
+[Service]
+Type=simple
+User=educode-manager
+Group=educode-manager
+SupplementaryGroups=docker
+WorkingDirectory=/opt/educode
+ExecStart=/usr/bin/node /opt/educode/manager/main.js
+UnsetEnvironment=NODE_OPTIONS NODE_PATH DOCKER_HOST DOCKER_CONFIG DOCKER_CERT_PATH
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateNetwork=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+LimitCORE=0
+LimitNOFILE=512
+TasksMax=48
+MemoryMax=512M

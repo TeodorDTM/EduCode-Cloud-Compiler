@@ -1,0 +1,13 @@
+[Unit]
+Description=EduCode environment manager requests
+
+[Socket]
+ListenStream=/run/educode-manager.sock
+SocketUser=root
+SocketGroup=educode-web
+SocketMode=0660
+Backlog=64
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

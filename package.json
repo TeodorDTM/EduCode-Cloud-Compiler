@@ -9,7 +9,8 @@
     "test:sandbox": "python3 -IB tools/run_tests.py sandbox",
     "test:loopback": "python3 -IB tools/run_tests.py loopback",
     "test:lab": "bash infra/verify/lab.sh",
-    "check:repo": "python3 -IB tools/check_repo.py"
+    "check:repo": "python3 -IB tools/check_repo.py",
+    "build:manager": "mkdir -p manager/build && cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -I/usr/include/node manager/peer.c -o manager/build/peer.node"
   },
   "keywords": [],
   "author": "",

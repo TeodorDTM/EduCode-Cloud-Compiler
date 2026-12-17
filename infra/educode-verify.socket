@@ -4,7 +4,7 @@ Description=EduCode sandbox verification requests
 [Socket]
 ListenStream=/run/educode-verify.sock
 SocketUser=root
-SocketGroup=educode-backend
+SocketGroup=educode-manager
 SocketMode=0660
 RemoveOnStop=true
 

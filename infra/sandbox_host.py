@@ -3,6 +3,8 @@ from contextlib import contextmanager, ExitStack
 import fcntl
 import json
 import os
+import pwd
+import struct
 from pathlib import Path
 import re
 import shutil
@@ -266,9 +268,11 @@ def evidence(action, sid, locks, reply):
     if action == "delete":
         # Only the managed branch can delete the bind and release its XFS projects.
         ops.host_check(False)
-        if student.data is None:
-            require(not ops.lookup("container", student.name))
-            return dict(v=1, student=sid, legacy=True)
+        state = student.data
+        require(state and state["id"] == sid and re.fullmatch("[a-f0-9]{32}", state["instance"]))
+        for kind in ("container", "network"):
+            require(REF.fullmatch(state[kind]))
+            student.owned(kind)  # labels, instance and full ID, repeated inside managed()
         ops.managed(student, "delete", None, None)
         return dict(v=1, student=sid, deleted=True)
 
@@ -291,9 +295,18 @@ def evidence(action, sid, locks, reply):
     return verify(student, reply, bootstrap=action == "live")
 
 
+def manager_peer(channel):
+    service = pwd.getpwnam("educode-manager")
+    pid, uid, gid = struct.unpack("3i", channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    return pid > 0 and uid > 0 and gid > 0 and (uid, gid) == (service.pw_uid, service.pw_gid)
+
+
 class Request(socketserver.StreamRequestHandler):
     def handle(self):
         signal.alarm(15)
+        if not manager_peer(self.request):
+            print('{"event":"verifier","result":"deny","reason":"BAD_PEER"}', file=sys.stderr)
+            return
         self.request.settimeout(12)
         with ExitStack() as locks:
             try:
@@ -306,7 +319,7 @@ class Request(socketserver.StreamRequestHandler):
                 except Exception:
                     result = reply
                 self.wfile.write(json.dumps(result, separators=(",", ":")).encode() + b"\n")
-                # The web process releases the proof as soon as Docker dispatches.
+                # The manager releases the proof as soon as Docker dispatches.
                 self.rfile.read(1)
             except (OSError, ValueError):
                 return
