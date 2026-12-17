@@ -1,6 +1,8 @@
 # Integrarea ulterioară cu backendul
 
-Referințele indică revizia `dd6b788` și sarcinile din [docs/PLAN.md](../docs/PLAN.md). Etapa 1 lasă aplicația și editorul pe fluxul existent. Scripturile sunt pentru administrarea unui laborator. Procesul web nu trebuie să primească drepturi sudo pentru a le executa.
+Pentru implementarea curentă a sarcinilor 01 și 03, vezi [verificarea mediului](../docs/SANDBOX-01.md), [API-ul managerului](../docs/MANAGER-03.md) și [instalarea](../docs/DEPLOY-03.md).
+
+Referințele istorice de mai jos indică revizia `dd6b788` și sarcinile din [docs/PLAN.md](../docs/PLAN.md). Etapa 1 lasă aplicația și editorul pe fluxul existent. Scripturile sunt pentru administrarea unui laborator. Procesul web nu trebuie să primească drepturi sudo pentru a le executa.
 
 ## 01 · Verificare înainte de pornire și execuție
 

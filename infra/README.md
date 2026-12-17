@@ -1,6 +1,6 @@
 # EduCode · infrastructura de laborator
 
-Etapa 1 se testează pe o gazdă locală dedicată, fără elevi sau date reale. Folosește Docker Engine cu systemd, cgroup v2, Python 3.10+ și un checkout de încredere. Scripturile administrative citesc cod și configurare ca root. Nu permite elevilor să le modifice. Aplicația web folosește încă vechiul flux.
+Etapa 1 se testează pe o gazdă locală dedicată, fără elevi sau date reale. Folosește Docker Engine cu systemd, cgroup v2, Python 3.10+ și un checkout de încredere. Scripturile administrative citesc cod și configurare ca root. Nu permite elevilor să le modifice. Pentru integrarea web instalează separat [managerul din sarcina 03](../docs/DEPLOY-03.md). Nu acorda contului web acces la Docker sau la verificatorul root.
 
 > **Schimbarea stocării repornește Docker.** Imaginile și containerele vechi rămân în `/var/lib/docker` sau în depozitul anterior. Instalările recente pot păstra straturi și în `/var/lib/containerd`. După schimbare, Docker nu le mai afișează. Nu se copiază și nu se șterg. Salvează lucrul și oprește controlat containerele active înainte de `--apply`.
 

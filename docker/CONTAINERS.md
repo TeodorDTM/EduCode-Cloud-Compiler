@@ -24,10 +24,10 @@ Listele APT rămân în imagine. Arhivele descărcate sunt curățate. Dacă ind
 
 Crearea și pornirea verifică configurația locală. Nu acorda privilegii suplimentare pentru a remedia un test. Bridge-ul lasă deschise destinații din exterior, inclusiv potențial gazda și LAN. Criptarea și filtrarea de ieșire sunt încă în lucru. Testele de laborator nu demonstrează singure izolarea root pe o gazdă comună.
 
-## Fluxul aplicației după sarcina 01
+## Fluxul aplicației după sarcina 03
 
-Pentru conturile noi, backendul folosește profilul `edu_<id>` prin [verificatorul local](../docs/SANDBOX-01.md). Reconstruiește imaginea cu programul static `/educode-init`. Lipsa verificatorului sau a dovezilor externe blochează accesul. Nu porni aplicația cu elevi reali în laborator.
+Pentru conturile noi, backendul apelează [managerul](../docs/DEPLOY-03.md) prin socketul său privat. Managerul folosește profilul `edu_<id>` prin [verificatorul local](../docs/SANDBOX-01.md). Reconstruiește imaginea cu programul static `/educode-init`. Lipsa verificatorului sau a dovezilor externe blochează accesul. Nu porni aplicația cu elevi reali în laborator.
 
 Containerele istorice `eccc-user-<id>`, volumele `educode-home-<id>` și copiile vechi necesită o migrare separată, cu backup verificat. Scriptul `backend/scripts/migrateSudoRuntime.js` refuză operația deoarece pornea imagini neadministrate inclusiv la revenirea după eroare.
 
-Snapshoturile pot conține date personale. Nu le publica. Fluxul vechi de ștergere urmărește containerele canonice, backupurile de migrare, volumul, rețeaua și imaginile snapshot etichetate pentru cont. Copiile manuale rămân în responsabilitatea administratorului. La ștergerea unui cont nou, verificatorul apelează aceeași operație administrată ca `student-delete.sh <id> --yes`.
+Snapshoturile pot conține date personale. Nu le publica. Resursele istorice fără metadatele operatorului sunt refuzate de manager. Administratorul verifică separat containerele canonice, backupurile de migrare, volumul, rețeaua și snapshoturile. La ștergerea unui cont nou, verificatorul apelează aceeași operație administrată ca `student-delete.sh <id> --yes`.
