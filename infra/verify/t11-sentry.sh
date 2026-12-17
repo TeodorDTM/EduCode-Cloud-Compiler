@@ -11,4 +11,5 @@ case "$*" in
     *) echo "Utilizare: $0 [--dry-run|--apply]" >&2; exit 2 ;;
 esac
 (( EUID == 0 )) || { echo 'Proba reală necesită sudo pe gazda de laborator.' >&2; exit 1; }
+export LC_ALL=C
 exec python3 -IB "$verify/sentry_lab.py"

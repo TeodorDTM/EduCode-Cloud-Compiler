@@ -1,5 +1,6 @@
 """Standalone offline tests. No Docker socket, host mounts or privileged commands."""
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, nullcontext, redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -10,9 +11,12 @@ import unittest
 from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 with patch.dict(os.environ, EDUCODE_DATA_ROOT="/srv/educode", EDUCODE_IMAGE="eccc-student-env",
-                EDUCODE_HOME="/home/student", EDUCODE_UID="1000", EDUCODE_RUNTIME="runsc"):
+                EDUCODE_HOME="/home/student", EDUCODE_UID="1000", EDUCODE_RUNTIME="runsc",
+                EDUCODE_LOOP_FILE="/srv/educode.xfs"):
     import sandbox_host as host
+    import sentry_lab
 
 CID, NID = "a" * 64, "b" * 64
 
@@ -185,6 +189,84 @@ class Sentry(unittest.TestCase):
             self.assertTrue(host.encrypted(root))
             (root / "slaves/plain/slaves").mkdir(parents=True)
             self.assertFalse(host.encrypted(root))
+
+
+class LabDiagnostics(unittest.TestCase):
+    def setUp(self):
+        self.lab = Mock()
+        self.lab.create.return_value = dict(container_id=CID, id="zz-test-mocked")
+        self.lab.clean.return_value = True
+        self.student = self.enterContext(patch.object(sentry_lab.checks, "student"))
+        self.enterContext(patch.object(host.ops, "Student"))
+        self.enterContext(patch.object(host, "check_init"))
+        self.inspect = self.enterContext(patch.object(sentry_lab.checks, "inspect"))
+        self.inspect.side_effect = [
+            dict(Config=dict(Cmd=["/educode-init"]), GraphDriver=dict(Data=dict(UpperDir="/private"))),
+            *(dict(Id=CID, HostConfig=dict(Runtime="runsc"), State=dict(StartedAt=t, Pid=42, Running=True))
+              for t in ("a", "b"))]
+        self.verify = self.enterContext(patch.object(host, "verify"))
+        live = dict(sentry=True, container=CID, pid=42)
+        stopped = dict(sentry=False, status="exited", container=CID)
+        self.verify.side_effect = [live, stopped, live, stopped]
+        self.probe = self.enterContext(patch.object(host, "probe", side_effect=host.PidMismatch("runsc_pid_mismatch")))
+
+    def report(self, expected):
+        output = StringIO()
+        with redirect_stdout(output), redirect_stderr(output):
+            self.assertEqual(sentry_lab.execute(self.lab), expected)
+        self.lab.clean.assert_called_once()
+        for secret in ("private", CID, "zz-test-mocked"):
+            self.assertNotIn(secret, output.getvalue())
+        return output.getvalue()
+
+    def test_two_cycles_and_cleanup(self):
+        report = self.report(0)
+        for step in ("PASS 1/2", "PASS 2/2", "PASS t11"):
+            self.assertIn(step, report)
+        self.assertEqual(self.probe.call_count, 2)
+
+    def test_live_failure_reports_host_check_and_preserves_cleanup_error(self):
+        def failed(student, reply):
+            reply["failure"] = "cgroup"
+            raise host.VerificationError("host_uid_zero")
+
+        self.verify.side_effect = failed
+        self.lab.clean.return_value = False
+        self.probe.side_effect = None
+        report = self.report(1)
+        self.assertIn("FAIL t11 · 1/2 · pas=live · control=cgroup · motiv=host_uid_zero", report)
+        self.probe.assert_called_once_with(CID, 42)
+        self.assertIn("sentry=confirmed", report)
+        self.assertIn("curățare incompletă", report)
+        self.assertNotIn("PASS", report)
+
+    def test_sentry_diagnostic_keeps_primary_refusal_and_stops_cycle(self):
+        def failed(student, reply):
+            reply["failure"] = "cgroup"
+            raise host.VerificationError("memory.max")
+
+        self.verify.side_effect = failed
+        self.probe.side_effect = host.VerificationError("oci_state_missing")
+        report = self.report(1)
+        self.assertIn("control=cgroup · motiv=memory.max · sentry=oci_state_missing", report)
+        self.assertNotIn("PASS", report)
+        self.student.assert_called_once_with("start", "zz-test-mocked")
+
+    def test_unrelated_value_error_does_not_pass_wrong_pid_test(self):
+        self.probe.side_effect = [host.PidMismatch("runsc_pid_mismatch"), ValueError("private")]
+        report = self.report(1)
+        self.assertIn("FAIL t11 · 2/2 · pas=pid", report)
+        self.assertNotIn("PASS 2/2", report)
+
+    def test_early_failure_never_discloses_cli_output(self):
+        self.lab.create.side_effect = AssertionError("private\n" + CID)
+        self.assertIn("pas=create", self.report(1))
+        self.student.assert_not_called()
+
+    def test_start_timeout_does_not_print_command(self):
+        self.student.side_effect = subprocess.TimeoutExpired(["private"], 1)
+        self.assertIn("pas=start · motiv=timeout", self.report(1))
+        self.verify.assert_not_called()
 
 
 class Host(unittest.TestCase):
