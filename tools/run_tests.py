@@ -19,7 +19,7 @@ SUITES = {
     "infra": {"infra/verify/test_offline.py": 54},
     "sandbox-host": {"infra/verify/test_sandbox_host.py": 33},
     "sandbox-node": {"tests/sandbox-verification.test.js": 106, "tests/sandbox-policy.test.js": 20},
-    "manager": {"tests/manager.test.js": 15, "tests/manager-boundary.test.js": 3, "infra/verify/test_manager.py": 2},
+    "manager": {"tests/manager.test.js": 15, "tests/manager-boundary.test.js": 3, "infra/verify/test_manager.py": 5},
     "build-tabs": {"tests/build-diagnostics.test.js": 3, "tests/workspace-tab-order.test.js": 1},
     "app": {
         "tests/auth-controller.test.js": 6, "tests/auth-integration.test.js": 10,

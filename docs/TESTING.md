@@ -6,9 +6,9 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, `dpkg-deb` și `apt-
 
 | Comandă | Ce verifică |
 |---|---|
-| `npm test` | Indexul Git și 295 de cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
+| `npm test` | Indexul Git și 298 de cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
 | `npm run test:frontend` | Cele 3 regresii statice din `frontend/qa`, fără browser sau istoric Git |
-| `npm run test:sandbox` | 179 de cazuri, inclusiv managerul, cu gazda și Docker simulate |
+| `npm run test:sandbox` | 182 de cazuri, inclusiv managerul, cu gazda și Docker simulate |
 | `npm run test:loopback` | Separat, 38 de cazuri HTTP și WebSocket. Cere porturi efemere pe 127.0.0.1. SQLite este în memorie, iar e-mailul, OAuth și Docker sunt simulate |
 | `npm run check:repo` | Verifică numele căilor și tipare de chei sau tokenuri în conținutul din index, inclusiv după `git add -f`. Afișează doar căile |
 
@@ -16,7 +16,7 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, `dpkg-deb` și `apt-
 
 ## Manager · sarcina 03
 
-`npm run build:manager` compilează extensia Linux SO_PEERCRED cu cc și antetele Node. Testele offline nu o încarcă. Cele 21 de cazuri noi sunt în `tests/manager.test.js` (15), `tests/manager-boundary.test.js` (3), `infra/verify/test_manager.py` (2) și `infra/verify/test_sandbox_host.py` (+1). Simulează inclusiv conexiunile via fluxuri în memorie, API-ul Engine și acreditările procesului. [Probele separate de instalare](DEPLOY-03.md) folosesc systemd și Docker reale și cer operatorului o gazdă izolată. Nu fac parte din `test:lab`.
+`npm run build:manager` compilează extensia Linux SO_PEERCRED cu cc și antetele Node. Testele offline nu o încarcă. Cele 24 de cazuri noi sunt în `tests/manager.test.js` (15), `tests/manager-boundary.test.js` (3), `infra/verify/test_manager.py` (5) și `infra/verify/test_sandbox_host.py` (+1). Simulează inclusiv conexiunile via fluxuri în memorie, API-ul Engine și acreditările procesului. [Probele separate de instalare](DEPLOY-03.md) folosesc systemd și Docker reale și cer operatorului o gazdă izolată. Nu fac parte din `test:lab`.
 
 ## Laborator · numai operatorul
 

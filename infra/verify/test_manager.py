@@ -38,3 +38,47 @@ class ManagerBoundary(unittest.TestCase):
             with self.assertRaises(ValueError):
                 host.evidence("delete", "7", locks, {})
             managed.assert_not_called()
+
+
+class ManagerSetup(unittest.TestCase):
+    def setUp(self):
+        import manager_lab as lab
+        self.lab = lab
+        self.enterContext(patch.object(lab.os, "geteuid", return_value=0))
+        self.users = self.enterContext(patch.object(lab.pwd, "getpwnam"))
+        self.group = self.enterContext(patch.object(lab.grp, "getgrnam"))
+        self.stat = self.enterContext(patch.object(lab.os, "lstat"))
+        self.run = self.enterContext(patch.object(lab.subprocess, "run"))
+        self.socket = self.enterContext(patch.object(lab.socket, "socket"))
+
+    def test_missing_users_named_before_access_or_flow(self):
+        for mode, missing in [("access", ["educode-web", "educode-manager"]),
+                              ("access", ["nobody"]), ("flow", ["educode-web"])]:
+            def lookup(name):
+                if name in missing:
+                    raise KeyError("private diagnostic")
+                return Mock(pw_uid=102, pw_gid=103)
+
+            self.users.side_effect = lookup
+            with self.subTest(mode=mode, missing=missing), self.assertRaises(SystemExit) as result:
+                self.lab.main(mode)
+            self.assertIn(", ".join(missing), str(result.exception))
+            self.assertIn("docs/DEPLOY-03.md", str(result.exception))
+            self.assertNotIn("private diagnostic", str(result.exception))
+        self.stat.assert_not_called()
+        self.run.assert_not_called()
+        self.socket.assert_not_called()
+
+    def test_missing_docker_group_is_explicit(self):
+        self.group.side_effect = KeyError("private diagnostic")
+        with self.assertRaisesRegex(SystemExit, "grupul docker"):
+            self.lab.main("access")
+        self.stat.assert_not_called()
+        self.socket.assert_not_called()
+
+    def test_missing_socket_names_the_unit_without_contacting_it(self):
+        self.stat.side_effect = FileNotFoundError()
+        with self.assertRaisesRegex(SystemExit, r"educode-manager\.socket"):
+            self.lab.main("access")
+        self.run.assert_not_called()
+        self.socket.assert_not_called()

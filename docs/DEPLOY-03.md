@@ -53,6 +53,19 @@ sudo systemctl enable --now educode-web.service
 
 Fișierul web.env trebuie să rămână root:root 0600. Păstrează NODE_ENV din unitate. Nu copia .env din alt mediu. Managerul și verificatorul se activează la cerere. Nu activa serviciile lor direct. Nu relaxa controalele în caz de refuz.
 
+## Verificarea instalării înainte de probe
+
+Dacă versiunea inițială a probei a afișat `KeyError` înainte de primul `PASS`, verifică întâi conturile locale. Comenzile următoare sunt doar de citire și nu necesită sudo.
+
+```bash
+for user in educode-web educode-manager nobody; do
+  getent passwd "$user" >/dev/null || echo "Cont negăsit — $user"
+done
+getent group docker >/dev/null || echo "Grup negăsit — docker"
+```
+
+Dacă lipsesc conturile EduCode, verifică [instalarea de laborator](#instalare-de-laborator) integral, inclusiv copierea fișierelor și activarea unităților. Într-o instalare parțială păstrează conturile și configurația existente. Pentru `nobody` verifică rezolvarea contului de sistem pe Kubuntu. Nu adăuga utilizatorul web în grupul docker. Proba de acces nu creează resurse de elev. Dacă se oprește, operatorul `&&` împiedică pornirea probei de flux.
+
 ## Probe manuale pe Kubuntu
 
 Rulează în ordine, în checkout-ul instalat, numai în laborator. Scripturile fără `--apply` descriu proba. Sunt separate de suita t01–t11 și nu înlocuiesc RESULTS.md. Înregistrează rezultatele separat, cu versiunea Node și versiunile Docker și runsc.

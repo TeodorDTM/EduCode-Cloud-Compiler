@@ -59,11 +59,17 @@ def probe_as(uid, gid, groups, action):
     return os.waitpid(child, 0)[1] == 0
 
 
-def access(web):
-    manager = pwd.getpwnam("educode-manager")
-    other = pwd.getpwnam("nobody")
+def access(web, manager, other):
+    try:
+        docker_gid = grp.getgrnam("docker").gr_gid
+    except KeyError:
+        sys.exit("FAIL · lipsește grupul docker. Verifică instalarea Docker Engine din docs/DEPLOY-03.md.")
     for path, group in [(MANAGER, web.pw_gid), (VERIFY, manager.pw_gid)]:
-        meta = os.lstat(path)
+        try:
+            meta = os.lstat(path)
+        except FileNotFoundError:
+            unit = Path(path).stem + ".socket"
+            sys.exit(f"FAIL · lipsește {path}. Verifică instalarea și activarea unității {unit} în docs/DEPLOY-03.md.")
         check(stat.S_ISSOCK(meta.st_mode) and meta.st_uid == 0 and meta.st_gid == group
               and stat.S_IMODE(meta.st_mode) == 0o660, "proprietar sau mod incorect la " + path)
     print("PASS · socketuri root:educode-web și root:educode-manager, 0660")
@@ -72,11 +78,13 @@ def access(web):
     check(pid > 1, "pornește educode-web.service")
     proc = Path("/proc") / str(pid)
     status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
+    for field in ("Uid", "Gid", "Groups", "CapEff", "NoNewPrivs"):
+        check(field in status, f"lipsește câmpul {field} din /proc/{pid}/status")
     groups = os.getgrouplist("educode-web", web.pw_gid)
     check(web.pw_uid > 0 and web.pw_gid > 0 and status["Uid"].split() == [str(web.pw_uid)] * 4
           and status["Gid"].split() == [str(web.pw_gid)] * 4
           and set(groups) == {web.pw_gid} and set(map(int, status["Groups"].split())) <= {web.pw_gid}
-          and web.pw_gid not in (manager.pw_gid, grp.getgrnam("docker").gr_gid)
+          and web.pw_gid not in (manager.pw_gid, docker_gid)
           and int(status["CapEff"], 16) == 0 and int(status["NoNewPrivs"]) == 1, "identitatea procesului web")
     check(not any(item.startswith((b"DOCKER_", b"SSH_AUTH_SOCK="))
                   for item in (proc / "environ").read_bytes().split(b"\0")), "variabile Docker în web")
@@ -132,9 +140,30 @@ def flow(web):
         print("PASS · resurse temporare șterse")
 
 
-if __name__ == "__main__":
+def main(mode):
     check(os.geteuid() == 0, "este necesar root în laborator")
+    check(mode in ("access", "flow"), "probă necunoscută")
+    names = ["educode-web", "educode-manager"]
+    if mode == "access":
+        names.append("nobody")
+    users, missing = {}, []
+    for name in names:
+        try:
+            users[name] = pwd.getpwnam(name)
+        except KeyError:
+            missing.append(name)
+    check(not missing, "conturi de sistem negăsite — " + ", ".join(missing) +
+          ". Verifică secțiunea „Instalare de laborator” din docs/DEPLOY-03.md.")
+    if mode == "access":
+        access(users["educode-web"], users["educode-manager"], users["nobody"])
+    else:
+        flow(users["educode-web"])
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1] if len(sys.argv) == 2 else None
     try:
-        {"access": access, "flow": flow}[sys.argv[1]](pwd.getpwnam("educode-web"))
+        main(mode)
     except Exception as error:
-        sys.exit("FAIL · verifică serviciile și eventualele resurse temporare (" + type(error).__name__ + ")")
+        hint = "verifică serviciile și eventualele resurse temporare" if mode == "flow" else "verifică serviciile și permisiunile"
+        sys.exit(f"FAIL · {hint} ({type(error).__name__})")
