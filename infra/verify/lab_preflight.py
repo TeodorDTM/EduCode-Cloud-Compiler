@@ -12,6 +12,20 @@ import egress
 import sandbox_host as host
 
 
+def require_luks(device):
+    try:
+        confirmed = host.encrypted(device)
+    except FileNotFoundError as error:
+        # A plain partition may lack the sysfs directory for underlying devices.
+        missing = Path(error.filename or "")
+        if missing.name != "slaves" or not (missing.parent / "partition").is_file():
+            raise
+        confirmed = False
+    if not confirmed:
+        sys.exit("Laborator refuzat. Nu s-a confirmat criptarea LUKS pentru stocarea EduCode. "
+                 "Pentru XFS pe loop, verifică partiția care conține fișierul loop. Vezi docs/TESTING.md.")
+
+
 def verify():
     ops = host.ops
     stage = "root pe gazda Linux de laborator"
@@ -28,8 +42,13 @@ def verify():
         host.runtime_binary()
         controllers = Path(os.environ["EDUCODE_CGROUP"], "cgroup.controllers").read_text()
         ops.require({"cpu", "memory", "pids"} <= set(controllers.split()), stage)
-        stage = "stocare XFS inscriptibilă pe LUKS, cu prjquota și limite Docker/runsc active"
-        ops.require(host.encrypted(host.block(ops.ROOT)) and os.access(ops.ROOT, os.W_OK), stage)
+        stage = "directorul EDUCODE_DATA_ROOT"
+        device = host.block(ops.ROOT)
+        stage = "maparea LUKS, fișierul loop și metadatele dispozitivului"
+        require_luks(device)
+        stage = "dreptul de scriere pe volumul EduCode"
+        ops.require(os.access(ops.ROOT, os.W_OK), stage)
+        stage = "XFS cu prjquota, configurația Docker și limitele runsc"
         ops.host_check(True)
         stage = "imaginea locală eccc-student-env cu /educode-init"
         image = json.loads(ops.docker("image", "inspect", ops.IMAGE))

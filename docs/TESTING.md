@@ -18,7 +18,9 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, `dpkg-deb` și `apt-
 
 `npm run test:lab` fără confirmare refuză cu codul 2 și afișează cerințele. Folosește o gazdă Linux dedicată, fără elevi sau date reale, și o copie verificată a codului. Urmează [pregătirea infrastructurii](../infra/README.md) și [cerințele de izolare](SANDBOX-01.md). Sunt necesare Docker local cu overlay2, imaginea `eccc-student-env` cu `/educode-init`, runsc configurat pentru EduCode, cgroup v2, XFS inscriptibil pe LUKS cu cote de proiect active, systemd și filtrul nftables EduCode cu DNS, APT și pip permise.
 
-Operatorul rulează **`./infra/verify/lab.sh --apply`** din rădăcina proiectului într-o sesiune root pe gazda pregătită. Echivalentul npm este `npm run test:lab -- --apply`. Verificarea preliminară precedă crearea conturilor temporare. Probele consumă resurse până la limite și folosesc rețeaua. La eșec verifică raportul și eventualele resurse `zz-test-*` rămase.
+**Dacă verificarea LUKS refuză pornirea**, verifică unde se află datele. Pentru configurația implicită de laptop, `findmnt -M /srv/educode` arată montarea XFS, iar `findmnt -T /srv/educode.xfs` arată sistemul de fișiere care păstrează imaginea loop. Cotele XFS și criptarea sunt verificări independente. Dacă imaginea se află direct pe o partiție fără mapare LUKS, folosește un laborator pregătit cu stocare criptată. Refuzul are loc înainte de crearea conturilor temporare și lasă intact raportul precedent.
+
+Operatorul rulează **`./infra/verify/lab.sh --apply`** din rădăcina proiectului într-o sesiune root pe gazda pregătită. Echivalentul npm este `npm run test:lab -- --apply`. Probele consumă resurse până la limite și folosesc rețeaua. La eșec verifică raportul și eventualele resurse `zz-test-*` rămase.
 
 1. `run-all.sh` rulează t01 gVisor, t02 persistență, t03 cotă sys, t04 cotă home, t05 compatibilitate, t06 limite, t07 spațiu rar, t08 izolare, t09 inode și t10 egress. Rescrie raportul local `infra/verify/RESULTS.md`.
 2. Dacă toate trec, `t11-sentry.sh --apply` verifică Sentry înainte și după repornire. Rezultatul apare în terminal.

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -39,7 +40,8 @@ class LabGate(unittest.TestCase):
             mock(lab.shutil, "which", return_value="/fake")
             mock(host, "runtime_binary")
             mock(Path, "read_text", return_value="cpu memory pids")
-            mock(host, "block")
+            block = mock(host, "block")
+            original_encrypted = host.encrypted
             encrypted = mock(host, "encrypted", return_value=True)
             runtime = mock(host.ops, "host_check")
             image = mock(host.ops, "docker", return_value='[{"Config":{"Cmd":["/educode-init"]}}]')
@@ -58,3 +60,15 @@ class LabGate(unittest.TestCase):
             encrypted.return_value = False
             with self.assertRaisesRegex(SystemExit, "LUKS"):
                 lab.verify()
+            # A physical partition can have a partition marker but no slaves directory.
+            with tempfile.TemporaryDirectory() as temp:
+                device = Path(temp)
+                (device / "partition").write_text("3\n")
+                block.return_value = device
+                encrypted.side_effect = original_encrypted
+                runtime.reset_mock()
+                with self.assertRaisesRegex(SystemExit, "LUKS.*loop") as refusal:
+                    lab.verify()
+                self.assertNotIn("FileNotFoundError", str(refusal.exception))
+                self.assertNotIn(temp, str(refusal.exception))
+                runtime.assert_not_called()
