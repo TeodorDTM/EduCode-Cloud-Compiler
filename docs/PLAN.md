@@ -56,7 +56,7 @@ Repere pentru verificarea infrastructurii — [controlul daemonului Docker](http
 
 La `frontend/index.html:276-300` apar promisiuni de pornire sub două secunde, memorie nelimitată a sesiunii și confidențialitate absolută. Nu există măsurători în analiza curentă care să le susțină. Scripturile de animație sunt cerute la `frontend/index.html:407-411` înainte de verificarea preferințelor în JavaScript.
 
-## Ce s-a verificat
+## Verificări inițiale la `dd6b788`
 
 - Node 22.22.1, fără schimbări de cod. Cele două fișiere versionate fără Docker au trecut, cu 4 cazuri în total. Comanda este `node --test tests/build-diagnostics.test.js tests/workspace-tab-order.test.js`.
 - `npm test` a trecut cu 4 din 7 fișiere declarate. Două sunt locale și ignorate, iar `code-completion.test.js`, `language-server.test.js` și `semantic-editor.test.js` lipsesc. `npm run test:language` a eșuat, lipsesc toate cele patru fișiere. Vezi `package.json:6-10` și `.gitignore:6`.
@@ -68,9 +68,10 @@ La `frontend/index.html:276-300` apar promisiuni de pornire sub două secunde, m
 
 Ordinea propusă ține cont de impact și dependențe. Fiecare rând descrie o schimbare verificabilă separat. P0 este condiția propusă pentru pilotul pe infrastructură comună.
 
-**Progres la 17 decembrie 2026 · 4 din 32 de sarcini finalizate**
+**Progres la 17 decembrie 2026 · 5 din 32 de sarcini finalizate**
 
 - **01** a trecut testele offline cu Docker simulat și [probele t11, t02 și t08 pe Kubuntu](SANDBOX-01.md#kubuntu--proba-reală-a-sentry). Cu `--directfs=false`, t11 a confirmat Sentry, izolarea UID/GID, limitele cgroup v2, refuzul unui PID greșit și sudo în invitat la ambele porniri. Retestarea a confirmat persistența pachetelor și a fișierelor, izolarea montării home și absența socketului Docker la căile testate. Rămân validarea integrată pe Kubuntu și Ubuntu Server și măsurarea duratei. Sarcinile 03, 04 și 07 rămân deschise.
+- **02** a trecut [verificările de selecție și igienă Git](TESTING-02.md) într-o clonă cu o singură revizie. Au trecut 274 de cazuri offline și 38 cu porturi locale. Rămân rularea pe gazda dedicată a noii comenzi de laborator, portarea celor opt teste Docker vechi și actualizarea simulărilor istorice de browser. Cele cinci fișiere lipsă pentru limbaje nu au fost recuperate.
 - **05 și 06** au trecut verificările de laborator pe Kubuntu. Verificatorul folosește politica activă și cotele XFS. Rămân probele cu backendul pe gazda reală.
 - **31** a fost verificată pe ramura separată `feat/index-3d`. Raportul se află în `frontend/REPORT-INDEX-3D.md` la revizia `a9cde77`.
 
@@ -79,7 +80,7 @@ Ordinea propusă ține cont de impact și dependențe. Fiecare rând descrie o s
 | Ordine | Sarcină | Criteriu de acceptare |
 |---|---|---|
 | 01 · R1 | ✅ **Implementată și verificată offline. Probele t11, t02 și t08 au trecut pe Kubuntu.** Politică obligatorie la creare și reutilizare, înainte de start și exec, pe ID-ul inspectat. | `npm run test:sandbox` verifică ambele ramuri, schimbarea configurației, refuzul și oprirea. Proprietar greșit, montare nepermisă sau limită lipsă înseamnă zero apeluri start/exec. |
-| 02 | Repară selecția testelor și excepțiile din `.gitignore` pentru suitele active și fișierele lor auxiliare. | Într-o clonă curată, toate căile din comenzile npm există. Eliminarea unui test obligatoriu face verificarea să eșueze. Scripturile istorice rămân excluse. |
+| 02 | ✅ **[Finalizată](TESTING.md)** · `npm test` rulează suitele offline și verifică indexul Git. Comenzile pentru porturi locale și laborator sunt separate. | În clona curată, toate căile npm există. O cale greșită, un import eșuat, o suită goală și eliminarea unui caz obligatoriu au produs cod nenul. Scripturile istorice rămân excluse. |
 | 03 · R1 | Mută accesul Docker într-un serviciu separat cu operații limitate și identitate verificată. | Procesul web rulează fără acces la daemon. Serviciul refuză operații pe alt cont și opțiuni Docker arbitrare. |
 | 04 · R1 | Alege și validează izolarea UID 0 pe gazda de test, cu mediu dedicat per elev dacă este necesar. | Sudo funcționează în mediul elevului. Verificarea externă confirmă separarea de root pe gazdă. Lipsa confirmării blochează pornirea. |
 | 05 · R2 | ✅ **[Finalizată în laborator](../infra/REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu)**<br>Aplică o politică implicit restrictivă pentru IPv4, IPv6 și DNS din afara containerului. | Cu două conturi de test, destinațiile neaprobate, mediul vecin, gazda, LAN și metadata sunt inaccesibile. Instalarea și actualizarea din sursele convenite reușesc. |

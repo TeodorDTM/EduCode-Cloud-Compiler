@@ -1,0 +1,28 @@
+# Testele EduCode
+
+Din rădăcina unei clone Git pe Linux, instalează dependențele cu `npm ci`. Pentru verificarea obișnuită rulează **`npm test`**. Am verificat și o clonă cu o singură revizie, cu Node 22.22.1 și Python 3.14.4.
+
+Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, `dpkg-deb` și `apt-get`. Folosește un pachet local și simularea APT, fără instalare. Ai nevoie de un director temporar în care se pot executa scripturi. Prima instalare npm poate necesita internet și compilatoare pentru modulele native. Cu cache complet poți folosi `npm ci --offline --no-audit --no-fund`. Testele nu cer `.env`, baza de date a aplicației, porturi deschise, acces la internet, root, Docker, runsc sau nftables.
+
+| Comandă | Ce verifică |
+|---|---|
+| `npm test` | Indexul Git și toate cele 274 de cazuri offline din [inventar](TESTING-02.md) |
+| `npm run test:frontend` | Cele 3 regresii statice din `frontend/qa`, fără browser sau istoric Git |
+| `npm run test:sandbox` | 126 de cazuri Node și 32 Python, cu gazda și Docker simulate |
+| `npm run test:loopback` | Separat, 38 de cazuri HTTP și WebSocket. Cere porturi efemere pe 127.0.0.1. SQLite este în memorie, iar e-mailul, OAuth și Docker sunt simulate |
+| `npm run check:repo` | Verifică numele căilor și tipare de chei sau tokenuri în conținutul din index, inclusiv după `git add -f`. Afișează doar căile |
+
+**Selecție.** Folosește `*.test.js` în `tests/`, `*.loopback.test.js` pentru servere locale, `*.test.cjs` în `frontend/qa/` și `test_*.py` în `infra/verify/` sau `tools/`. Adaugă fișierul și pragul minim în [SUITES](../tools/run_tests.py). Selectorul compară inventarul cu fișierele găsite. O cale lipsă, un fișier neclasificat, un import eșuat, o suită goală, un caz omis sau un număr sub prag produc cod nenul. Fiecare fișier Node rulează într-un proces separat. Numărăm cazurile și subtestele TAP din `node:test` și cazurile descoperite de `unittest`. Pragurile nu pot detecta înlocuirea unui caz cu altul în același fișier.
+
+## Laborator · numai operatorul
+
+`npm run test:lab` fără confirmare refuză cu codul 2 și afișează cerințele. Folosește o gazdă Linux dedicată, fără elevi sau date reale, și o copie verificată a codului. Urmează [pregătirea infrastructurii](../infra/README.md) și [cerințele de izolare](SANDBOX-01.md). Sunt necesare Docker local cu overlay2, imaginea `eccc-student-env` cu `/educode-init`, runsc configurat pentru EduCode, cgroup v2, XFS inscriptibil pe LUKS cu cote de proiect active, systemd și filtrul nftables EduCode cu DNS, APT și pip permise.
+
+Operatorul rulează **`./infra/verify/lab.sh --apply`** din rădăcina proiectului într-o sesiune root pe gazda pregătită. Echivalentul npm este `npm run test:lab -- --apply`. Verificarea preliminară precedă crearea conturilor temporare. Probele consumă resurse până la limite și folosesc rețeaua. La eșec verifică raportul și eventualele resurse `zz-test-*` rămase.
+
+1. `run-all.sh` rulează t01 gVisor, t02 persistență, t03 cotă sys, t04 cotă home, t05 compatibilitate, t06 limite, t07 spațiu rar, t08 izolare, t09 inode și t10 egress. Rescrie raportul local `infra/verify/RESULTS.md`.
+2. Dacă toate trec, `t11-sentry.sh --apply` verifică Sentry înainte și după repornire. Rezultatul apare în terminal.
+
+În sarcina 02 s-au testat refuzul și verificările simulate. Probele reale nu au fost reluate. Raportul local anterior consemnează t01–t10 și repetările t02/t08, iar rezultatul anterior t11 se află în [raportul sarcinii 01](SANDBOX-01.md).
+
+Vezi [inventarul, rezultatele și auditul Git din sarcina 02](TESTING-02.md) pentru probele vechi, limitări și fișierele scoase din index.
