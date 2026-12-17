@@ -3,11 +3,7 @@ const {finished} = require('node:stream/promises');
 const {runtime} = require('../services/containerRuntime');
 
 async function installLanguageTools(userId) {
-    const {stream,inspect} = await runtime.run(userId,{
-        Cmd:['sudo','-n','/bin/sh','-c',
-            'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clangd clang-format'],
-        AttachStdout:true,AttachStderr:true,Tty:false
-    },{Detach:false});
+    const {stream,inspect} = await runtime.run(userId,{op:'install'});
     // Guest output (including terminal escapes) is not operator output.
     stream.resume();
     await finished(stream,{writable:false});

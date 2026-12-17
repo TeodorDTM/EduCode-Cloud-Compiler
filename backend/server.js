@@ -128,8 +128,9 @@ app.delete('/api/account/:userId', authMiddleware, async (req, res) => {
         await security.logout(req,res);
         res.json({success:true});
     } catch (err) {
-        console.error('[Account] Deletion failed:',err.code || err.message);
-        res.status(503).json({ success: false, error: 'Account deletion could not finish. Your account remains available. Check that Docker is running and no package installation is active, then retry.' });
+        if (sandboxFailure(res,err)) return;
+        console.error('[Account] Deletion failed');
+        res.status(503).json({ success: false, error: 'Account deletion could not finish. Your account remains available. Please try again later.' });
     }
 });
 
@@ -418,14 +419,18 @@ io.on('connection', (socket) => {
     });
     socket.on('terminal-input', (data) => {
         if(typeof data!=='string'||data.length>65536)return;
-        if (terminalHandle?.entry.sockets.has(socket)) terminalHandle.entry.stream.write(data);
+        if (terminalHandle?.entry.sockets.has(socket)) {
+            const stream=terminalHandle.entry.stream;
+            if (stream.writableLength>1024*1024) return terminalSessions.close(terminalHandle.key);
+            stream.write(data);
+        }
 
     });
 
     socket.on('run-code-interactive', async (data = {}) => {
         if(!data || typeof data!=='object'||startingRun)return;
         startingRun=true;
-        if (activeRunStream) { try { activeRunStream.end(); } catch {} }
+        if (activeRunStream) { try { activeRunStream.destroy(); } catch {} }
         try {
             const identity = socket.data.user;
             if(await security.limit('run:'+identity.userId,30,60000))throw Error('Too many run requests.');
@@ -441,13 +446,14 @@ io.on('connection', (socket) => {
 
     socket.on('run-input', (input) => {
         if(typeof input!=='string'||input.length>65536)return;
-        if (activeRunStream) activeRunStream.write(input + '\n');
+        if (activeRunStream?.writableLength>1024*1024) return activeRunStream.destroy();
+        if (activeRunStream?.writable) activeRunStream.write(input + '\n');
     });
 
     socket.on('disconnect', () => {
         terminalSessions.detach(terminalHandle, socket);
 
-        try { if (activeRunStream)    activeRunStream.end();    } catch {}
+        try { if (activeRunStream)    activeRunStream.destroy();    } catch {}
     });
 });
 

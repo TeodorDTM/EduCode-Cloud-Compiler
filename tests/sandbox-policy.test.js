@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { failedChecks } = require('../backend/services/sandboxPolicy');
+const { failedChecks } = require('../manager/sandboxPolicy');
 const { fixture } = require('./sandbox-fixture.cjs');
 
 async function violations(mutate) {

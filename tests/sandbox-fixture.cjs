@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {PassThrough} = require('node:stream');
-const {createRuntime} = require('../backend/services/containerRuntime');
+const {createRuntime} = require('../manager/containerRuntime');
 
 const cid = 'a'.repeat(64), nid = 'b'.repeat(64), eid = 'c'.repeat(64);
 const instant = '2026-12-01T10:00:00.123456789Z';
@@ -60,7 +60,7 @@ function fixture(status = 'running', timeout = 1000) {
                     return {id:eid,inspect:async()=>({ID:eid,ContainerID:cid,Running:false,ExitCode:0}),
                         async start() {
                             calls.push(['launch',id]);await mocks.launch();
-                            const stream = new PassThrough();
+                            const stream = mocks.stream ? mocks.stream(spec) : new PassThrough();
                             if (spec.Cmd[0]==='sudo') stream.end();
                             streams.push(stream);
                             return stream;

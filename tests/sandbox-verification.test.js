@@ -191,15 +191,16 @@ test('all backend Docker start/exec calls stay inside the verifier',()=>{
     const root=path.join(__dirname,'../backend');
     const files=fs.readdirSync(root,{recursive:true}).filter(file=>/\.(?:[cm]?[jt]s|py|sh)$/.test(file));
     const bypass=/(?:\.\s*(?:exec|start|attach|restart|unpause|runContainer|createContainer|getContainer)\s*\(|\[\s*['"](?:exec|start|attach|restart)['"]\s*\]|dockerode|docker-modem|docker\.sock|child_process|docker\s*\.\s*(?:run|createService)\s*\(|['"]docker['"]|\/containers\/|\/exec\/|docker\s+(?:exec|start|run|restart|attach)\b)/g;
+    files.push('../manager/containerRuntime.js','../manager/server.js','../manager/jobs.js','../manager/sandboxHost.js','../manager/sandboxPolicy.js');
     for(const file of files) {
         const code=fs.readFileSync(path.join(root,file),'utf8');
-        if(file==='services/containerRuntime.js') {
+        if(file==='../manager/containerRuntime.js') {
             const dispatch=code.match(/async function ensureSandboxVerified\b[^]*?\n    \}/)?.[0];
             assert.ok(dispatch);
             assert.deepEqual(dispatch.match(/\.(?:exec|start)\(/g),['.start(','.exec(','.start(']);
             assert.doesNotMatch(code.replace(dispatch,''),/\.\s*(?:exec|start|attach|restart|unpause|run|createContainer)\s*\(|\[\s*['"](?:exec|start|attach|restart)['"]\s*\]|child_process/);
         } else {
-            const allowed={'services/accountDeletion.js':['.getContainer('],
+            const allowed={
                 'services/languageServer.js':['.start('],'services/terminalSessions.js':['.start('],
                 'server.js':['.attach(']};
             assert.deepEqual(code.match(bypass)||[],allowed[file]||[],file);
@@ -222,11 +223,14 @@ test('denied terminal reattach closes detached shell before replay',async()=>{
 });
 test('Workspace and admin entry points refuse through the same gate before guest I/O', async t=>{
     const {runtime}=require('../backend/services/containerRuntime');
-    t.mock.method(require('dockerode').prototype,'listContainers',async()=>assert.fail('unverified Docker access'));
+    t.mock.method(require('node:http'),'request',()=>assert.fail('unverified Docker access'));
     const service=require('../backend/services/dockerService');
     const f=fixture();
     f.host.Privileged=true;
-    t.mock.method(runtime,'run',f.runtime.run);
+    t.mock.method(runtime,'run',(owner,request,body)=>{
+        const {spec}=require('../manager/jobs').job({...JSON.parse(JSON.stringify(request)),student:String(owner),...(body==null?{}:{size:Buffer.byteLength(body)})});
+        return f.runtime.run(owner,spec,{},request.expected);
+    });
     t.mock.method(runtime,'open',f.runtime.open);
     const file='/home/student/workspace/Test/main.py';
     const calls=[
@@ -298,7 +302,7 @@ test('missing or malformed capability/security evidence is not a default',async(
 });
 
 test('no environment switch disables a verification failure',async()=>{
-    const code=fs.readFileSync(require.resolve('../backend/services/containerRuntime'),'utf8');
+    const code=['../backend/services/containerRuntime','../manager/containerRuntime'].map(name=>fs.readFileSync(require.resolve(name),'utf8')).join('\n');
     assert.doesNotMatch(code,/process\.env/);
     const f=fixture('running');
     f.proof.sentry=false;
@@ -342,7 +346,10 @@ test('a successful build cannot authorize Run after a policy change',async t=>{
     const service=require('../backend/services/dockerService');
     const f=fixture();
     const events=[];
-    t.mock.method(runtime,'run',f.runtime.run);
+    t.mock.method(runtime,'run',(owner,request,body)=>{
+        const {spec}=require('../manager/jobs').job({...JSON.parse(JSON.stringify(request)),student:String(owner),...(body==null?{}:{size:Buffer.byteLength(body)})});
+        return f.runtime.run(owner,spec,{},request.expected);
+    });
     t.mock.method(runtime,'demux',(stream,stdout)=>{
         stream.resume();
         setImmediate(()=>{
@@ -361,7 +368,7 @@ test('a successful build cannot authorize Run after a policy change',async t=>{
 
 test('host protocol rejects oversized, truncated and malformed replies',async t=>{
     const net=require('node:net');
-    const host=require('../backend/services/sandboxHost');
+    const host=require('../manager/sandboxHost');
     const {EventEmitter}=require('node:events');
     let next;
     t.mock.method(net,'createConnection',opts=>{
