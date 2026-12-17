@@ -164,8 +164,10 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
             return response;
         } catch {
             if (!failed.length) failed = [abortSignal.aborted ? 'timeout' : stage];
-            if (!container && operation === 'live') container = request.expected;
-            if (!container && student && stage === 'host') container = await stopTarget(student);
+            // After a cold start we already know exactly which ID we started.
+            // A replacement in the second response must not redirect cleanup.
+            if (operation === 'live') container = request.expected;
+            if (!container && student && stage !== 'owner') container = await stopTarget(student);
             if (container) stop = await quarantine(container);
             else stop = 'unidentified';
             throw new SandboxError();

@@ -53,6 +53,7 @@ function fixture(status = 'running', timeout = 1000) {
     const docker = {
         getNetwork(id) {assert.equal(id,nid);return {inspect:async()=>structuredClone(network)};},
         getContainer(id) {
+            if(id==='edu_7')return {inspect:async()=>structuredClone(info)};
             assert.equal(id,cid);
             return {
                 inspect(...args) { calls.push(['inspect',id]);return mocks.inspect(...args); },
@@ -454,4 +455,28 @@ test('host protocol rejects oversized, truncated and malformed replies',async t=
     assert.deepEqual(lease.proof,{v:1});
     lease.release();
     assert.equal(lease.closed,true);
+});
+
+test('post-start replacement quarantines the started ID, never the replacement',async()=>{
+    const f=fixture('created');
+    const acquire=f.mocks.acquire;
+    f.mocks.acquire=(action,id)=>{
+        if(action==='live') f.proof.container=eid;
+        return acquire(action,id);
+    };
+    await assert.rejects(f.runtime.open(7),refused);
+    assert.equal(f.count('stop'),1);
+    assert.equal(f.audit.at(-1).container,cid);
+    assert.equal(f.count('launch'),0);
+});
+
+test('early host refusal stops only a positively identified managed container',async()=>{
+    for(const owner of ['7','8']) {
+        const f=fixture();
+        f.config.Labels['educode.student']=owner;
+        f.mocks.acquire=async()=>({proof:{student:'7',failure:'storage'},release(){}});
+        await assert.rejects(f.runtime.run(7,command),refused);
+        assert.equal(f.count('stop'),owner==='7'?1:0);
+        assert.equal(f.count('exec'),0);
+    }
 });
