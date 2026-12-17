@@ -107,9 +107,59 @@ def access(web, manager, other):
     print("PASS · UID și GID străine refuzate de manager")
 
 
+def check_storage():
+    # Same read-only LUKS probe as the full lab. The manager still requires
+    # its own independent proof for every operation.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lab_preflight
+    host = lab_preflight.host
+    try:
+        lab_preflight.require_luks(host.block(host.ops.ROOT))
+    except (OSError, ValueError, KeyError):
+        sys.exit("FAIL · nu se poate confirma LUKS. Verifică montarea XFS și suportul fișierului loop.")
+    print("PASS · suportul stocării EduCode este protejat prin LUKS", flush=True)
+    return host.ops
+
+
+def report_denial(sid):
+    # Keep only known checks for this one synthetic account. Do not copy raw
+    # journal records, error strings or container identifiers to the console.
+    checks = set(("storage metadata runtime legacy provision quota egress cgroup sentry init inspect "
+                  "identity timeout host binding changed start state privilege lifecycle capabilities "
+                  "security namespaces devices mounts ports network bridge peers cpu memory pids nofile "
+                  "dns exec_create exec_binding exec_start terminal_generation not_running").split())
+    try:
+        log = subprocess.check_output(
+            ["/usr/bin/journalctl", "--no-pager", "-u", "educode-manager.service",
+             "-o", "cat", "-n", "200", "--grep", f'"student":"{sid}"'],
+            text=True, errors="replace", stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        log = ""
+    for line in reversed(log.splitlines()):
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if (not isinstance(row, dict) or row.get("student") != sid or row.get("result") != "deny"
+                or row.get("event") != "sandbox_verification"
+                or row.get("operation") not in ("open", "live", "exec", "attach")
+                or not isinstance(row.get("failedChecks"), list)):
+            continue
+        failed = sorted({key for key in row["failedChecks"] if isinstance(key, str) and key in checks})
+        if failed:
+            print(f"Refuz în jurnal · {row['operation']} · {', '.join(failed)}", flush=True)
+            return
+    print("Nu am găsit un refuz de verificare pentru acest ID în jurnalul accesibil.", flush=True)
+
+
+def diagnose(sid):
+    check(re.fullmatch(r"9[0-9]{30}", sid), "ID sintetic invalid")
+    report_denial(sid)
+    check_storage()
+
+
 def flow(web):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    import student as ops
+    ops = check_storage()
     # 31 decimal digits, outside SQLite's rowid space. The web API rejects
     # nonnumeric lab prefixes. No real account or database is used.
     sid = "9" + str(secrets.randbelow(10**30)).zfill(30)
@@ -120,9 +170,14 @@ def flow(web):
           and not ops.lookup("container", "eccc-user-" + sid), "coliziune de identificator")
 
     def client(action):
-        subprocess.run(["/usr/bin/node", str(BASE / "infra/verify/manager_flow.js"), action, sid],
-                       check=True, timeout=180, user=web.pw_uid, group=web.pw_gid, extra_groups=[],
-                       env={"PATH": "/usr/bin:/bin"}, cwd=BASE, stdin=subprocess.DEVNULL)
+        try:
+            subprocess.run(["/usr/bin/node", str(BASE / "infra/verify/manager_flow.js"), action, sid],
+                           check=True, timeout=180, user=web.pw_uid, group=web.pw_gid, extra_groups=[],
+                           env={"PATH": "/usr/bin:/bin"}, cwd=BASE, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as error:
+            report_denial(sid)
+            reason = "termen depășit" if isinstance(error, subprocess.TimeoutExpired) else "clientul a eșuat"
+            sys.exit(f"FAIL · etapa {action} · {reason}")
 
     print("Cont sintetic temporar", sid, flush=True)
     try:
@@ -161,9 +216,13 @@ def main(mode):
 
 
 if __name__ == "__main__":
-    mode = sys.argv[1] if len(sys.argv) == 2 else None
+    mode = sys.argv[1] if len(sys.argv) > 1 else None
     try:
-        main(mode)
+        if mode == "diagnose" and len(sys.argv) == 3:
+            check(os.geteuid() == 0, "este necesar root în laborator")
+            diagnose(sys.argv[2])
+        else:
+            main(mode if len(sys.argv) == 2 else None)
     except Exception as error:
         hint = "verifică serviciile și eventualele resurse temporare" if mode == "flow" else "verifică serviciile și permisiunile"
         sys.exit(f"FAIL · {hint} ({type(error).__name__})")

@@ -82,3 +82,68 @@ class ManagerSetup(unittest.TestCase):
             self.lab.main("access")
         self.run.assert_not_called()
         self.socket.assert_not_called()
+
+
+class ManagerFlow(unittest.TestCase):
+    def setUp(self):
+        import manager_lab as lab
+        self.lab = lab
+        self.sid = "9" + "0" * 30
+        self.enterContext(patch.dict(os.environ, EDUCODE_DATA_ROOT="/srv/educode",
+                                     EDUCODE_LOOP_FILE="/srv/educode.xfs", EDUCODE_HOME="/home/student",
+                                     EDUCODE_IMAGE="eccc-student-env"))
+        self.block = self.enterContext(patch.object(host, "block"))
+        self.encrypted = self.enterContext(patch.object(host, "encrypted", return_value=True))
+        self.host_check = self.enterContext(patch.object(host.ops, "host_check"))
+        self.student = self.enterContext(patch.object(host.ops, "Student"))
+        self.lookup = self.enterContext(patch.object(host.ops, "lookup", return_value=None))
+        self.run = self.enterContext(patch.object(lab.subprocess, "run"))
+        self.journal = self.enterContext(patch.object(lab.subprocess, "check_output"))
+
+    def test_missing_luks_refuses_before_creating_a_student(self):
+        self.encrypted.return_value = False
+        with self.assertRaisesRegex(SystemExit, "LUKS"):
+            self.lab.flow(Mock())
+        self.student.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_read_only_diagnostic_filters_other_students_and_untrusted_output(self):
+        import json
+        from contextlib import redirect_stdout
+        from io import StringIO
+        row = dict(event="sandbox_verification", student=self.sid, result="deny",
+                   operation="open", failedChecks=["storage", "private diagnostic"])
+        self.journal.return_value = "\n".join(["bad", "null", json.dumps(row),
+            json.dumps(dict(row, student="7", failedChecks=["egress"])),
+            json.dumps(dict(row, operation="private diagnostic", failedChecks=["memory"])),
+            json.dumps(dict(row, failedChecks=[{}, "unknown"]))])
+        output = StringIO()
+        with redirect_stdout(output):
+            self.lab.diagnose(self.sid)
+        self.assertIn("open", output.getvalue())
+        self.assertIn("storage", output.getvalue())
+        self.assertNotRegex(output.getvalue(), "private|egress|memory|unknown")
+        self.journal.assert_called_once()
+        self.encrypted.assert_called_once()
+        self.run.assert_not_called()
+        self.student.assert_not_called()
+        self.host_check.assert_not_called()
+
+    def test_failed_start_reports_action_and_still_checks_cleanup(self):
+        import subprocess
+        self.student.return_value.data = None
+        self.student.return_value.base.exists.return_value = False
+        self.run.side_effect = subprocess.CalledProcessError(1, ["private diagnostic"])
+        self.journal.side_effect = OSError("private diagnostic")
+        with patch("builtins.print"), self.assertRaisesRegex(SystemExit, "start") as result:
+            self.lab.flow(Mock())
+        self.assertNotIn("private", str(result.exception))
+        self.assertEqual(self.lookup.call_count, 5)
+
+    def test_diagnostic_rejects_non_lab_ids_without_reading_the_journal(self):
+        for sid in ("7", self.sid + "\n", ".*", self.sid + "0"):
+            with self.assertRaisesRegex(SystemExit, "ID sintetic"):
+                self.lab.diagnose(sid)
+        self.journal.assert_not_called()
+        self.block.assert_not_called()
+        self.run.assert_not_called()

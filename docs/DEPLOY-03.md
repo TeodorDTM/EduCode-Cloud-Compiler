@@ -1,6 +1,6 @@
 # Instalarea managerului · Kubuntu și Ubuntu Server
 
-**Stare la 18 decembrie 2026.** Instalarea npm din cache, compilarea extensiei Node-API și probele cu procese simulate au trecut. Verificarea serviciilor reale, a UID/GID de pe socketuri și a fluxului integrat cu runsc rămâne operatorului. [Contractul și limitele](MANAGER-03.md) și [riscurile reziduale](THREAT-03.md) descriu exact ce poate face un web compromis.
+**Stare la 18 decembrie 2026.** Instalarea npm din cache, compilarea extensiei Node-API și probele cu procese simulate au trecut. Pe Kubuntu, operatorul a confirmat toate cele trei verificări de acces. Fluxul integrat s-a oprit la verificarea stocării. [Contractul și limitele](MANAGER-03.md) și [riscurile reziduale](THREAT-03.md) descriu exact ce poate face un web compromis.
 
 ## Pregătire
 
@@ -66,6 +66,20 @@ getent group docker >/dev/null || echo "Grup negăsit — docker"
 
 Dacă lipsesc conturile EduCode, verifică [instalarea de laborator](#instalare-de-laborator) integral, inclusiv copierea fișierelor și activarea unităților. Într-o instalare parțială păstrează conturile și configurația existente. Pentru `nobody` verifică rezolvarea contului de sistem pe Kubuntu. Nu adăuga utilizatorul web în grupul docker. Proba de acces nu creează resurse de elev. Dacă se oprește, operatorul `&&` împiedică pornirea probei de flux.
 
+## Prima probă pe Kubuntu · 18 decembrie 2026
+
+- **manager-access · ran: passed.** Proprietari și mod 0660 corecte, web fără acces la daemon și la verificator, manager accesibil, UID și GID străine refuzate.
+- **manager-flow · ran: failed.** Managerul a refuzat `open` cu `SANDBOX_UNVERIFIED`, `failedChecks=["storage"]`, fără ID de container. Proba de curățare a trecut. Nu s-au verificat pornirea, Workspace, terminalul sau Run pe această instalare.
+- Operatorul a confirmat că fișierul loop XFS se afla pe o partiție ext4 direct pe disc, fără mapare LUKS. Cotele XFS și filtrul nu înlocuiesc această garanție. Folosește o gazdă de laborator cu suportul stocării deja criptat. Păstrează intacte datele și verificările existente.
+
+Pentru diagnosticarea unei încercări anterioare, înlocuiește `ID_SINTETIC` cu identificatorul temporar de 31 de cifre afișat la rularea respectivă.
+
+```bash
+sudo ./infra/verify/manager-flow.sh --diagnose ID_SINTETIC
+```
+
+Comanda este doar de citire. Afișează ultimul refuz recunoscut din jurnal pentru ID-ul indicat și verifică starea **actuală** a criptării din configurația checkout-ului. Nu contactează Docker, nu creează medii și nu schimbă stocarea. Dacă jurnalul a expirat, verificarea LUKS funcționează în continuare. Aceste modificări de diagnostic se folosesc din checkout fără reinstalarea serviciilor.
+
 ## Probe manuale pe Kubuntu
 
 Rulează în ordine, în checkout-ul instalat, numai în laborator. Scripturile fără `--apply` descriu proba. Sunt separate de suita t01–t11 și nu înlocuiesc RESULTS.md. Înregistrează rezultatele separat, cu versiunea Node și versiunile Docker și runsc.
@@ -77,12 +91,13 @@ sudo ./infra/verify/manager-flow.sh --apply
 
 Prima probă cere procesul web real. Verifică proprietarii și permisiunile, identitatea, grupurile, privilegiile și variabilele procesului live, configurațiile uzuale și listenerii daemonului. Un proces cu identitatea web în afara protecțiilor suplimentare systemd trebuie să primească EACCES la daemon și verificator și răspuns de protocol de la manager. Două conexiuni cu acces la nivelul grupului, dar cu UID sau GID greșit, trebuie să primească BAD_PEER. Un proxy ascuns ori acreditări stocate în altă parte necesită și auditul operatorului.
 
-A doua probă folosește clientul aplicației sub UID/GID web, fără SQLite. Generează un ID numeric de 31 de cifre, în afara intervalului de conturi SQLite și compatibil cu verificatorul. Verifică absența resurselor înainte de creare, confirmă etichetele și runsc prin inspecție și încearcă ștergerea prin manager inclusiv după erori. Nu pornește și nu execută programe direct prin CLI. La succes se obțin codul 0 și următoarele mesaje, plus identificatorul temporar.
+A doua probă verifică întâi suportul LUKS prin aceeași funcție ca laboratorul complet. La refuz se oprește înainte de a cere un cont sintetic. Managerul verifică independent toate garanțiile din sarcina 01. După acest control proba folosește clientul aplicației sub UID/GID web, fără SQLite. Generează un ID numeric de 31 de cifre, în afara intervalului de conturi SQLite și compatibil cu verificatorul. Verifică absența resurselor înainte de creare, confirmă etichetele și runsc prin inspecție și încearcă ștergerea prin manager inclusiv după erori. Nu pornește și nu execută programe direct prin CLI. La succes se obțin codul 0 și următoarele mesaje, plus identificatorul temporar.
 
 ```text
 PASS · socketuri root:educode-web și root:educode-manager, 0660
 PASS · web fără acces la Docker și verificator, manager accesibil
 PASS · UID și GID străine refuzate de manager
+PASS · suportul stocării EduCode este protejat prin LUKS
 PASS · pornire runsc prin manager
 PASS · creare, editare și citire Workspace
 PASS · terminal interactiv și revalidare
