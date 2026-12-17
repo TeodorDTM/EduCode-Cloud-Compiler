@@ -1,0 +1,41 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {PassThrough}=require('node:stream');
+const TerminalSessions=require('../backend/services/terminalSessions');
+const {projectContext}=require('../frontend/js/workspace-terminals');
+const client=()=>({events:[],emit(...event){this.events.push(event);}});
+test('project terminals resolve registered roots, nested projects, siblings, loose files and empty workspace',()=>{
+ const projects=[{title:'Class',path:'/tmp/Class'},{title:'Nested',path:'/tmp/Class/Nested'},{title:'Legacy',lang:'python'}];
+ assert.deepEqual(projectContext({filePath:'/tmp/Class/src/helpers.py'},projects),{path:'/tmp/Class',label:'Class'});
+ assert.equal(projectContext({filePath:'/tmp/Class/Nested/main.py'},projects).path,'/tmp/Class/Nested');
+ assert.equal(projectContext({filePath:'/tmp/ClassOther/main.py'},projects).path,'/tmp/ClassOther');
+ assert.equal(projectContext({filePath:'/home/student/workspace/Legacy/src/main.py'},projects).path,'/home/student/workspace/Legacy');
+ assert.equal(projectContext({filePath:'/home/student/cloud/docs/test.txt'},projects).path,'/home/student/cloud/docs');
+ assert.equal(projectContext(null).path,'/home/student/workspace');
+});
+test('each project shell starts in its directory, preserves state on reattach and isolates output',async()=>{
+ const calls=[];
+ const sessions=new TerminalSessions(async(...args)=>{calls.push(args);return new PassThrough();});
+ const ca=client(),cb=client();
+ const a=await sessions.attach(1,'a',0,ca,'/tmp/ProjectA');
+ const b=await sessions.attach(1,'b',0,cb,'/home/student/workspace/B');
+ assert.deepEqual(calls,[[1,'','/tmp/ProjectA'],[1,'','/home/student/workspace/B']]);
+ a.entry.stream.write('A variable kept');b.entry.stream.write('B prompt');
+ assert.deepEqual(ca.events.filter(x=>x[0]==='terminal-data').map(x=>x[1].data),['A variable kept']);
+ assert.deepEqual(cb.events.filter(x=>x[0]==='terminal-data').map(x=>x[1].data),['B prompt']);
+ sessions.detach(a,ca);a.entry.stream.write('A background output');
+ const returned=client();await sessions.attach(1,'a',1,returned,'/tmp/ProjectA');
+ assert.equal(calls.length,2);
+ assert.deepEqual(returned.events.filter(x=>x[0]==='terminal-data').map(x=>x[1].data),['A background output']);
+ await assert.rejects(sessions.attach(1,'a',0,client(),'/tmp/Wrong'),/another project/);
+ const other=await sessions.attach(2,'a',0,client(),'/tmp/ProjectA');assert.notEqual(a.entry,other.entry);
+ sessions.close(a.key);assert.equal(sessions.sessions.has(b.key),true);
+ sessions.close(b.key);sessions.close(other.key);
+});
+test('multiple shells in one project remain independent and invalid paths never start a shell',async()=>{
+ let starts=0;const sessions=new TerminalSessions(async()=>{starts++;return new PassThrough();});
+ for(const path of ['relative','/tmp/../root','/tmp/evil\0']) await assert.rejects(sessions.attach(1,'bad',0,client(),path));
+ assert.equal(starts,0);
+ const a=await sessions.attach(1,'one',0,client(),'/tmp/A'),b=await sessions.attach(1,'two',0,client(),'/tmp/A');
+ assert.notEqual(a.entry.stream,b.entry.stream);assert.equal(starts,2);sessions.close(a.key);sessions.close(b.key);
+});
