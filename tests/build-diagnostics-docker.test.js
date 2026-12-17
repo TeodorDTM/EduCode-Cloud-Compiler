@@ -1,3 +1,4 @@
+require('./legacy-docker.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const Docker = require('dockerode');
