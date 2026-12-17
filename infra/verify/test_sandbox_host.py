@@ -1,0 +1,215 @@
+"""Standalone offline tests. No Docker socket, host mounts or privileged commands."""
+from contextlib import ExitStack, nullcontext
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch, Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+with patch.dict(os.environ, EDUCODE_DATA_ROOT="/srv/educode", EDUCODE_IMAGE="eccc-student-env",
+                EDUCODE_HOME="/home/student", EDUCODE_UID="1000", EDUCODE_RUNTIME="runsc"):
+    import sandbox_host as host
+
+CID, NID = "a" * 64, "b" * 64
+
+
+class Sentry(unittest.TestCase):
+    def setUp(self):
+        self.state = dict(id=CID, status="running", pid=42)
+        self.event = dict(id=CID, type="stats", data=dict(pids=dict(current=1)))
+
+    def probe(self, *outputs):
+        with patch.object(host, "runsc", side_effect=outputs or [self.state, self.event]) as call:
+            host.probe(CID, 42)
+            self.assertEqual(call.call_args_list[0].args, ("state", CID))
+            self.assertEqual(call.call_args_list[1].args, ("events", "--stats", CID))
+
+    def test_sentry_rpc_reads_guest_task_count(self):
+        self.probe()
+
+    def test_wrong_sandbox_pid_or_status(self):
+        for change in (dict(id=NID), dict(pid=43), dict(status="stopped"), dict(pid=True)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.probe(dict(self.state, **change), self.event)
+
+    def test_fake_guest_markers_and_invalid_events(self):
+        for event in ("4.19.0-gvisor", "Starting gVisor...", {}, dict(self.event, id=NID),
+                      dict(self.event, type="error"), dict(self.event, data={}),
+                      *(dict(self.event, data=dict(pids=dict(current=n))) for n in (0, -1, "1", True))):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                self.probe(self.state, event)
+
+    def test_no_runtime_or_timeout(self):
+        for error in (FileNotFoundError(), TimeoutError(), ValueError()):
+            with self.assertRaises(type(error)):
+                self.probe(self.state, error)
+
+    def test_cgroup_and_host_uid(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            proc = root / "42"
+            proc.mkdir()
+            group = root / ("docker-" + CID + ".scope")
+            group.mkdir()
+            (proc / "cgroup").write_text("0::/" + group.name + "/sub\n")
+            (proc / "status").write_text("Uid:\t65534\t65534\t65534\t65534\n")
+            limits = {"cpu.max": "50000 100000", "pids.max": "256", "memory.max": "536870912",
+                      "memory.swap.max": "0"}
+            for name, value in limits.items():
+                (group / name).write_text(value)
+            with patch.dict(os.environ, EDUCODE_PROC=temp, EDUCODE_CGROUP=temp):
+                host.cgroups(CID, 42)
+                for name, value in limits.items():
+                    (group / name).write_text("max")
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        host.cgroups(CID, 42)
+                    (group / name).write_text(value)
+                with self.assertRaises(ValueError):
+                    host.cgroups(NID, 42)
+                (proc / "status").write_text("Uid:\t0\t0\t0\t0\n")
+                with self.assertRaises(ValueError):
+                    host.cgroups(CID, 42)
+
+    def test_writable_init_or_whiteout_refused_including_dangling_link(self):
+        with tempfile.TemporaryDirectory() as temp:
+            init = Path(temp) / "educode-init"
+            host.check_init(init.parent)
+            init.write_text("student-controlled")
+            with self.assertRaises(ValueError):
+                host.check_init(init.parent)
+            init.unlink()
+            init.symlink_to("missing")
+            with self.assertRaises(ValueError):
+                host.check_init(init.parent)
+
+    def test_only_supported_encrypted_storage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "slaves").mkdir()
+            (root / "dm").mkdir()
+            uuid = root / "dm/uuid"
+            uuid.write_text("LVM-plain")
+            self.assertFalse(host.encrypted(root))
+            layer = root / "slaves/dm-1"
+            (layer / "dm").mkdir(parents=True)
+            (layer / "dm/uuid").write_text("CRYPT-LUKS2-" + "7"*32 + "-disk")
+            self.assertTrue(host.encrypted(root))
+            (root / "slaves/plain/slaves").mkdir(parents=True)
+            self.assertFalse(host.encrypted(root))
+
+
+class Host(unittest.TestCase):
+    def setUp(self):
+        self.student = Mock(sid="7", home=Path("/srv/educode/students/7/home"))
+        self.student.data = dict(id="7", container=CID, network=NID, instance="a"*32, phase="ready",
+            original="free", plan="plus", image="sha256:"+"d"*64, project=100000000, sys_project=20,
+            home=2147483648, sys=536870912, home_inodes=500000, sys_inodes=200000)
+        self.info = dict(Id=CID, Image=self.student.data["image"], GraphDriver=dict(Data=dict(UpperDir="/test")),
+                         State=dict(Status="running", Running=True, Pid=42, StartedAt="time"))
+        self.net = dict(Id=NID)
+        self.mocked = {}
+        for module, name, value in [
+            (host, "read_docker", (self.info, self.net)), (host, "check_init", None),
+            (host, "cgroups", None), (host, "probe", None), (host, "filter_traffic", None),
+            (host.ops, "safe_dir", None), (host.ops, "project", 100000000),
+            (host.ops, "upper_project", 20), (host.ops, "usage", None)]:
+            self.mocked[name] = self.enterContext(patch.object(module, name, return_value=value))
+        self.usage = {100000000:dict(limit_bytes=2147483648,limit_inodes=500000),
+                      20:dict(limit_bytes=536870912,limit_inodes=200000)}
+        self.mocked["usage"].side_effect = self.usage.__getitem__
+
+    def verify(self):
+        return host.verify(self.student, {})
+
+    def evidence(self, action):
+        with ExitStack() as locks:
+            return host.evidence(action, "7", locks, {})
+
+    def simulate(self):
+        self.enterContext(patch.dict(os.environ, EDUCODE_LOCK="/test"))
+        self.enterContext(patch.object(host, "locked", side_effect=lambda *args, **kwargs: nullcontext()))
+        self.enterContext(patch.object(host.ops, "Student", return_value=self.student))
+        self.enterContext(patch.object(host, "block"))
+        self.encrypted = self.enterContext(patch.object(host, "encrypted", return_value=True))
+        self.host_check = self.enterContext(patch.object(host.ops, "host_check"))
+        self.enterContext(patch.object(host, "runtime_binary", return_value="/usr/bin/runsc"))
+        self.lookup = self.enterContext(patch.object(host.ops, "lookup", return_value=None))
+        self.managed = self.enterContext(patch.object(host.ops, "managed", create=True))
+
+    def test_provision_can_only_create_stopped_once(self):
+        self.simulate()
+        data = self.student.data
+        self.student.data = None
+        self.info["State"].update(Status="created", Running=False, Pid=0)
+
+        def create(student, verb, plan, limits):
+            self.assertEqual((verb, plan), ("create", "free"))
+            student.data = data
+
+        self.managed.side_effect = create
+        self.assertEqual(self.evidence("prepare")["status"], "created")
+        self.evidence("prepare")
+        self.managed.assert_called_once()
+        self.mocked["probe"].assert_not_called()
+
+    def test_lost_state_never_reprovisions_on_check_or_over_legacy(self):
+        self.simulate()
+        self.student.data = None
+        self.lookup.return_value = {"Id": CID}
+        for action in ("prepare", "check"):
+            with self.assertRaises(ValueError):
+                self.evidence(action)
+        self.managed.assert_not_called()
+
+    def test_missing_encryption_and_unavailable_runtime_refuse_provision(self):
+        self.simulate()
+        self.student.data = None
+        self.encrypted.return_value = False
+        with self.assertRaises(ValueError):
+            self.evidence("prepare")
+        self.encrypted.return_value = True
+        self.host_check.side_effect = ValueError()
+        with self.assertRaises(ValueError):
+            self.evidence("prepare")
+        self.managed.assert_not_called()
+
+    def test_initial_and_current_plan_distinct(self):
+        result = self.verify()
+        self.assertEqual(result["initialPlan"], "free")
+        self.assertEqual(result["container"], CID)
+        self.assertTrue(result["verified"] and result["sentry"])
+        self.mocked["probe"].assert_called_once_with(CID, 42)
+
+    def test_stopped_preflight_does_not_claim_live_sentry(self):
+        self.info["State"].update(Status="created", Running=False, Pid=0)
+        self.assertFalse(self.verify()["sentry"])
+        self.mocked["probe"].assert_not_called()
+
+    def test_quota_bytes_and_inodes_on_both_projects(self):
+        for usage in self.usage.values():
+            for field in usage:
+                with patch.dict(usage, {field:0}), self.assertRaises(ValueError):
+                    self.verify()
+
+    def test_plan_and_project_identity(self):
+        for key in ("sys_project","project","home","sys","sys_inodes","home_inodes","phase","network","container"):
+            with self.subTest(key=key), patch.dict(self.student.data, {key:0}), self.assertRaises(ValueError):
+                self.verify()
+
+    def test_every_external_failure_is_fatal(self):
+        for name, mock in self.mocked.items():
+            with self.subTest(name=name), patch.object(mock, "side_effect", ValueError("private")), self.assertRaises(ValueError):
+                self.verify()
+
+    def test_socket_protocol_rejects_arbitrary_commands_and_lab_ids(self):
+        for request in (["start","7"], ["exec","7"], ["check","zz-test-a"], ["prepare","7","pro"],
+                        ["delete","../7"], ["check",7], ["check","07"]):
+            with self.assertRaises(ValueError):
+                host.parse(json.dumps(request).encode()+b"\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

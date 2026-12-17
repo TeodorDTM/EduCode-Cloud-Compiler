@@ -1,5 +1,8 @@
 FROM eccc-student-base:24.04
 
+COPY docker/educode-init.c /tmp/educode-init.c
+RUN gcc -Wall -Wextra -Werror -O2 -static -s /tmp/educode-init.c -o /educode-init
+
 # Noble may already have the ubuntu user at UID/GID 1000.
 RUN set -eux; \
     if getent passwd ubuntu >/dev/null; then \
@@ -18,4 +21,4 @@ RUN set -eux; \
 ENV TERM=xterm-256color HOME=/home/student
 USER student
 WORKDIR /home/student/workspace
-CMD ["/bin/bash", "-c", "trap 'exit 0' TERM INT; sleep infinity & wait"]
+CMD ["/educode-init"]

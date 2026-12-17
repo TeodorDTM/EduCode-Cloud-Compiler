@@ -1,0 +1,18 @@
+[Unit]
+Description=EduCode host sandbox checks
+Requires=educode-verify.socket
+After=docker.service educode-egress.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/educode/infra
+ExecStart=/bin/bash -ec 'source ./educode.env && exec /usr/bin/python3 -IB ./sandbox_host.py'
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+LimitCORE=0

@@ -1,0 +1,258 @@
+"""Operator-side evidence for containerRuntime. Never accepts a Docker command or path."""
+from contextlib import contextmanager, ExitStack
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import socket
+import socketserver
+import stat
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import student as ops
+
+SOCKET = "/run/educode-verify.sock"
+RUNSC_ROOT = "/run/docker/runtime-runsc/moby"
+REF = re.compile("[0-9a-f]{64}")
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("Unconfirmed sandbox")
+
+
+def runtime_binary():
+    binary = Path(shutil.which("runsc") or "")
+    info = binary.lstat()
+    require(binary.is_absolute() and stat.S_ISREG(info.st_mode) and info.st_uid == 0 and
+            not info.st_mode & 0o022 and os.access(binary, os.X_OK))
+    return binary
+
+
+def runsc(*args):
+    binary = runtime_binary()
+    result = subprocess.run([binary, "--root", RUNSC_ROOT, *args], stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=2, check=True)
+    require(0 < len(result.stdout) <= 65536)
+    return json.loads(result.stdout)
+
+
+def probe(cid, pid):
+    """Match Docker's sandbox PID, then ask the live Sentry for the guest task count."""
+    require(isinstance(cid, str) and REF.fullmatch(cid) and type(pid) is int and pid > 0)
+    state = runsc("state", cid)
+    require(isinstance(state, dict) and state.get("id") == cid and state.get("status") == "running"
+            and type(state.get("pid")) is int and state["pid"] == pid)
+    event = runsc("events", "--stats", cid)
+    require(isinstance(event, dict) and event.get("type") == "stats" and event.get("id") == cid)
+    data = event.get("data")
+    require(isinstance(data, dict) and isinstance(data.get("pids"), dict))
+    count = data["pids"].get("current")
+    require(type(count) is int and count > 0)
+
+
+def cgroups(cid, pid):
+    require(type(pid) is int and pid > 0)
+    proc = Path(os.environ["EDUCODE_PROC"]) / str(pid)
+    uid = next(line for line in (proc / "status").read_text().splitlines() if line.startswith("Uid:"))
+    ids = uid.split()[1:]
+    require(len(ids) == 4 and all(int(value) > 0 for value in ids))
+    raw = (proc / "cgroup").read_text()
+    path = next((line[3:] for line in raw.splitlines() if line.startswith("0::/")), "")
+    require(path and ".." not in path and not path.startswith("//"))
+    group = Path(os.environ["EDUCODE_CGROUP"])
+    for part in Path(path[1:]).parts:
+        group /= part
+        if part in {cid, "docker-" + cid + ".scope"}:
+            break
+    else:
+        raise ValueError("Missing scope")
+    for field, value in (("cpu.max", ["50000", "100000"]), ("pids.max", ["256"]),
+                         ("memory.max", ["536870912"]), ("memory.swap.max", ["0"])):
+        require((group / field).read_text().split() == value)
+
+
+def block(path):
+    device = path.stat().st_dev
+    return Path("/sys/dev/block") / f"{os.major(device)}:{os.minor(device)}"
+
+
+def encrypted(device, depth=0):
+    """Every backing branch must pass through an active LUKS mapping."""
+    require(depth < 12)
+    uuid = device / "dm/uuid"
+    if uuid.is_file() and re.fullmatch(r"CRYPT-LUKS[12]-[0-9a-f]{32}-.+", uuid.read_text().strip()):
+        return True
+    backing = device / "loop/backing_file"
+    if backing.is_file():
+        path = Path(backing.read_text().strip())
+        require(path == Path(os.environ["EDUCODE_LOOP_FILE"]) and path.resolve(strict=True) == path)
+        info = path.stat()
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077)
+        return encrypted(block(path), depth + 1)
+    slaves = list((device / "slaves").iterdir())
+    return bool(slaves) and all(encrypted(child, depth + 1) for child in slaves)
+
+
+def check_init(upper):
+    # A student with sudo can replace even an absolute path, its interpreter or
+    # dynamic loader. Only allow the image's static, root-level PID 1.
+    try:
+        (upper / "educode-init").lstat()
+    except FileNotFoundError:
+        return
+    raise ValueError("Writable init")
+
+
+def read_docker(cid, nid):
+    # One CLI process for both pinned objects. Never resolve a student name here.
+    container, network = json.loads(ops.docker("inspect", cid, nid))
+    return container, network
+
+
+def filter_traffic(network):
+    import egress
+    egress.check_bridge(network)
+    egress.active(ops.dns_servers(), network["Id"])
+
+
+def verify(student, reply):
+    d = student.data
+    reply["failure"] = "metadata"
+    require(d and d["phase"] == "ready" and d["id"] == student.sid)
+    for key in ("container", "network"):
+        require(isinstance(d[key], str) and REF.fullmatch(d[key]))
+    require(d["original"] in ("free", "plus", "pro") and d["plan"] in ("free", "plus", "pro"))
+    plan = ops.plans()[d["plan"]]
+    require(tuple(d[key] for key in ("home", "sys", "home_inodes", "sys_inodes")) == tuple(plan))
+    reply["failure"] = "inspect"
+    container, network = read_docker(d["container"], d["network"])
+    require(container["Id"] == d["container"] and network["Id"] == d["network"] and
+            container["Image"] == d["image"])
+    reply["failure"] = "quota"
+    ops.safe_dir(student.home)
+    require(ops.project(student.home) == d["project"] and ops.upper_project(container) == d["sys_project"])
+    for key, project in (("home", d["project"]), ("sys", d["sys_project"])):
+        require(ops.limits_of(ops.usage(project)) == (d[key], d[key + "_inodes"]))
+    reply["failure"] = "init"
+    check_init(Path(container["GraphDriver"]["Data"]["UpperDir"]))
+    reply["failure"] = "egress"
+    filter_traffic(network)
+    state = container["State"]
+    live = state["Running"]
+    require(type(live) is bool and live == (state["Status"] == "running"))
+    if live:
+        reply["failure"] = "cgroup"
+        cgroups(d["container"], state["Pid"])
+        reply["failure"] = "sentry"
+        probe(d["container"], state["Pid"])
+    return dict(v=1, verified=True, student=student.sid, container=d["container"], network=d["network"],
+                instance=d["instance"], image=d["image"], initialPlan=d["original"], sys=d["sys"],
+                root=str(ops.ROOT), pid=state["Pid"], started=state["StartedAt"], status=state["Status"],
+                sentry=live)
+
+
+def parse(line):
+    require(len(line) <= 96 and line.endswith(b"\n"))
+    payload = json.loads(line)
+    require(type(payload) is list and len(payload) == 2)
+    action, sid = payload
+    require(action in ("prepare", "check", "delete") and type(sid) is str and
+            re.fullmatch(r"[1-9][0-9]{0,31}", sid))
+    return action, sid
+
+
+@contextmanager
+def locked(path, mode, *, create=False):
+    flags = os.O_CREAT if create else os.O_DIRECTORY
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | flags, 0o600)
+    try:
+        fcntl.flock(fd, mode)
+        yield
+    finally:
+        os.close(fd)
+
+
+def evidence(action, sid, locks, reply):
+    reply["failure"] = "storage"
+    locks.enter_context(locked(os.environ["EDUCODE_LOCK"], fcntl.LOCK_SH, create=True))
+    ops.safe_dir(ops.STUDENTS, private=True)
+    locks.enter_context(locked(ops.STUDENTS, fcntl.LOCK_SH if action == "check" else fcntl.LOCK_EX))
+    student = ops.Student(sid)
+    if student.data:
+        cid = student.data.get("container")
+        if isinstance(cid, str) and REF.fullmatch(cid):
+            reply["container"] = cid
+    if action == "delete":
+        # Only the managed branch can delete the bind and release its XFS projects.
+        ops.host_check(False)
+        if student.data is None:
+            require(not ops.lookup("container", student.name))
+            return dict(v=1, student=sid, legacy=True)
+        ops.managed(student, "delete", None, None)
+        return dict(v=1, student=sid, deleted=True)
+
+    require(encrypted(block(ops.ROOT)))
+    reply["failure"] = "runtime"
+    ops.host_check(True)
+    runtime_binary()
+    if student.data is None:
+        reply["failure"] = "legacy"
+        require(action == "prepare" and not ops.lookup("container", "eccc-user-" + sid))
+        reply["failure"] = "provision"
+        # Registration, quotas and creation only. Never invoke the lab's start or exec.
+        ops.managed(student, "create", "free", ops.plans()["free"])
+        require(student.data and REF.fullmatch(student.data["container"]))
+        reply["container"] = student.data["container"]
+    require(student.data is not None)
+    # Serialize backend requests per account while allowing parallel verified
+    # execs across students. Administrative changes need the parent EX lock.
+    locks.enter_context(locked(student.base, fcntl.LOCK_EX))
+    return verify(student, reply)
+
+
+class Request(socketserver.StreamRequestHandler):
+    def handle(self):
+        signal.alarm(15)
+        self.request.settimeout(12)
+        with ExitStack() as locks:
+            try:
+                action, sid = parse(self.rfile.readline(97))
+                reply = dict(v=1, student=sid, failure="host")
+                try:
+                    result = evidence(action, sid, locks, reply)
+                except subprocess.TimeoutExpired:
+                    result = dict(reply, failure="timeout")
+                except Exception:
+                    result = reply
+                self.wfile.write(json.dumps(result, separators=(",", ":")).encode() + b"\n")
+                # The web process releases the proof as soon as Docker dispatches.
+                self.rfile.read(1)
+            except (OSError, ValueError):
+                return
+
+
+class Server(socketserver.ForkingMixIn, socketserver.UnixStreamServer):
+    max_children = 16
+    request_queue_size = 64
+
+    def handle_error(self, request, client_address):
+        print("Verificarea gazdei a eșuat.", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    require(os.geteuid() == 0 and os.environ.get("LISTEN_PID") == str(os.getpid()) and
+            os.environ.get("LISTEN_FDS") == "1")
+    os.umask(0o077)
+    os.environ.update(LC_ALL="C", PATH="/usr/sbin:/usr/bin:/sbin:/bin")
+    # systemd creates and owns the socket. Never unlink or bind a caller's path.
+    with Server(SOCKET, Request, bind_and_activate=False) as server:
+        server.socket.close()
+        server.socket = socket.socket(fileno=3)
+        require(server.socket.family == socket.AF_UNIX and server.socket.getsockname() == SOCKET)
+        server.serve_forever()

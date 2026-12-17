@@ -1,0 +1,12 @@
+[Unit]
+Description=EduCode sandbox verification requests
+
+[Socket]
+ListenStream=/run/educode-verify.sock
+SocketUser=root
+SocketGroup=educode-backend
+SocketMode=0660
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target
