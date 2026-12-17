@@ -2,6 +2,8 @@
 .env
 .env.*
 *.env
+*.env.local
+*.envrc
 !.env.example
 !.env.*.example
 !*.env.example
@@ -11,7 +13,15 @@
 .ssh/
 .aws/
 .gnupg/
+.docker/config.json
+.kube/config
+.pypirc
 secrets/
+secret.txt
+secrets.txt
+secrets.json
+secrets.yaml
+secrets.yml
 credentials.json
 credentials-*.json
 service-account*.json
@@ -25,6 +35,9 @@ id_dsa*
 *.key
 *.crt
 *.cer
+*.der
+*.p8
+*.ppk
 *.p12
 *.pfx
 *.jks
@@ -45,6 +58,8 @@ backups/
 *.db
 *.db-*
 *.sql
+!**/migrations/*.sql
+!/tests/fixtures/**/*.sql
 *.sql.gz
 *.dump
 *.bak
@@ -55,9 +70,16 @@ backups/
 *.tar
 *.tar.gz
 *.tgz
+*.zip
+*.7z
+!/tests/fixtures/**/*.zip
 /infra/data/
 /infra/state/
 /infra/.state/
+/infra/runtime/
+/infra/volumes/
+/infra/*.pid
+/infra/educode-*.lock
 /infra/verify/RESULTS.md
 /infra/verify/RESULTS-*.md
 /infra/*.local
@@ -84,6 +106,7 @@ dist/
 *.o
 *.out
 *.log
+*.log.*
 logs/
 /frontend/qa/*.webp
 /frontend/qa/*.png
@@ -105,6 +128,7 @@ logs/
 # Editor and OS files
 .idea/
 .vscode/
+.history/
 *.swp
 *.swo
 *~

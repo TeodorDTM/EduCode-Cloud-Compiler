@@ -14,6 +14,7 @@ class Hygiene(unittest.TestCase):
             "id_ed25519", "key.pem", "cert.crt", "tokens.json", ".npmrc",
             "data/database.sqlite", "tmp.sqlite-wal", "backup.sql.gz", "students/1/home/a",
             "backups/projects", "infra/state/local.json", "infra/verify/RESULTS.md",
+            "secrets.json", ".docker/config.json", "private.ppk", "debug.log.1", "backup.zip",
             "local.xfs", "node_modules/foo", ".venv/bin/python", "tools/__pycache__/x.pyc",
             "coverage/report", "build/main.o", ".idea/workspace.xml", ".DS_Store", "debug.log",
             "EduCode-Stage1.bundle", "frontend/qa/scene-A.webp", "frontend/qa/presentation.mp4",
@@ -23,6 +24,8 @@ class Hygiene(unittest.TestCase):
             "package-lock.json", "skills-lock.json", ".env.example", "backend/.env.test.example",
             "infra/educode.env", "infra/setup-egress.sh", "infra/verify/t11-sentry.sh",
             "tests/example.test.js", "tests/security-fixture.cjs", "tests/fixtures/data/input.json",
+            "tests/fixtures/example.sql", "tests/fixtures/example.zip", "tests/fixtures/preview-sample.pdf",
+            "tests/preview-sample.docx", "backend/migrations/example.sql",
             "frontend/qa/regression.test.cjs", "frontend/assets/logo1.webp", "docker/Dockerfile",
         ]
         with tempfile.TemporaryDirectory() as repo:

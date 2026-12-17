@@ -8,6 +8,8 @@ PATTERNS = [
     r"-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----",
     r"(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{40,}",
     r"AIza[0-9A-Za-z_-]{35}|GOCSPX-[0-9A-Za-z_-]{20,}|sk-(proj-)?[a-zA-Z0-9_-]{32,}",
+    r"glpat-[a-zA-Z0-9_-]{20,}|npm_[a-zA-Z0-9]{36,}|xox[baprs]-[a-zA-Z0-9-]{15,}",
+    r"sk_live_[a-zA-Z0-9]{16,}",
     r"eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}",
     r"https?://[^/@:[:space:]]+:[^/@[:space:]]+@",
     r"""(JWT_SECRET|EMAIL_PASS|[A-Z_]+_CLIENT_SECRET|API_KEY|_authToken)["']?[[:space:]]*[:=][[:space:]]*["']?[A-Za-z0-9_+/-]{8,}""",
