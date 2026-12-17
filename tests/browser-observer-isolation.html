@@ -1,0 +1,3 @@
+<!doctype html><title>Browser isolation check</title><p>No application scripts are loaded.</p>
+<iframe id="frame" srcdoc="<!doctype html><p>First empty document</p>"></iframe>
+<script>document.querySelector('iframe').onload=function(){if(!this.dataset.checked){this.dataset.checked='1';this.srcdoc='<!doctype html><p>Second empty document</p>';}};</script>

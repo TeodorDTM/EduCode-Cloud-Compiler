@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><title>Storage and terminal checks</title>
+<style>body{background:#101116;color:#eee;font:14px system-ui}iframe{width:100%;height:650px;border:0}</style>
+<pre id="results">Running…</pre><iframe id="app" src="/explorer.html"></iframe>
+<script>
+const frame=document.querySelector('iframe'), output=document.querySelector('pre');
+const wait=async(fn)=>{for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,100));}throw Error('Timeout');};
+const check=(value,label)=>{if(!value)throw Error(label);output.textContent+='\nPASS '+label;};
+(async()=>{
+ await wait(()=>frame.contentDocument.querySelector('[data-space="cloud"]'));
+ const w=frame.contentWindow,d=w.document;
+ await wait(()=>d.querySelector('#file-content').textContent.includes('empty'));
+ d.querySelector('[data-space="cloud"]').click();
+ await wait(()=>d.querySelector('#breadcrumbs').textContent==='Cloud');
+ check(d.querySelectorAll('.exp-space.active').length===1,'one selected section');
+ d.querySelector('#btn-upload').click();
+ check(d.querySelector('#upload-dest-path').textContent.includes('cloud'),'Cloud upload destination');
+ d.querySelector('#btn-cancel-upload').click();
+ await w.navigate('/home/student/cloud/Documents');
+ check(d.querySelector('#breadcrumbs').textContent==='Cloud/Documents','nested Cloud breadcrumbs');
+ d.querySelector('#btn-up').click();
+ await wait(()=>d.querySelector('#breadcrumbs').textContent==='Cloud');
+ check(d.querySelector('#btn-up').disabled,'parent navigation stops at section root');
+ d.querySelector('[data-space="workspace"]').click();
+ d.querySelector('#btn-back').click();
+ check(d.querySelector('[data-space="cloud"]').classList.contains('active'),'back across sections');
+ frame.src='/terminal.html';
+ await wait(()=>frame.contentDocument.querySelector('.term-panel.active .xterm-screen'));
+ const tw=frame.contentWindow;
+ tw.eval('tabs.get(activeId).term.write(Array.from({length:200},(_,i)=>"line "+i+"\\r\\n").join("")+"student@demo:~$ ")');
+ await new Promise(r=>setTimeout(r,500));
+ const panel=tw.document.querySelector('.term-panel.active'),screen=panel.querySelector('.xterm-screen');
+ const gap=panel.getBoundingClientRect().bottom-screen.getBoundingClientRect().bottom;
+ check(gap>=19,'terminal bottom gap after scrollback: '+Math.round(gap)+'px');
+ output.textContent+='\nALL CHECKS PASSED';
+})().catch(e=>output.textContent+='\nFAIL '+e.stack);
+</script>

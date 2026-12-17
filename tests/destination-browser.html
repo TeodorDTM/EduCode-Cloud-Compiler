@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><title>Destination browser checks</title>
+<style>body{background:#14151b;color:#eee;font:12px monospace}iframe{width:390px;height:740px;border:0}pre{white-space:pre-wrap}</style>
+<pre id="results">Running…</pre><iframe id="app" src="/home.html" title="Mobile project dialog"></iframe>
+<script>
+const frame=document.querySelector('iframe'), results=document.querySelector('pre');
+const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout');};
+const check=(ok,label)=>{if(!ok)throw Error(label);results.textContent+='\nPASS '+label;};
+(async()=>{
+ await wait(()=>frame.contentDocument.querySelector('.edu-select__trigger'));
+ const d=frame.contentDocument,w=frame.contentWindow,get=id=>d.getElementById(id),click=id=>get(id).click();
+ const ready=()=>wait(()=>get('destination-folders').getAttribute('aria-busy')==='false');
+ click('btn-new-project');click('btn-project-destination');await ready();
+ check(get('project-destination-value').textContent==='/home/student/workspace','Default destination remains Workspace');
+ const icon=d.querySelector('.edu-select__trigger img').getBoundingClientRect(), label=d.querySelector('.edu-select__trigger .edu-select__text').getBoundingClientRect();
+ check(Math.abs(icon.y+icon.height/2-label.y-label.height/2)<.5,'Language name and icon are centered');
+ const modal=d.querySelector('.modal-content'); check(modal.scrollWidth<=modal.clientWidth,'390px dialog has no horizontal overflow');
+ for(let i=0;i<3;i++){click('destination-up');await ready();}
+ check(get('destination-up').disabled,'Parent navigation stops at container root');
+ check(get('destination-use').disabled && get('destination-new-folder').disabled,'Read-only root cannot be selected or modified');
+ [...get('destination-folders').children].find(el=>el.textContent.includes('tmp')).click();await ready();
+ check(!get('destination-use').disabled,'Writable folder outside student can be selected');
+ click('destination-new-folder');
+ const folder='Browser_'+Date.now(); get('destination-folder-name').value=folder;
+ get('destination-folder-name').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ await wait(()=>get('destination-current-path').textContent.includes(folder));await ready();
+ check(get('modal-new-project').classList.contains('active'),'Enter creates folder without submitting project');
+ check(!get('destination-use').disabled,'New folder opens and becomes selectable');
+ click('destination-up');await ready();click('destination-new-folder');get('destination-folder-name').value=folder;click('destination-create-confirm');
+ await wait(()=>get('destination-status').textContent.includes('already exists'));
+ check(!get('destination-create-confirm').disabled,'Duplicate folder reports an error and permits retry');
+ click('destination-create-cancel');click('destination-cancel');
+ check(get('project-destination-value').textContent==='/home/student/workspace','Cancel preserves previously selected location');
+ click('btn-project-destination');await ready();click('destination-up');await ready();click('destination-use');
+ check(get('project-destination-value').textContent==='/home/student','Parent directory can be selected');
+ click('btn-cancel-modal');click('btn-new-project');
+ check(get('project-destination-value').textContent==='/home/student/workspace','Reopening form restores Workspace default');
+ click('btn-project-destination');await ready();click('destination-new-folder');
+ check(modal.scrollWidth<=modal.clientWidth,'New folder controls fit within mobile dialog');
+ results.textContent+='\nALL DESTINATION TESTS PASSED';
+})().catch(error=>results.textContent+='\nFAIL '+error.stack);
+</script>

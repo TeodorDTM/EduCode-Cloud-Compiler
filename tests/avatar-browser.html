@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>Navbar avatar regression</title>
+<style>body{background:#0e0f14;color:#eee;font:14px system-ui}#results{white-space:pre-wrap;padding:16px}.frames{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}iframe{width:100%;height:340px;border:1px solid #444}h2{font-size:13px}</style>
+<pre id="results">Running avatar checks…</pre><div class="frames" id="frames"></div>
+<script>
+(async()=>{
+    localStorage.setItem('educode_session',JSON.stringify({userId:999998,token:'fixture',name:'Test',prenume:'Avatar'}));
+    const results=document.getElementById('results'),frames={};
+    const ok=(value,message)=>{if(!value)throw Error(message);results.textContent+='\nPASS '+message;};
+    const wait=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timed out');};
+    for(const name of ['home','workspace','settings','terminal','explorer','profile']){
+        const wrapper=document.createElement('div'),label=document.createElement('h2'),frame=document.createElement('iframe');
+        label.textContent=name;wrapper.append(label,frame);document.getElementById('frames').append(wrapper);frames[name]=frame;
+        await new Promise(resolve=>{frame.onload=resolve;frame.src='/'+name+'.html';});
+        await wait(()=>frame.contentDocument.querySelector('.nav-avatar-text')?.textContent==='TA');
+    }
+    const style=frame=>{const a=frame.contentDocument.querySelector('.nav-avatar'),s=frame.contentWindow.getComputedStyle(a);return [s.width,s.height,s.borderRadius,s.borderWidth,s.outlineWidth,s.outlineOffset,s.fontSize,s.overflow,s.backgroundImage];};
+    const reference=JSON.stringify(style(frames.home));
+    for(const [name,frame] of Object.entries(frames)){
+        ok(JSON.stringify(style(frame))===reference,name+' matches the shared circular avatar');
+        ok(frame.contentDocument.querySelector('.nav-avatar').getAttribute('href')==='profile.html',name+' links to Profile');
+    }
+    const profile=frames.profile.contentDocument;
+    profile.getElementById('btn-edit-info').click();
+    profile.getElementById('edit-fname').value='New';profile.getElementById('edit-lname').value='User';
+    profile.getElementById('btn-save-info').click();
+    await wait(()=>Object.values(frames).every(frame=>frame.contentDocument.querySelector('.nav-avatar-text').textContent==='NU'));
+    ok(true,'Saving profile updates every open page immediately');
+    ok(new Set(Object.values(frames).map(frame=>style(frame).at(-1))).size===1,'Updated avatar color stays identical on all pages');
+    const workspace=frames.workspace;
+    await new Promise(resolve=>{workspace.onload=resolve;workspace.contentDocument.querySelector('.nav-avatar').click();});
+    await wait(()=>workspace.contentDocument.getElementById('profile-full-name')?.textContent==='New User');
+    ok(true,'Clicking the Workspace avatar opens the updated profile');
+    await new Promise(resolve=>{workspace.onload=resolve;workspace.src='/workspace.html';});
+    await wait(()=>workspace.contentDocument.querySelector('.nav-avatar-text')?.textContent==='NU');
+    ok(true,'Returning to Workspace retains the updated avatar');
+    results.textContent+='\nALL AVATAR TESTS PASSED';
+})().catch(e=>document.getElementById('results').textContent+='\nFAIL '+e.stack);
+</script>

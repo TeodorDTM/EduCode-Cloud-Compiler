@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset="utf-8">
+<base href="/">
+<title>Audio preview regression</title>
+<link rel="stylesheet" href="css/style_global.css">
+<link rel="stylesheet" href="css/style_workspace.css">
+<link rel="stylesheet" href="css/audio-preview.css">
+<style>body{display:block;overflow:auto;padding:24px}#results{white-space:pre-wrap;line-height:1.6}#content{max-width:900px}.start{padding:12px 18px}</style>
+<button class="start" id="start">Run audio checks</button>
+<pre id="results">Ready. The test track is muted.</pre>
+<div id="content" class="ws-preview-content"></div>
+<script src="js/audio-preview.js"></script>
+<script>
+const content = document.getElementById('content'), results = document.getElementById('results');
+function createWave() {
+    const rate = 22050, samples = rate * 20, bytes = new ArrayBuffer(44 + samples * 2), data = new DataView(bytes);
+    const ascii = (at, text) => { for (let i = 0; i < text.length; i++) data.setUint8(at+i,text.charCodeAt(i)); };
+    ascii(0,'RIFF'); data.setUint32(4,36+samples*2,true); ascii(8,'WAVE'); ascii(12,'fmt '); data.setUint32(16,16,true);
+    data.setUint16(20,1,true); data.setUint16(22,1,true); data.setUint32(24,rate,true); data.setUint32(28,rate*2,true);
+    data.setUint16(32,2,true); data.setUint16(34,16,true); ascii(36,'data'); data.setUint32(40,samples*2,true);
+    for (let sample = 0; sample < samples; sample++) data.setInt16(44+sample*2,sample < samples/2 ? 0 : Math.sin(sample/rate*440*2*Math.PI)*500*(.2+.8*Math.sin((sample/rate-10)*.9)**2),true);
+    return bytes;
+}
+const assert = (value,text) => { if (!value) throw Error(text); results.textContent += '\nPASS '+text; };
+const waitFor = async fn => { for (let n = 0; n < 250; n++) { if (fn()) return; await new Promise(r => setTimeout(r,40)); } throw Error('Timed out'); };
+const click = label => content.querySelector(`[aria-label="${label}"]`).click();
+document.getElementById('start').onclick = async () => {
+    document.getElementById('start').disabled = true; results.textContent = 'Running…';
+    const buffer = createWave(), controller = new AbortController(), viewState = {muted:true};
+    try {
+        const {audio} = renderAudioPreview(buffer,{content,signal:controller.signal,fileName:'silence-then-tone.wav',mimeType:'audio/wav',viewState});
+        // Playback request happens in the button's trusted activation.
+        click('Play');
+        await waitFor(() => Number.isFinite(audio.duration) && audio.currentTime > 0);
+        assert(Math.abs(audio.duration-20) < 0.1,'WAV metadata loads');
+        assert(!audio.paused && audio.currentTime > 0,'Play advances actual HTML audio playback');
+        assert(content.querySelector('.ws-audio-player').getBoundingClientRect().width > 280,'Player has usable width outside zoom stage');
+        await waitFor(() => content.querySelector('.ws-audio-waveform').dataset.ready === 'true');
+        assert(content.querySelector('.ws-audio-wave-note').hidden,'Real waveform decoding succeeds');
+        const canvas = content.querySelector('canvas'), ctx = canvas.getContext('2d');
+        const halfWidth = Math.floor(canvas.width/2), bandTop = Math.round(canvas.height*.2), bandHeight = Math.round(canvas.height*.2);
+        const count = data => data.reduce((sum,value,i)=>sum+(i%4===3&&value>0?1:0),0);
+        assert(count(ctx.getImageData(halfWidth,bandTop,halfWidth,bandHeight).data) > count(ctx.getImageData(0,bandTop,halfWidth,bandHeight).data)+100,'Waveform distinguishes actual silence from signal');
+        click('Pause'); assert(audio.paused,'Pause stops playback');
+        click('Zoom in waveform'); assert(viewState.zoom===1.5,'Waveform zoom button changes time scale');
+        const wave = content.querySelector('.ws-audio-waveform'), rect = wave.getBoundingClientRect();
+        const wheel = new WheelEvent('wheel',{ctrlKey:true,deltaY:-100,clientX:rect.left+rect.width/2,bubbles:true,cancelable:true}); wave.dispatchEvent(wheel);
+        assert(wheel.defaultPrevented && viewState.zoom>1.5,'Ctrl+scroll zooms waveform without browser zoom');
+        const startBeforePan = viewState.viewStart;
+        wave.dispatchEvent(new WheelEvent('wheel',{shiftKey:true,deltaY:100,bubbles:true,cancelable:true}));
+        assert(viewState.viewStart>startBeforePan,'Shift+scroll pans zoomed waveform');
+        click('Fit entire track'); assert(viewState.zoom===1 && viewState.viewStart===0,'Fit track restores entire waveform');
+        const seek = content.querySelector('[aria-label="Playback position"]'); seek.value = 12; seek.dispatchEvent(new Event('input'));
+        assert(Math.abs(audio.currentTime-12)<.1,'Seek slider sets playback position');
+        click('Back 10 seconds'); assert(Math.abs(audio.currentTime-2)<.1,'Back 10 seconds');
+        click('Forward 10 seconds'); assert(Math.abs(audio.currentTime-12)<.1,'Forward 10 seconds');
+        seek.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true})); assert(audio.currentTime===0,'Seek keyboard Home');
+        seek.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true})); assert(audio.currentTime===5,'Seek keyboard arrow moves 5 seconds');
+        const volume = content.querySelector('[aria-label="Volume"]'); volume.value=.45; volume.dispatchEvent(new Event('input'));
+        await waitFor(()=>!audio.muted && audio.volume===.45); assert(audio.volume===.45,'Volume control updates actual media volume');
+        await waitFor(()=>content.querySelector('[aria-label="Mute"]')); click('Mute'); await waitFor(()=>audio.muted); assert(audio.muted,'Mute toggles actual media');
+        const speed = content.querySelector('[aria-label="Playback speed"]'); speed.value=1.5; speed.dispatchEvent(new Event('change'));
+        assert(audio.playbackRate===1.5,'Playback speed updates actual media');
+        click('Loop playback'); assert(audio.loop,'Loop control');
+        click('Zoom in waveform');
+        content.querySelector('.ws-audio-player').dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
+        await waitFor(()=>!audio.paused); assert(!audio.paused,'Space shortcut plays');
+        controller.abort(); assert(audio.paused && !audio.getAttribute('src'),'Closing preview stops playback and clears source');
+        assert(viewState.time>=5 && viewState.volume===.45 && viewState.rate===1.5 && viewState.loop,'Tab state retains playback position and controls');
+        const nextController = new AbortController();
+        const restored = renderAudioPreview(buffer,{content,signal:nextController.signal,fileName:'restored.wav',mimeType:'audio/wav',viewState});
+        await waitFor(()=>Number.isFinite(restored.audio.duration));
+        assert(restored.audio.paused && Math.abs(restored.audio.currentTime-viewState.time)<.1,'Tab restore keeps position without autoplay');
+        assert(restored.audio.muted && restored.audio.volume===.45 && restored.audio.playbackRate===1.5 && restored.audio.loop,'Tab restore keeps volume, mute, speed and loop');
+        assert(content.querySelector('[aria-label="Waveform zoom"]').value==='150%','Tab restore keeps waveform zoom');
+        nextController.abort();
+        const brokenController = new AbortController();
+        const broken = renderAudioPreview(new TextEncoder().encode('not audio').buffer,{content,signal:brokenController.signal,fileName:'broken.mp3',mimeType:'audio/mpeg'});
+        await waitFor(()=>!!broken.audio.error);
+        assert(content.querySelector('[aria-label="Play"]').disabled && content.querySelector('[role="status"]').textContent.includes('damaged'),'Unsupported or damaged audio has explicit fallback');
+        brokenController.abort();
+        assert(renderAudioPreview(buffer,{content,signal:brokenController.signal,fileName:'cancelled.wav'})===undefined,'Already cancelled preview is not mounted');
+        results.textContent+='\nALL AUDIO TESTS PASSED';
+        renderAudioPreview(buffer,{content,signal:new AbortController().signal,fileName:'silence-then-tone.wav',mimeType:'audio/wav',viewState:{muted:true,time:12.5,volume:.5}});
+    } catch (error) { controller.abort(); results.textContent+='\nFAIL '+error.stack; }
+};
+</script>

@@ -111,3 +111,10 @@ logs/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Historical visual mock servers, unrelated to the browser regression pages
+/tests/explorer-design-server.js
+/tests/oauth-ui-server.js
+/tests/sidebar-transition-server.js
+# Old third-party paper contains contact details. Use tests/fixtures/preview-sample.pdf.
+/tests/preview-sample.pdf

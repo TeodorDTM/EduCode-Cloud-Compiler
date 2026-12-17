@@ -3,3 +3,7 @@ docker/*.py text eol=lf
 docker/package-egress/*.py text eol=lf
 docker/**/Dockerfile text eol=lf
 docker/Dockerfile text eol=lf
+infra/*.sh text eol=lf
+infra/verify/*.sh text eol=lf
+infra/educode.env text eol=lf
+tests/fixtures/*.pdf binary

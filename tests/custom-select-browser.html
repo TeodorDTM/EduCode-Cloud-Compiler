@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><base href="/"><title>Custom select regression</title>
+<link rel="stylesheet" href="css/style_global.css"><link rel="stylesheet" href="css/custom-select.css">
+<style>body{display:block;overflow:auto;padding:30px}form{max-width:360px}fieldset{border:0;padding:0}#results{white-space:pre-wrap;margin:24px 0;line-height:1.6}</style>
+<form id="fixture"><fieldset id="fields"><label for="language">Language</label><select id="language" required><option value="python" data-icon="assets/py.png">Python 3</option><option value="cpp" data-icon="assets/cpp.png">C++ (GCC)</option><option value="c" data-icon="assets/c.png">C (GCC)</option><option value="blocked" disabled>Unavailable</option></select><button type="button" id="outside">Next field</button></fieldset></form>
+<button type="button" id="run">Run custom select checks</button><pre id="results">Ready.</pre>
+<script src="js/custom-select.js"></script>
+<script>
+document.getElementById('run').onclick = async () => {
+    const results = document.getElementById('results'); results.textContent = 'Running…';
+    const assert = (ok, text) => { if (!ok) throw Error(text); results.textContent += '\nPASS ' + text; };
+    const tick = () => new Promise(resolve => setTimeout(resolve));
+    const key = (target, key) => { const event = new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}); target.dispatchEvent(event); return event; };
+    const select = document.getElementById('language'), form = document.getElementById('fixture'), fields = document.getElementById('fields');
+    const trigger = select.parentElement.querySelector('.edu-select__trigger'), menu = select.parentElement.querySelector('.edu-select__menu');
+    const api = EduSelect.enhance(select); let changes = 0, escaped = 0;
+    const onChange = () => changes++;
+    const onEscape = event => { if (event.key === 'Escape') escaped++; };
+    select.addEventListener('change',onChange); form.addEventListener('keydown',onEscape);
+    try {
+        assert(select.hidden && getComputedStyle(select).display === 'none','Native picker hidden');
+        assert(trigger.getAttribute('aria-label') === 'Language: Python 3','Accessible label and current value');
+        assert(trigger.querySelector('img').getAttribute('src') === 'assets/py.png','Local language icon used');
+        trigger.focus(); trigger.click();
+        assert(!menu.hidden && trigger.getAttribute('aria-expanded') === 'true','Custom list opens');
+        key(trigger,'ArrowDown'); key(trigger,'Enter');
+        assert(select.value === 'cpp' && changes === 1 && menu.hidden,'Keyboard selection updates native value and emits one change');
+        trigger.click(); key(trigger,'End'); key(trigger,' ');
+        assert(select.value === 'c' && changes === 2,'End key skips disabled options');
+        trigger.click(); key(trigger,'Escape');
+        assert(menu.hidden && escaped === 0 && document.activeElement === trigger,'Escape closes list without closing parent dialog');
+        trigger.click(); document.getElementById('outside').focus();
+        assert(menu.hidden,'Focus leaving picker closes list');
+        trigger.focus(); trigger.click(); key(trigger,'Tab');
+        assert(menu.hidden,'Tab dismisses list without trapping focus');
+        select.value = 'cpp'; select.dispatchEvent(new Event('change',{bubbles:true}));
+        assert(trigger.textContent.includes('C++'),'Existing native change handlers keep custom label in sync');
+        form.reset(); await tick();
+        assert(select.value === 'python' && trigger.textContent.includes('Python'),'Form reset restores custom value and icon');
+        fields.disabled = true; await tick();
+        assert(trigger.disabled && menu.hidden,'Disabled fieldset disables custom trigger');
+        fields.disabled = false; await tick();
+        assert(!trigger.disabled,'Reenabled fieldset reenables trigger');
+        const dynamic = new Option('Dynamic worksheet','dynamic'); select.add(dynamic); await tick();
+        assert(menu.querySelectorAll('[role=option]').length === 5,'Dynamic options synchronize');
+        dynamic.remove(); await tick();
+        const host = document.createElement('div'), child = document.createElement('select'), controller = new AbortController();
+        child.setAttribute('aria-label','Zoom level'); child.add(new Option('100%','100')); child.add(new Option('150%','150')); host.append(child); document.body.append(host);
+        const dynamicApi = EduSelect.enhance(child,{signal:controller.signal,compact:true});
+        const childTrigger = host.querySelector('.edu-select__trigger'), childMenu = host.querySelector('.edu-select__menu');
+        childTrigger.click(); const bounds = childMenu.getBoundingClientRect();
+        assert(bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight,'Menu stays inside viewport');
+        child.value = '150'; dynamicApi.sync();
+        assert(childTrigger.textContent.includes('150%'),'Programmatic preview zoom updates trigger');
+        controller.abort();
+        assert(!host.querySelector('.edu-select') && !child.hidden && !childMenu.isConnected,'Aborting preview removes open menu and restores select');
+        child.add(new Option('200%','200')); await tick();
+        assert(!host.querySelector('.edu-select'),'Disposed observer does not rebuild controls'); host.remove();
+        results.textContent += '\nALL CUSTOM SELECT TESTS PASSED';
+    } catch (error) { results.textContent += '\nFAIL '+error.stack; }
+    finally { select.removeEventListener('change',onChange); form.removeEventListener('keydown',onEscape); api.close(); }
+};
+</script>

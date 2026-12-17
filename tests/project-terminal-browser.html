@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8"><title>Project terminal regression</title>
+<style>body{background:#101116;color:#ddd;font:13px monospace}iframe{width:100%;height:680px;border:0}pre{white-space:pre-wrap}</style>
+<pre id="results">Running…</pre><iframe id="app"></iframe>
+<script>
+const result=document.querySelector('pre'),frame=document.querySelector('iframe');
+const check=(value,label)=>{if(!value)throw Error(label);result.textContent+='\nPASS '+label;};
+const wait=async fn=>{for(let i=0;i<300;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout');};
+const tick=()=>new Promise(r=>setTimeout(r,80));
+(async()=>{
+ const A='/home/student/workspace/A/main.py',B='/home/student/workspace/B/main.cpp',C='/tmp/Custom/src/helpers.py';
+ sessionStorage.removeItem('educode_workspace_v1_999999');sessionStorage.removeItem('educode_project_terminals_v1_999999');
+ sessionStorage.setItem('test-files',JSON.stringify({[A]:'print("A")',[B]:'int main() {return 0;}',[C]:'# helper',[A.replace('main.py','src/util.py')]:'# util'}));
+ frame.src='/workspace.html?file='+encodeURIComponent(A);
+ await wait(()=>frame.contentWindow.workspace?.ready && frame.contentDocument.querySelector('.ws-mini-tab.active'));
+ let w=frame.contentWindow,d=w.document;await tick();
+ const starters=()=>w.fixtureSockets.flatMap(s=>s.requests.filter(r=>r.name==='start-terminal-session'));
+ const active=()=>d.querySelector('.ws-mini-tab.active');
+ const visible=()=>[...d.querySelectorAll('.ws-mini-tab')].filter(t=>!t.hidden);
+ const socketFor=path=>w.fixtureSockets.find(s=>s.path===path);
+ check(starters().length===1 && starters()[0].data.token==='test-only','First shell sends authentication token');
+ check(starters()[0].data.projectPath==='/home/student/workspace/A','First shell starts in active project');
+ const firstId=active().getAttribute('aria-controls');
+ const a=socketFor('/home/student/workspace/A');a.push('\r\nA_HISTORY\r\n');await tick();
+ const b=await w.workspace.open(B);w.activateWorkspaceTab(b.id);await tick();
+ check(d.getElementById('ws-terminal-project').textContent==='B','Switching editor project switches terminal context');
+ check(visible().length===1 && socketFor('/home/student/workspace/B'),'B owns a separate shell');
+ w.activateWorkspaceTab(A);await tick();
+ check(active().getAttribute('aria-controls')===firstId && starters().length===2,'Returning to A reuses its shell');
+ check(d.querySelector('.ws-term-panel.active .xterm-rows').textContent.includes('A_HISTORY'),'A terminal buffer survives switching');
+ d.getElementById('btn-new-ws-term').click();await tick();
+ check(visible().length===2 && starters().at(-1).data.token==='test-only','Additional bash includes token and belongs to A');
+ const secondId=active().getAttribute('aria-controls');
+ const helper=await w.workspace.open(A.replace('main.py','src/util.py'));w.activateWorkspaceTab(helper.id);await tick();
+ check(active().getAttribute('aria-controls')===secondId,'Files in a project subfolder share its active shell');
+ w.activateWorkspaceTab(B);w.activateWorkspaceTab(A);await tick();
+ check(active().getAttribute('aria-controls')===secondId,'Each project remembers the last selected bash');
+ const custom=await w.workspace.open(C);w.activateWorkspaceTab(custom.id);await tick();
+ check(starters().at(-1).data.projectPath==='/tmp/Custom','Custom project uses registered root, not src subfolder');
+ for(let i=0;i<12;i++)w.activateWorkspaceTab(i%2?A:B);await tick();
+ check(starters().length===4,'Rapid tab switching does not spawn duplicate shells');
+ a.disconnect();a.connect();await tick();
+ check(a.requests.at(-1).data.after>0 && a.requests.at(-1).data.token==='test-only','Reconnect sends token and last parsed output sequence');
+ const before=JSON.parse(sessionStorage.getItem('educode_project_terminals_v1_999999'));
+ w.persistWorkspace();frame.src='/workspace.html';
+ await wait(()=>frame.contentDocument!==d && frame.contentWindow.workspace?.ready);w=frame.contentWindow;d=w.document;await tick();
+ check(d.querySelector('.ws-mini-tab.active').getAttribute('aria-controls')===secondId,'Refresh restores active project shell identity');
+ check(starters().every(r=>r.data.token==='test-only'),'Restored shells authenticate');
+ const closed=active().getAttribute('aria-controls').slice(6);active().querySelector('button').click();await tick();
+ check(w.fixtureSockets.some(s=>s.requests.some(r=>r.name==='close-terminal-session' && r.data.terminalId===closed && r.data.token==='test-only')),'Closing bash sends authenticated close for only that shell');
+ check(visible().length===1,'Closing an extra shell preserves the other shell');
+ const old=active().getAttribute('aria-controls');active().querySelector('button').click();await tick();
+ check(visible().length===1 && active().getAttribute('aria-controls')!==old,'Closing last shell creates a usable replacement');
+ result.textContent+='\nALL PROJECT TERMINAL TESTS PASSED';
+})().catch(error=>result.textContent+='\nFAIL '+error.stack);
+</script>
