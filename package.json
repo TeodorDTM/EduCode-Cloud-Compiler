@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test tests/build-diagnostics.test.js tests/workspace-tab-order.test.js tests/workspace-state.test.js tests/terminal-sessions.test.js tests/code-completion.test.js tests/language-server.test.js tests/semantic-editor.test.js",
+    "test": "node --test tests/sandbox-verification.test.js tests/build-diagnostics.test.js tests/workspace-tab-order.test.js tests/workspace-state.test.js tests/terminal-sessions.test.js tests/code-completion.test.js tests/language-server.test.js tests/semantic-editor.test.js",
+    "test:sandbox": "node --test tests/sandbox-verification.test.js && python3 -IB infra/verify/test_sandbox_host.py",
     "test:language": "node --test tests/language-server.test.js tests/semantic-editor.test.js tests/language-server-socket.test.js tests/language-server-docker.test.js",
     "test:docker": "node --test tests/build-diagnostics-docker.test.js tests/docker-files.test.js",
     "test:browser": "node tests/browser-server.js"

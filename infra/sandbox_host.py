@@ -118,10 +118,12 @@ def read_docker(cid, nid):
 def filter_traffic(network):
     import egress
     egress.check_bridge(network)
-    egress.active(ops.dns_servers(), network["Id"])
+    servers = ops.dns_servers()
+    egress.active(servers, network["Id"])
+    return servers
 
 
-def verify(student, reply):
+def verify(student, reply, *, bootstrap=False):
     d = student.data
     reply["failure"] = "metadata"
     require(d and d["phase"] == "ready" and d["id"] == student.sid)
@@ -142,7 +144,7 @@ def verify(student, reply):
     reply["failure"] = "init"
     check_init(Path(container["GraphDriver"]["Data"]["UpperDir"]))
     reply["failure"] = "egress"
-    filter_traffic(network)
+    servers = filter_traffic(network)
     state = container["State"]
     live = state["Running"]
     require(type(live) is bool and live == (state["Status"] == "running"))
@@ -151,10 +153,13 @@ def verify(student, reply):
         cgroups(d["container"], state["Pid"])
         reply["failure"] = "sentry"
         probe(d["container"], state["Pid"])
-    return dict(v=1, verified=True, student=student.sid, container=d["container"], network=d["network"],
+    result = dict(v=1, verified=True, student=student.sid, container=d["container"], network=d["network"],
                 instance=d["instance"], image=d["image"], initialPlan=d["original"], sys=d["sys"],
                 root=str(ops.ROOT), pid=state["Pid"], started=state["StartedAt"], status=state["Status"],
                 sentry=live)
+    if bootstrap and live:
+        result.update(dns=servers, dnsScript=ops.GUEST_DNS)
+    return result
 
 
 def parse(line):
@@ -162,7 +167,7 @@ def parse(line):
     payload = json.loads(line)
     require(type(payload) is list and len(payload) == 2)
     action, sid = payload
-    require(action in ("prepare", "check", "delete") and type(sid) is str and
+    require(action in ("prepare", "check", "live", "delete") and type(sid) is str and
             re.fullmatch(r"[1-9][0-9]{0,31}", sid))
     return action, sid
 
@@ -182,7 +187,7 @@ def evidence(action, sid, locks, reply):
     reply["failure"] = "storage"
     locks.enter_context(locked(os.environ["EDUCODE_LOCK"], fcntl.LOCK_SH, create=True))
     ops.safe_dir(ops.STUDENTS, private=True)
-    locks.enter_context(locked(ops.STUDENTS, fcntl.LOCK_SH if action == "check" else fcntl.LOCK_EX))
+    locks.enter_context(locked(ops.STUDENTS, fcntl.LOCK_SH if action in ("check", "live") else fcntl.LOCK_EX))
     student = ops.Student(sid)
     if student.data:
         cid = student.data.get("container")
@@ -213,7 +218,7 @@ def evidence(action, sid, locks, reply):
     # Serialize backend requests per account while allowing parallel verified
     # execs across students. Administrative changes need the parent EX lock.
     locks.enter_context(locked(student.base, fcntl.LOCK_EX))
-    return verify(student, reply)
+    return verify(student, reply, bootstrap=action == "live")
 
 
 class Request(socketserver.StreamRequestHandler):

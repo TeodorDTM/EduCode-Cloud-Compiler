@@ -1,6 +1,8 @@
 'use strict';
 const Docker = require('dockerode');
 const {isDeepStrictEqual:same} = require('node:util');
+const {finished} = require('node:stream/promises');
+const {isIPv4} = require('node:net');
 const {account,fullId,validProof,failedChecks} = require('./sandboxPolicy');
 const {isDeleting,removeAccountContainers} = require('./accountDeletion');
 
@@ -21,8 +23,33 @@ const hostFailures = new Set(['storage','runtime','metadata','provision','quota'
     'cgroup','sentry','init','inspect','timeout','legacy','host']);
 const generation = p => [p.container,p.instance,p.network,p.pid,p.started];
 
+// Reuse the operator's DNS initializer only after the live check. Its output
+// is discarded and can never serve as evidence of isolation or filtering.
+function dnsSpec(p) {
+    if (!Array.isArray(p.dns) || !p.dns.length || p.dns.length > 3 || !p.dns.every(isIPv4) ||
+        typeof p.dnsScript !== 'string' || !p.dnsScript || p.dnsScript.length > 4096) throw new SandboxError();
+    return {Cmd:['sudo','-n','python3','-ISB','-c',p.dnsScript,'/etc/resolv.conf',...p.dns],
+        WorkingDir:'/',AttachStdout:true,AttachStderr:true};
+}
+
 function createRuntime(docker,host,audit,timeoutMs = 10000) {
     const streams = new WeakMap();
+
+    // On verifier outage, resolve for emergency stop only. Never use a
+    // name-based lookup to authorize a start, an exec, or terminal reattachment.
+    async function stopTarget(student) {
+        const d = deadline(1000);
+        try {
+            const name = 'edu_' + student;
+            const info = await d.wait(docker.getContainer(name).inspect({abortSignal:d.signal}));
+            const labels = info?.Config?.Labels;
+            if (info?.Name === '/' + name && fullId(info.Id) &&
+                labels?.['educode.student'] === student && labels['educode.managed'] === 'true' &&
+                /^[0-9a-f]{32}$/.test(labels['educode.instance'])) return info.Id;
+        } catch { /* No reliably identified target. */ }
+        finally {d.clear();}
+        return null;
+    }
 
     async function quarantine(id) {
         const d = deadline(1500);
@@ -47,7 +74,8 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
             if (!student) throw new SandboxError();
             current();
             stage = 'host';
-            const action = operation === 'open' && request.expected == null ? 'prepare' : 'check';
+            const action = operation === 'open' && request.expected == null ? 'prepare' :
+                operation === 'live' ? 'live' : 'check';
             lease = await d.wait(host.acquire(action,student,abortSignal));
             const p = lease.proof;
             if (p?.student === student && fullId(p.container)) container = p.container;
@@ -69,19 +97,30 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                 return [info.HostConfig,info.Config,info.RestartCount,info.NetworkSettings.Networks];
             }
             const before = await inspect();
+            async function recheck() {
+                const after = await inspect();
+                stage = 'changed';
+                if (!same(before,after)) throw new SandboxError();
+                current();
+            }
             let response;
             if (p.status !== 'running') {
                 stage = 'not_running';
                 if (operation !== 'open') throw new SandboxError();
+                await recheck();
                 stage = 'start';
                 await d.wait(target.start({abortSignal}));
                 response = {container,started:true};
-            } else if (operation === 'open' || operation === 'live') {
+            } else if (operation === 'open') {
                 response = {container,started:false};
             } else if (operation === 'attach') {
                 stage = 'terminal_generation';
                 if (!same(streams.get(request.stream),generation(p)) || request.stream.destroyed) throw new SandboxError();
-            } else if (operation === 'exec') {
+            } else if (operation === 'exec' || operation === 'live') {
+                if (operation === 'live') {
+                    stage = 'dns';
+                    request.spec = dnsSpec(p);
+                }
                 stage = 'exec_create';
                 const {Cmd,WorkingDir,Env,AttachStdin,AttachStdout,AttachStderr,Tty} = request.spec;
                 const exec = await d.wait(target.exec({User:'student',Cmd,WorkingDir,Env,AttachStdin,
@@ -93,13 +132,22 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                     throw new SandboxError();
                 // Docker creates and starts execs separately. Check the same
                 // generation and effective profile again at the actual launch.
-                const after = await inspect();
-                stage = 'changed';
-                if (!same(before,after)) throw new SandboxError();
-                current();
+                await recheck();
                 stage = 'exec_start';
                 const stream = await d.wait(exec.start({...request.options,abortSignal}));
                 if (typeof stream?.on !== 'function' || stream.destroyed) throw new SandboxError();
+                if (operation === 'live') {
+                    stage = 'dns';
+                    try {
+                        stream.resume();
+                        await d.wait(finished(stream,{writable:false}));
+                        const status = await d.wait(exec.inspect({abortSignal}));
+                        if (status?.ID !== exec.id || status.ContainerID !== container ||
+                            status.Running !== false || ![0,10].includes(status.ExitCode)) throw new SandboxError();
+                    } finally {stream.destroy();}
+                    result = 'allow';
+                    return;
+                }
                 streams.set(stream,generation(p));
                 response = {stream,inspect:async()=>{
                     const check = deadline(timeoutMs);
@@ -116,9 +164,10 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
             return response;
         } catch {
             if (!failed.length) failed = [abortSignal.aborted ? 'timeout' : stage];
-            // Only a private host binding authorizes a stop. A name alone
-            // could address an unrelated container after a rename/recreate.
+            if (!container && operation === 'live') container = request.expected;
+            if (!container && student && stage === 'host') container = await stopTarget(student);
             if (container) stop = await quarantine(container);
+            else stop = 'unidentified';
             throw new SandboxError();
         } finally {
             d.clear();

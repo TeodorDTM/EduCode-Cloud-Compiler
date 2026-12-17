@@ -162,7 +162,7 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
     const expected = {python:'.py', cpp:'.cpp', c:'.c'}[lang];
     if (!expected || posix.extname(filePath) !== expected) throw new Error('Unsupported executable file');
     if (!requestedPath) await writeWorkspaceFile(userId, filePath, code);
-    else await readWorkspaceFile(userId, filePath); // reject symlinks/non-text/non-files
+    // checkSyntaxInContainer validates and reads the saved file before the build.
     const workPath = posix.dirname(filePath);
     // Use the same build as Debug, then execute only a successful artifact.
     const artifact = lang === 'python' ? null : '/tmp/educode-run-' + require('node:crypto').randomUUID();

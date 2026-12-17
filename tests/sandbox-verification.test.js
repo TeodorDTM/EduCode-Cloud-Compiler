@@ -42,7 +42,7 @@ function fixture(status = 'running', timeout = 1000) {
             calls.push([action,id]);
             const state = info.State;
             return {proof:{status:state.Status,started:state.StartedAt,
-                pid:state.Pid, sentry:state.Running, ...proof},release(){calls.push(['release']);}};
+                pid:state.Pid, sentry:state.Running, dns:['1.1.1.1'],dnsScript:'pass', ...proof},release(){calls.push(['release']);}};
         },
         async inspect() { return structuredClone(info); },
         async start() { running(); },
@@ -64,6 +64,7 @@ function fixture(status = 'running', timeout = 1000) {
                         async start() {
                             calls.push(['launch',id]);await mocks.launch();
                             const stream = new PassThrough();
+                            if (spec.Cmd[0]==='sudo') stream.end();
                             streams.push(stream);
                             return stream;
                         }};
@@ -86,12 +87,13 @@ for (const status of ['created','exited','running']) {
         assert.equal(f.count('prepare'),1);
         if (status!=='running') {
             assert.ok(f.calls.findIndex(([op])=>op==='inspect') < f.calls.findIndex(([op])=>op==='start'));
-            assert.equal(f.count('check'),1);
+            assert.equal(f.count('live'),1);
+            assert.equal(f.calls.find(([key])=>key==='exec')[2][0],'sudo');
         }
         await f.runtime.run(7,command);
-        assert.equal(f.count('exec'),1);
-        assert.equal(f.count('launch'),1);
-        assert.equal(f.count('release'),f.count('prepare')+f.count('check'));
+        assert.equal(f.count('exec'),status==='running'?1:2);
+        assert.equal(f.count('launch'),f.count('exec'));
+        assert.equal(f.count('release'),f.count('prepare')+f.count('check')+f.count('live'));
         assert.ok(f.audit.length>=2);
         for (const row of f.audit) {
             assert.equal(row.student,'7');assert.equal(row.container,cid);
@@ -159,7 +161,14 @@ const mutations = {
     storage: f=>delete f.host.StorageOpt,
     logs: f=>f.host.LogConfig.Type='json-file',
     proof: f=>delete f.proof.verified,
-    paused: f=>f.info.State.Paused=true
+    paused: f=>f.info.State.Paused=true,
+    dns: f=>f.host.Dns=['127.0.0.1'],
+    ambiguous: f=>f.proof.failure='quota',
+    ipcmissing: f=>f.host.IpcMode='',
+    malformedTimestamp: f=>f.info.State.StartedAt='1',
+    orphanedNetwork: f=>delete f.network.Containers,
+    missingBindings: f=>delete f.host.Mounts,
+    injectedHosts: f=>f.host.ExtraHosts=['host:host-gateway']
 };
 for (const key of ['PidMode','IpcMode','UTSMode','UsernsMode','CgroupnsMode']) {
     mutations[key]=f=>f.host[key]='host';
@@ -250,14 +259,14 @@ test('delayed inspect completion cannot start a container after timeout',async()
 test('all backend Docker start/exec calls stay inside the verifier',()=>{
     const root=path.join(__dirname,'../backend');
     const files=fs.readdirSync(root,{recursive:true}).filter(file=>/\.(?:[cm]?[jt]s|py|sh)$/.test(file));
-    const bypass=/(?:\.\s*(?:exec|start|attach|restart|unpause|runContainer|createContainer|getContainer)\s*\(|\[\s*['"](?:exec|start|attach|restart)['"]\s*\]|dockerode|docker-modem|docker\.sock|\/containers\/|\/exec\/|docker\s+(?:exec|start|run|restart|attach)\b)/g;
+    const bypass=/(?:\.\s*(?:exec|start|attach|restart|unpause|runContainer|createContainer|getContainer)\s*\(|\[\s*['"](?:exec|start|attach|restart)['"]\s*\]|dockerode|docker-modem|docker\.sock|child_process|docker\s*\.\s*(?:run|createService)\s*\(|['"]docker['"]|\/containers\/|\/exec\/|docker\s+(?:exec|start|run|restart|attach)\b)/g;
     for(const file of files) {
         const code=fs.readFileSync(path.join(root,file),'utf8');
         if(file==='services/containerRuntime.js') {
             const dispatch=code.match(/async function ensureSandboxVerified\b[^]*?\n    \}/)?.[0];
             assert.ok(dispatch);
             assert.deepEqual(dispatch.match(/\.(?:exec|start)\(/g),['.start(','.exec(','.start(']);
-            assert.doesNotMatch(code.replace(dispatch,''),/\.(?:exec|start|attach|restart|unpause)\s*\(/);
+            assert.doesNotMatch(code.replace(dispatch,''),/\.\s*(?:exec|start|attach|restart|unpause|run|createContainer)\s*\(|\[\s*['"](?:exec|start|attach|restart)['"]\s*\]|child_process/);
         } else {
             const allowed={'services/accountDeletion.js':['.getContainer('],
                 'services/languageServer.js':['.start('],'services/terminalSessions.js':['.start('],
@@ -327,4 +336,120 @@ test('production emits safe errors for terminal and Run, then finishes Run',asyn
     assert.equal(events[1][0],'run-output');
     assert.ok(events[1][1].text.includes(refused.message));
     assert.equal(events[2][0],'run-finished');
+});
+
+test('only the static image init runs before live verification',()=>{
+    const image=fs.readFileSync(path.join(__dirname,'../docker/Dockerfile'),'utf8');
+    assert.match(image,/-static\b.*-o \/educode-init\b/);
+    assert.match(image,/^CMD \["\/educode-init"\]$/m);
+    assert.doesNotMatch(image,/^(ENTRYPOINT|HEALTHCHECK) /m);
+});
+
+test('loss of the host verifier immediately after start stops the pinned ID',async()=>{
+    const f=fixture('created');
+    const acquire=f.mocks.acquire;
+    f.mocks.acquire=(action,id)=>action==='prepare'?acquire(action,id):Promise.reject(Error('offline'));
+    await assert.rejects(f.runtime.open(7),refused);
+    assert.equal(f.count('stop'),1);
+    assert.equal(f.audit.at(-1).container,cid);
+    assert.equal(f.count('exec'),0);
+});
+
+test('missing or malformed capability/security evidence is not a default',async()=>{
+    for(const key of ['CapDrop','CapAdd','SecurityOpt']) {
+        for(const value of [undefined,{}]) {
+            const f=fixture('created');
+            f.host[key]=value;
+            await assert.rejects(f.runtime.open(7),refused);
+            assert.equal(f.count('start'),0);
+        }
+    }
+});
+
+test('no environment switch disables a verification failure',async()=>{
+    const code=fs.readFileSync(require.resolve('../backend/services/containerRuntime'),'utf8');
+    assert.doesNotMatch(code,/process\.env/);
+    const f=fixture('running');
+    f.proof.sentry=false;
+    await assert.rejects(f.runtime.run(7,command),refused);
+    assert.equal(f.count('exec'),0);
+    assert.equal(f.count('stop'),1);
+});
+
+test('a stale detached terminal cannot attach to a recreated instance',async()=>{
+    const f=fixture();
+    const {stream}=await f.runtime.run(7,command);
+    f.proof.instance='d'.repeat(32);
+    f.config.Labels['educode.instance']=f.proof.instance;
+    f.network.Labels['educode.instance']=f.proof.instance;
+    await assert.rejects(f.runtime.reattach(7,stream),refused);
+    assert.deepEqual(f.audit.at(-1).failedChecks,['terminal_generation']);
+});
+
+test('unconfirmed DNS bootstrap never launches a guest helper', async()=>{
+    const f=fixture('created');
+    f.proof.dns=['some-host'];
+    await assert.rejects(f.runtime.open(7),refused);
+    assert.equal(f.count('launch'),0);
+    assert.equal(f.count('stop'),1);
+});
+
+test('config drift after preflight is rechecked at start dispatch',async()=>{
+    const f=fixture('created');
+    f.mocks.inspect=async()=>{
+        const snapshot=structuredClone(f.info);
+        f.host.Memory=0;
+        return snapshot;
+    };
+    await assert.rejects(f.runtime.open(7),refused);
+    assert.equal(f.count('start'),0);
+    assert.equal(f.count('exec'),0);
+});
+
+test('a successful build cannot authorize Run after a policy change',async t=>{
+    const {runtime}=require('../backend/services/containerRuntime');
+    const service=require('../backend/services/dockerService');
+    const f=fixture();
+    const events=[];
+    t.mock.method(runtime,'run',f.runtime.run);
+    t.mock.method(runtime,'demux',(stream,stdout)=>{
+        stream.resume();
+        setImmediate(()=>{
+            stdout.write(Buffer.from('{"success":true,"content":"print(1)"}'));
+            stream.end();
+        });
+    });
+    await assert.rejects(service.runCodeInteractive(7,'Test',null,'python',{
+        emit(name){events.push(name);if(name==='run-build') f.host.Runtime='runc';}
+    },'/home/student/workspace/Test/main.py'),refused);
+    assert.ok(events.includes('run-build'));
+    assert.equal(f.count('launch'),2);
+    assert.equal(f.count('check'),3);
+    assert.equal(f.count('stop'),1);
+});
+
+test('host protocol rejects oversized, truncated and malformed replies',async t=>{
+    const net=require('node:net');
+    const host=require('../backend/services/sandboxHost');
+    const {EventEmitter}=require('node:events');
+    let next;
+    t.mock.method(net,'createConnection',opts=>{
+        assert.equal(opts.path,'/run/educode-verify.sock');
+        const socket=new EventEmitter();
+        socket.setEncoding=()=>{};
+        socket.destroy=()=>{socket.destroyed=true;};
+        socket.write=data=>{
+            assert.equal(data,'["check","7"]\n');
+            for (const piece of next) socket.emit('data',piece);
+            if(!next.join('').includes('\n'))socket.emit('close');
+        };
+        return socket;
+    });
+    for (next of [['bad\n'],['{"ok":1}'],['x'.repeat(9000)],['{}\n{}\n']])
+        await assert.rejects(host.acquire('check','7'));
+    next=['{"v":','1}\n'];
+    const lease=await host.acquire('check','7');
+    assert.deepEqual(lease.proof,{v:1});
+    lease.release();
+    assert.equal(lease.closed,true);
 });
