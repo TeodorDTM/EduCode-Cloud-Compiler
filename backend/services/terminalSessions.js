@@ -1,5 +1,6 @@
 // Detached shells survive page navigation; snapshots live in sessionStorage.
 // Numbered output lets a restored snapshot replay only output it has not parsed.
+const { SandboxError } = require('./containerRuntime');
 const { StringDecoder } = require('node:string_decoder');
 const { WORKSPACE_ROOT, validateProjectDirectory } = require('./projectDirectories');
 class TerminalSessions {
@@ -34,7 +35,13 @@ class TerminalSessions {
                     for (const client of entry.sockets) client.emit('terminal-data', packet);
                 });
                 const ended = () => { if (this.sessions.get(key) === entry) this.close(key); };
-                stream.on('error', ended);
+                stream.on('error', error => {
+                    if (error instanceof SandboxError) {
+                        for (const client of entry.sockets)
+                            client.emit('terminal-output','\r\n[EduCode] ' + error.message + '\r\n');
+                    }
+                    ended();
+                });
                 stream.on('end', ended);
                 stream.on('close', ended);
             })();

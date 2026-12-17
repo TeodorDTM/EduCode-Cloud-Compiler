@@ -9,12 +9,18 @@ function deadline(ms, parent) {
     const controller = new AbortController();
     const timer = setTimeout(()=>controller.abort(),ms);
     const signal = parent ? AbortSignal.any([controller.signal,parent]) : controller.signal;
-    const timeout = new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(new SandboxError()),{once:true}));
-    return {signal, wait:request=>Promise.race([request,timeout]), clear:()=>clearTimeout(timer)};
+    let fail;
+    const timeout = new Promise((_,reject)=>{fail=()=>reject(new SandboxError());});
+    signal.addEventListener('abort',fail,{once:true});
+    return {
+        signal,
+        wait:request=>Promise.race([request,timeout]),
+        clear(){clearTimeout(timer);signal.removeEventListener('abort',fail);}
+    };
 }
 
 const hostFailures = new Set(['storage','runtime','metadata','provision','quota','egress',
-    'cgroup','sentry','init','inspect','timeout','legacy','host']);
+    'cgroup','sentry','init','inspect','identity','timeout','legacy','host']);
 const generation = p => [p.container,p.instance,p.network,p.pid,p.started];
 
 // Reuse the operator's DNS initializer only after the live check. Its output
@@ -78,8 +84,6 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                 throw new SandboxError();
             }
             container = p.container;
-            stage = 'binding';
-            if (request.expected != null && request.expected !== container) throw new SandboxError();
             const target = docker.getContainer(container);
             const network = docker.getNetwork(p.network);
             let matched=false;
@@ -96,7 +100,15 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                 current();
                 return [info.HostConfig,info.Config,info.RestartCount,info.NetworkSettings.Networks];
             }
+            // Don't inspect a replacement supplied by a second, inconsistent
+            // post-start proof. Cleanup must stay pinned to the original.
+            if (operation==='live' && request.expected!==container) {
+                stage='binding';
+                throw new SandboxError();
+            }
             const before = await inspect();
+            stage='binding';
+            if (request.expected!=null && request.expected!==container) throw new SandboxError();
             async function recheck() {
                 const after = await inspect();
                 stage = 'changed';

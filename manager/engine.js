@@ -20,7 +20,8 @@ function request(method,path,signal,body,upgrade=false) {
             resolve(socket);
         });
         req.on('response',res=>{
-            if (upgrade || ![200,201,204].includes(res.statusCode)) {
+            const expected=method==='GET'?200:body?201:204;
+            if (upgrade || res.statusCode!==expected) {
                 res.destroy();
                 return reject(Object.assign(Error('Engine refused'),{statusCode:res.statusCode}));
             }

@@ -193,15 +193,21 @@ test('all fixed jobs including Explorer, clangd, diagnostics and installation cr
         {op:'build',path,lang:'python',size:0},{op:'build',path:'/a.cpp',lang:'cpp',artifact:id},
         {op:'run',path:'/a.cpp',lang:'cpp',artifact:id},{op:'install'}
     ];
+    guest(f,()=>{});
     for (const job of jobs) {
-        const {stream}=await f.client.run(7,job);
+        const {stream,inspect}=await f.client.run(7,job);
+        const ended=once(stream,'end');
+        stream.resume();
+        f.streams.at(-1).push(null);
+        await ended;
+        assert.equal((await inspect()).ExitCode,0);
         stream.destroy();
         await wait();
     }
     assert.equal(f.count('launch'),jobs.length);
     assert.equal(f.count('check'),jobs.length);
     assert.equal(f.audit.length,jobs.length);
-    assert.ok(f.audit.every(e=>e.student==='7' && e.operation && e.result && Number.isFinite(Date.parse(e.timestamp))));
+    assert.ok(f.audit.every(e=>e.student==='7' && e.operation && e.result==='allow' && Number.isFinite(Date.parse(e.timestamp))));
 });
 test('stalled and excessive output tear down only their stream, then release capacity',async()=>{
     for (const stalled of [true,false]) {
@@ -216,4 +222,67 @@ test('stalled and excessive output tear down only their stream, then release cap
         assert.equal(f.streams[0].destroyed,true);
         assert.equal(await f.client.open(7),cid);
     }
+});
+
+test('slow readers bound buffered terminal output and later receive all bytes',async()=>{
+    const f=harness({streamMs:3000});
+    const {stream}=await f.client.run(7,{op:'terminal',path:'/tmp'});
+    const raw=f.streams[0];
+    const chunk=Buffer.alloc(65536,0x71);
+    let writes=0;
+    function produce() {
+        while (writes<64) {
+            writes++;
+            if (!raw.write(chunk)) return raw.once('drain',produce);
+        }
+        raw.end();
+    }
+    produce();
+    for(let i=0;i<20;i++) await wait();
+    assert.ok(writes<64);
+    let received=0;
+    for await (const data of stream) received+=data.length;
+    assert.equal(received,64*chunk.length);
+    assert.equal(f.audit.at(-1).result,'allow');
+});
+
+test('disconnect during verification cancels launch and keeps the slot until cleanup',async()=>{
+    const f=harness({maxActive:1});
+    let stop;
+    f.mocks.stop=()=>new Promise(resolve=>{stop=resolve;});
+    f.mocks.inspect=()=>new Promise(()=>{});
+    const socket=f.connect();
+    socket.write(JSON.stringify({student:'7',op:'terminal',path:'/tmp'})+'\n');
+    await wait();
+    socket.destroy();
+    await wait();await wait();
+    assert.equal(f.count('stop'),1);
+    try {
+        await deny(f,{student:'7',op:'open'},'BUSY');
+    } finally {stop();}
+    await wait();
+    assert.equal(f.count('launch'),0);
+});
+
+test('a stream that loses its manager reports the outage before closing the terminal',async t=>{
+    const f=harness();
+    const TerminalSessions=require('../backend/services/terminalSessions');
+    const events=[];
+    const sessions=new TerminalSessions(async()=> (await f.client.run(7,{op:'terminal',path:'/tmp'})).stream);
+    const handle=await sessions.attach(7,'shell',0,{emit:(...args)=>events.push(args)});
+    const error=once(handle.entry.stream,'error');
+    handle.entry.stream.destroy(new (require('../shared/protocol').SandboxError)('MANAGER_UNAVAILABLE'));
+    await error;
+    assert.match(events.find(([name])=>name==='terminal-output')?.[1]||'',/indisponibil/);
+    assert.equal(sessions.sessions.size,0);
+});
+test('cold login double-checks Sentry, then verifies each subsequent exec through the client',async()=>{
+    const f=harness({status:'created'});
+    assert.equal(await f.client.open(7),cid);
+    assert.equal(f.count('live'),1);
+    assert.equal(f.count('launch'),1);
+    f.proof.sentry=false;
+    await assert.rejects(f.client.run(7,{op:'init',expected:cid}),{code:'SANDBOX_UNVERIFIED'});
+    assert.equal(f.count('launch'),1);
+    assert.equal(f.count('stop'),1);
 });

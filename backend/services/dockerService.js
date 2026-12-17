@@ -100,6 +100,7 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
     const artifact = lang === 'python' ? null : require('node:crypto').randomUUID();
     const build = await checkSyntaxInContainer(userId, projectName, null, lang, filePath, {report:true, artifact});
     const errorCount = build.exitCode === 0 ? 0 : Math.max(1, (build.output.match(/(?:fatal )?error:|[A-Za-z]*Error:/gi) || []).length);
+    if (socket.connected===false) return null;
     socket.emit('run-build', {...build, errorCount});
     if (build.output) socket.emit('run-output', {type:'stderr',text:build.output});
     if (build.exitCode !== 0) { socket.emit('run-finished', {exitCode:build.exitCode}); return null; }

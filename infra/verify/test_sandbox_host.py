@@ -335,7 +335,9 @@ class Host(unittest.TestCase):
             home=2147483648, sys=536870912, home_inodes=500000, sys_inodes=200000)
         self.info = dict(Id=CID, Image=self.student.data["image"], GraphDriver=dict(Data=dict(UpperDir="/test")),
                          State=dict(Status="running", Running=True, Pid=42, StartedAt="time"))
-        self.net = dict(Id=NID)
+        labels = {"educode.student": "7", "educode.instance": "a"*32, "educode.managed": "true"}
+        self.info.update(Name="/edu_7", Config={"Labels": dict(labels, **{"educode.plan": "free"})})
+        self.net = dict(Id=NID, Name="educode-user-7", Labels=labels)
         self.mocked = {}
         for module, name, value in [
             (host, "read_docker", (self.info, self.net)), (host, "check_init", None),
@@ -401,6 +403,13 @@ class Host(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.evidence("prepare")
         self.managed.assert_not_called()
+
+    def test_foreign_labels_do_not_produce_even_partial_proof(self):
+        for labels in [self.net["Labels"], self.info["Config"]["Labels"]]:
+            for key in ("educode.student", "educode.instance", "educode.managed"):
+                with self.subTest(key=key), patch.dict(labels, {key:"other"}), self.assertRaises(ValueError):
+                    self.verify()
+        self.mocked["probe"].assert_not_called()
 
     def test_initial_and_current_plan_distinct(self):
         result = self.verify()

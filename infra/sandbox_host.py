@@ -207,6 +207,12 @@ def verify(student, reply, *, bootstrap=False):
     container, network = read_docker(d["container"], d["network"])
     require(container["Id"] == d["container"] and network["Id"] == d["network"] and
             container["Image"] == d["image"])
+    reply["failure"] = "identity"
+    labels = {"educode.student": student.sid, "educode.instance": d["instance"], "educode.managed": "true"}
+    require(container["Name"] == "/edu_" + student.sid and network["Name"] == "educode-user-" + student.sid
+            and labels.items() <= network["Labels"].items()
+            and labels.items() <= container["Config"]["Labels"].items()
+            and container["Config"]["Labels"]["educode.plan"] == d["original"])
     reply["failure"] = "quota"
     ops.safe_dir(student.home)
     check_mounts(student.home)

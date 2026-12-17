@@ -25,9 +25,9 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
     return function accept(socket) {
         const control=new AbortController();
         const {signal}=control;
-        let student=null, operation=null, timer, counted=false, done=false;
+        let student=null, operation=null, timer, counted=false, dispatching=false, done=false;
         let stream, session, plan, received=0, ready=false;
-        let header=Buffer.alloc(0);
+        let header=Buffer.allocUnsafe(headerLimit), used=0;
         function timeout(ms) {
             clearTimeout(timer);
             timer=setTimeout(()=>finish('TIMEOUT'),ms);
@@ -37,7 +37,7 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             done=true;
             clearTimeout(timer);
             if (session) sessions.delete(session);
-            if (counted) active--;
+            if (counted && !dispatching) active--;
             control.abort();
             stream?.destroy();
             audit({event:'manager',timestamp:new Date().toISOString(),student,operation,
@@ -117,17 +117,20 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
         function read(chunk) {
             if (done) return;
             const end=chunk.indexOf(10);
-            if (header.length+(end<0?chunk.length:end)>headerLimit) return finish('TOO_LARGE');
-            header=Buffer.concat([header,end<0?chunk:chunk.subarray(0,end)]);
+            if (used+(end<0?chunk.length:end)>headerLimit) return finish('TOO_LARGE');
+            used+=chunk.copy(header,used,0,end<0?chunk.length:end);
             if (end<0) return;
             if (end!==chunk.length-1) return finish('INVALID_REQUEST');
             socket.off('data',read);
             socket.on('data',input);
             let request;
-            try {request=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(header));}
+            try {request=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(header.subarray(0,used)));}
             catch {return finish('INVALID_REQUEST');}
             header=null;
-            dispatch(request).catch(fail);
+            // Aborting a request can still leave a bounded quarantine in
+            // progress. Hold its slot until the verifier has finished cleanup.
+            dispatching=true;
+            dispatch(request).catch(fail).finally(()=>{active--;});
         }
         for (const event of ['end','close','error']) socket.on(event,()=>finish('DISCONNECTED'));
         let peer;
