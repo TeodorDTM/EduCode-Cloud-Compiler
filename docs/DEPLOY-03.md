@@ -70,6 +70,7 @@ Dacă lipsesc conturile EduCode, verifică [instalarea de laborator](#instalare-
 
 - **manager-access · ran: passed.** Proprietari și mod 0660 corecte, web fără acces la daemon și la verificator, manager accesibil, UID și GID străine refuzate.
 - **manager-flow · ran: failed.** Managerul a refuzat `open` cu `SANDBOX_UNVERIFIED`, `failedChecks=["storage"]`, fără ID de container. Proba de curățare a trecut. Nu s-au verificat pornirea, Workspace, terminalul sau Run pe această instalare.
+- **manager-flow --diagnose · refuz confirmat pe Kubuntu.** La revizia `4be6a97`, operatorul a obținut `Refuz în jurnal · open · storage` pentru aceeași încercare. Verificarea locală a raportat că nu a putut confirma criptarea LUKS. În aceste condiții, comanda de diagnostic se termină intenționat cu un cod nenul. Reia `manager-flow.sh --apply` numai după ce stocarea laboratorului îndeplinește cerința de criptare.
 - Operatorul a confirmat că fișierul loop XFS se afla pe o partiție ext4 direct pe disc, fără mapare LUKS. Cotele XFS și filtrul nu înlocuiesc această garanție. Folosește o gazdă de laborator cu suportul stocării deja criptat. Păstrează intacte datele și verificările existente.
 
 Pentru diagnosticarea unei încercări anterioare, înlocuiește `ID_SINTETIC` cu identificatorul temporar de 31 de cifre afișat la rularea respectivă.
