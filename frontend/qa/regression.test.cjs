@@ -1,32 +1,32 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const root = path.join(__dirname, "..");
 const read = file => readFileSync(path.join(root,file),"utf8");
-const before = file => execFileSync("git",["show","82f5a8b:frontend/"+file],{encoding:"utf8",cwd:root});
+// Original script hashes and matched HTML fragments from 82f5a8b, also in shallow clones.
+const before = require("../../tests/fixtures/frontend-82f5a8b.json");
 
 test("Authentication integration, control attributes and provider buttons stay intact",()=>{
   for(const name of ["script_auth","session","password-policy","contact-policy","auth-contact"]) {
-    assert.equal(read("js/"+name+".js"),before("js/"+name+".js"));
+    assert.equal(createHash("sha256").update(read("js/"+name+".js")).digest("hex"),before.scripts[name],name);
   }
   const controls = html => html.replaceAll("\r","").match(/<(?:form|input|button|select)\b[^>]*>|\bid="[^"]+"/g);
-  assert.deepEqual(controls(read("auth.html")),controls(before("auth.html")));
+  assert.deepEqual(controls(read("auth.html")),before.controls);
   const oauth = html => html.replaceAll("\r","").match(/<button[^>]+data-auth-provider[^]*?<\/button>/g);
-  assert.deepEqual(oauth(read("auth.html")),oauth(before("auth.html")));
+  assert.deepEqual(oauth(read("auth.html")),before.oauth);
 });
 test("Original auth copy, artwork, icons and local references remain",()=>{
   const text = s=>s.replace(/<!--[\s\S]*?-->/g,"").replace(/<[^>]*>/g,"").replace(/&nbsp;|\s/g,"");
   for(const file of ["index.html","auth.html"]) {
-    const source=before(file), now=read(file);
-    const copy=text(now);
-    for(const node of source.replace(/<!--[\s\S]*?-->/g,"").split(/<[^>]*>/)) {
-      if(file==='auth.html' && text(node)) assert.ok(copy.includes(text(node)),node);
+    const now=read(file);
+    if(file==="auth.html") {
+      const copy=text(now);
+      for(const node of before.text) assert.ok(copy.includes(node),node);
     }
-    for(const [fragment] of source.matchAll(/(?:href|src)="assets\/[^"]+"|content="[^"]+"|<svg[^>]*>[^]*?<\/svg>/g)) {
-      if(file==="index.html" && fragment.startsWith("content=")) continue;
-      assert.ok(now.replaceAll("\r","").includes(fragment.replaceAll("\r","")),fragment.slice(0,40));
+    for(const fragment of before.fragments[file]) {
+      assert.ok(now.replaceAll("\r","").includes(fragment),fragment.slice(0,40));
     }
     assert.doesNotMatch(now,/(?:src|href)="https?:/);
   }

@@ -1,0 +1,77 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {PassThrough} = require('node:stream');
+const {createRuntime} = require('../backend/services/containerRuntime');
+
+const cid = 'a'.repeat(64), nid = 'b'.repeat(64), eid = 'c'.repeat(64);
+const instant = '2026-12-01T10:00:00.123456789Z';
+
+function fixture(status = 'running', timeout = 1000) {
+    const calls = [], audit = [], streams = [];
+    const name = 'educode-user-7', instance = 'e'.repeat(32);
+    const home = '/srv/educode/students/7/home', target = '/home/student';
+    const labels = {'educode.student':'7','educode.managed':'true','educode.instance':instance};
+    const network = {Name:name, Id:nid, Labels:{...labels}, Driver:'bridge', Internal:false,
+        EnableIPv6:false, Options:{'com.docker.network.bridge.enable_icc':'false'}, Containers:{}};
+    const host = {Runtime:'runsc', Privileged:false, AutoRemove:false, PublishAllPorts:false,
+        NetworkMode:name, IpcMode:'private', PidMode:'', UTSMode:'', UsernsMode:'', CgroupnsMode:'private',
+        CapAdd:null, CapDrop:null, SecurityOpt:null, RestartPolicy:{Name:'no',MaximumRetryCount:0},
+        Mounts:[{Type:'bind', Source:home, Target:target, BindOptions:{Propagation:'rprivate'}}],
+        StorageOpt:{size:'536870912'}, Memory:536870912, MemorySwap:536870912, PidsLimit:256,
+        CpuPeriod:100000, CpuQuota:50000, Ulimits:[{Name:'nofile',Soft:1024,Hard:1024}],
+        LogConfig:{Type:'none',Config:{}}};
+    const config = {User:'student', Labels:{...labels,'educode.plan':'free'}, Cmd:['/educode-init'], Entrypoint:null};
+    const info = {Id:cid, Name:'/edu_7', Path:'/educode-init',Args:[], Image:'sha256:'+'1'.repeat(64), RestartCount:0,
+        Config:config, HostConfig:host, NetworkSettings:{Networks:{[name]:{NetworkID:''}}},
+        Mounts:[{Type:'bind',Source:home,Destination:target,RW:true,Propagation:'rprivate'}],
+        State:{Status:status,Running:false,Pid:0,StartedAt:'0001-01-01T00:00:00Z',Paused:false,Restarting:false,Dead:false}};
+    function running() {
+        Object.assign(info.State,{Status:'running',Running:true,Pid:1234,StartedAt:instant});
+        network.Containers[cid]={EndpointID:eid};
+        info.NetworkSettings.Networks[name]={NetworkID:nid,EndpointID:eid};
+    }
+    if (status === 'running') running();
+    const proof = {v:1,student:'7',container:cid,network:nid,image:info.Image,instance,
+        initialPlan:'free',root:'/srv/educode',sys:536870912,verified:true};
+    const mocks = {
+        async acquire(action, id) {
+            calls.push([action,id]);
+            const state = info.State;
+            return {proof:{status:state.Status,started:state.StartedAt,
+                pid:state.Pid, sentry:state.Running, dns:['1.1.1.1'],dnsScript:'pass', ...proof},release(){calls.push(['release']);}};
+        },
+        async inspect() { return structuredClone(info); },
+        async start() { running(); },
+        async stop() {},
+        async exec() {},
+        async launch() {}
+    };
+    const docker = {
+        getNetwork(id) {assert.equal(id,nid);return {inspect:async()=>structuredClone(network)};},
+        getContainer(id) {
+            if(id==='edu_7')return {inspect:async()=>structuredClone(info)};
+            assert.equal(id,cid);
+            return {
+                inspect(...args) { calls.push(['inspect',id]);return mocks.inspect(...args); },
+                start(...args) { calls.push(['start',id]);return mocks.start(...args); },
+                stop(...args) { calls.push(['stop',id]);return mocks.stop(...args); },
+                async exec(spec) {
+                    calls.push(['exec',id,spec.Cmd]);await mocks.exec();
+                    return {id:eid,inspect:async()=>({ID:eid,ContainerID:cid,Running:false,ExitCode:0}),
+                        async start() {
+                            calls.push(['launch',id]);await mocks.launch();
+                            const stream = new PassThrough();
+                            if (spec.Cmd[0]==='sudo') stream.end();
+                            streams.push(stream);
+                            return stream;
+                        }};
+                }
+            };
+        }
+    };
+    const runtime = createRuntime(docker,mocks,entry=>audit.push(entry),timeout);
+    const count = key => calls.filter(([action])=>action===key).length;
+    return {runtime,calls,count,audit,mocks,info,host,config,network,proof,streams};
+}
+
+module.exports = {fixture, cid, eid};
