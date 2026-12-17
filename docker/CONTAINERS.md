@@ -24,10 +24,10 @@ Listele APT rămân în imagine. Arhivele descărcate sunt curățate. Dacă ind
 
 Crearea și pornirea verifică configurația locală. Nu acorda privilegii suplimentare pentru a remedia un test. Bridge-ul lasă deschise destinații din exterior, inclusiv potențial gazda și LAN. Criptarea și filtrarea de ieșire sunt încă în lucru. Testele de laborator nu demonstrează singure izolarea root pe o gazdă comună.
 
-## Fluxul existent al aplicației
+## Fluxul aplicației după sarcina 01
 
-Backendul existent creează `eccc-user-<id>` cu volum Docker `educode-home-<id>` și folosește clientul Docker direct. El nu folosește scripturile noi. Numele de rețea coincide pentru același ID numeric, însă proprietatea și validarea diferă. Nu combina cele două fluxuri în același depozit pentru aceleași conturi. Nu porni aplicația cu elevi reali în laborator.
+Pentru conturile noi, backendul folosește profilul `edu_<id>` prin [verificatorul local](../docs/SANDBOX-01.md). Reconstruiește imaginea cu programul static `/educode-init`. Lipsa verificatorului sau a dovezilor externe blochează accesul. Nu porni aplicația cu elevi reali în laborator.
 
-Pentru containerele istorice fără volume există `backend/scripts/migrateSudoRuntime.js`. O astfel de migrare necesită oprirea backendului și salvarea fișierelor. Instrumentul păstrează un snapshot local și originalul oprit sub numele `eccc-user-ID-migration-backup-UUID`. Refuză volumele, care necesită backup separat. Nu folosi această migrare pentru etapa 1.
+Containerele istorice `eccc-user-<id>`, volumele `educode-home-<id>` și copiile vechi necesită o migrare separată, cu backup verificat. Scriptul `backend/scripts/migrateSudoRuntime.js` refuză operația deoarece pornea imagini neadministrate inclusiv la revenirea după eroare.
 
-Snapshoturile pot conține date personale. Nu le publica. Fluxul vechi de ștergere urmărește containerele canonice, backupurile de migrare, volumul, rețeaua și imaginile snapshot etichetate pentru cont. Copiile manuale rămân în responsabilitatea administratorului. Pentru resursele noi, exclusiv scriptul `student-delete.sh <id> --yes` șterge datele administrate de etapa 1. Vezi [INTEGRARE.md](INTEGRARE.md).
+Snapshoturile pot conține date personale. Nu le publica. Fluxul vechi de ștergere urmărește containerele canonice, backupurile de migrare, volumul, rețeaua și imaginile snapshot etichetate pentru cont. Copiile manuale rămân în responsabilitatea administratorului. La ștergerea unui cont nou, verificatorul apelează aceeași operație administrată ca `student-delete.sh <id> --yes`.
