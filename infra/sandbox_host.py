@@ -109,6 +109,19 @@ def check_init(upper):
     raise ValueError("Writable init")
 
 
+def mounts():
+    # Read the host namespace, even with systemd filesystem protections.
+    with (Path(os.environ["EDUCODE_PROC"]) / "1/mountinfo").open() as entries:
+        for line in entries:
+            yield Path(line.split()[4])
+
+
+def check_mounts(home):
+    # st_dev alone cannot detect another bind on the same filesystem.
+    for path in mounts():
+        require(path not in (ops.STUDENTS, home.parent, home) and home not in path.parents)
+
+
 def read_docker(cid, nid):
     # One CLI process for both pinned objects. Never resolve a student name here.
     container, network = json.loads(ops.docker("inspect", cid, nid))
@@ -138,6 +151,7 @@ def verify(student, reply, *, bootstrap=False):
             container["Image"] == d["image"])
     reply["failure"] = "quota"
     ops.safe_dir(student.home)
+    check_mounts(student.home)
     require(ops.project(student.home) == d["project"] and ops.upper_project(container) == d["sys_project"])
     for key, project in (("home", d["project"]), ("sys", d["sys_project"])):
         require(ops.limits_of(ops.usage(project)) == (d[key], d[key + "_inodes"]))

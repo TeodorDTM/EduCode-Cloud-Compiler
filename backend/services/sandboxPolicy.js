@@ -45,7 +45,8 @@ function failedChecks(info, net, p) {
         sentry: p.sentry === running,
         runtime: h.Runtime === 'runsc',
         privilege: h.Privileged === false && c.User === 'student',
-        init: same(c.Cmd,['/educode-init']) && empty(c.Entrypoint) && !c.Healthcheck && !h.Init,
+        init: info?.Path === '/educode-init' && noOverrides(info.Args) &&
+            same(c.Cmd,['/educode-init']) && empty(c.Entrypoint) && !c.Healthcheck && !h.Init,
         lifecycle: h.AutoRemove === false && h.RestartPolicy?.Name === 'no' &&
             h.RestartPolicy.MaximumRetryCount === 0 && h.LogConfig?.Type === 'none',
         // student.py uses Docker's default capability set, no --cap-add or

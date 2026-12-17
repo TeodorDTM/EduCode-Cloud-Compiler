@@ -85,6 +85,14 @@ class Sentry(unittest.TestCase):
             with self.assertRaises(ValueError):
                 host.check_init(init.parent)
 
+    def test_foreign_nested_home_mount_is_refused(self):
+        target = Path("/srv/educode/students/7/home")
+        with patch.object(host, "mounts", return_value=[target.parent.parent.parent]):
+            host.check_mounts(target)
+        for mounted in [target, target.parent, target / "folder"]:
+            with patch.object(host, "mounts", return_value=[mounted]), self.assertRaises(ValueError):
+                host.check_mounts(target)
+
     def test_only_supported_encrypted_storage(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -113,7 +121,7 @@ class Host(unittest.TestCase):
         self.mocked = {}
         for module, name, value in [
             (host, "read_docker", (self.info, self.net)), (host, "check_init", None),
-            (host, "cgroups", None), (host, "probe", None), (host, "filter_traffic", None),
+            (host, "check_mounts", None), (host, "cgroups", None), (host, "probe", None), (host, "filter_traffic", None),
             (host.ops, "safe_dir", None), (host.ops, "project", 100000000),
             (host.ops, "upper_project", 20), (host.ops, "usage", None)]:
             self.mocked[name] = self.enterContext(patch.object(module, name, return_value=value))

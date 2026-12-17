@@ -25,7 +25,7 @@ function fixture(status = 'running', timeout = 1000) {
         CpuPeriod:100000, CpuQuota:50000, Ulimits:[{Name:'nofile',Soft:1024,Hard:1024}],
         LogConfig:{Type:'none',Config:{}}};
     const config = {User:'student', Labels:{...labels,'educode.plan':'free'}, Cmd:['/educode-init'], Entrypoint:null};
-    const info = {Id:cid, Name:'/edu_7', Image:'sha256:'+'1'.repeat(64), RestartCount:0,
+    const info = {Id:cid, Name:'/edu_7', Path:'/educode-init',Args:[], Image:'sha256:'+'1'.repeat(64), RestartCount:0,
         Config:config, HostConfig:host, NetworkSettings:{Networks:{[name]:{NetworkID:''}}},
         Mounts:[{Type:'bind',Source:home,Destination:target,RW:true,Propagation:'rprivate'}],
         State:{Status:status,Running:false,Pid:0,StartedAt:'0001-01-01T00:00:00Z',Paused:false,Restarting:false,Dead:false}};
@@ -112,6 +112,8 @@ const mutations = {
     id: f=>f.info.Id='f'.repeat(64),
     rename: f=>f.info.Name='/edu_8',
     user: f=>f.config.User='root',
+    path: f=>f.info.Path='/bin/bash',
+    arguments: f=>f.info.Args=['-c','bad'],
     init: f=>f.config.Cmd=['/bin/bash'],
     entrypoint: f=>f.config.Entrypoint=['sh'],
     healthcheck: f=>f.config.Healthcheck={Test:['CMD','bad']},
