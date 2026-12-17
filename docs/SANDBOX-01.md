@@ -70,16 +70,26 @@ PASS 2/2 · Sentry, UID/GID izolate, cgroup v2, PID greșit refuzat, sudo, oprir
 PASS t11 · Sentry confirmat după repornire, resurse temporare șterse.
 ```
 
-### Verificări rămase
+### Persistență și izolare cu DirectFS dezactivat
 
-Proba t11 folosește ciclul de viață CLI independent de instalarea serviciului. Integrarea web și criptarea se verifică separat. Rezultatele t02 și t08 din `infra/verify/RESULTS.md` sunt pentru profilul anterior. Repetă verificarea persistenței pachetului instalat și a fișierelor, apoi proba de izolare a montărilor și a socketului Docker. Ambele scripturi adaugă rezultate la raport.
+Operatorul a repetat ambele probe pe Kubuntu la 17 decembrie 2026, după reconfigurarea runsc. Rezultatele sunt în ultimele două secțiuni din `infra/verify/RESULTS.md`.
+
+| Probă | Rezultat | Ce s-a confirmat |
+|---|---|---|
+| t02-persistence | ran: passed | După oprire și repornire, același container a păstrat pachetul instalat local prin APT, starea dpkg și fișierele din sys și home. |
+| t08-isolation-smoke | ran: passed | Containerul a rulat fără mod privilegiat, cu o singură montare pentru home. Sudo a funcționat în invitat. Fișierul martor de pe gazdă și socketul Docker au rămas inaccesibile la căile testate. |
+
+Pentru reproducere, pornește din directorul proiectului. Ambele scripturi adaugă rezultate la raport. Exemplu pentru checkout-ul de pe Kubuntu
 
 ```bash
+cd ~/EduCode &&
 sudo ./infra/verify/t02-persistence.sh &&
 sudo ./infra/verify/t08-isolation-smoke.sh
 ```
 
-Înainte de pilot, repetă suita completă cu noul profil. Arhivează raportul anterior deoarece `run-all.sh` îl înlocuiește.
+### Verificări rămase
+
+Probele t02, t08 și t11 folosesc scripturile administrative. Integrarea backendului cu serviciul de verificare, criptarea și durata operațiilor pe hardware-ul țintă se verifică separat. Înainte de pilot, repetă suita completă cu noul profil. Arhivează raportul anterior deoarece `run-all.sh` îl înlocuiește.
 
 ### Diagnostic t11
 
