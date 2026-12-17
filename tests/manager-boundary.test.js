@@ -74,3 +74,16 @@ test('Engine adapter uses only pinned Unix routes, abortable JSON and upgraded e
     assert.deepEqual(requests[5],{Detach:false,Tty:false});
     assert.equal(requests.length,routes.length);
 });
+
+test('guest helpers remain valid isolated programs and operator scripts parse offline',()=>{
+    const {execFileSync}=require('node:child_process');
+    const parse=(cmd,args)=>execFileSync(cmd,args,{timeout:5000,stdio:'inherit'});
+    const guest=require('../manager/guest');
+    for (const [name,source] of Object.entries(guest)) {
+        if (name==='bashrc') parse('bash',['-n','-c',source]);
+        else parse('python3',['-IB','-c','import sys; compile(sys.argv[1], "guest", "exec")',source]);
+    }
+    for (const file of ['access','flow']) parse('bash',['-n','infra/verify/manager-'+file+'.sh']);
+    parse(process.execPath,['--check','infra/verify/manager_flow.js']);
+    parse('python3',['-IB','-c','import ast; ast.parse(open("infra/verify/manager_lab.py").read())']);
+});

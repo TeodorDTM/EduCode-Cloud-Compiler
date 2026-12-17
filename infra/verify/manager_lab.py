@@ -1,0 +1,140 @@
+"""Operator-only integration probes. Never print environment or guest output."""
+import errno
+import grp
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import secrets
+import socket
+import stat
+import subprocess
+import sys
+
+BASE = Path("/opt/educode")
+MANAGER = "/run/educode-manager.sock"
+VERIFY = "/run/educode-verify.sock"
+
+
+def check(ok, reason):
+    if not ok:
+        raise SystemExit("FAIL · " + reason)
+
+
+def reply(code, send=False):
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(8)
+        channel.connect(MANAGER)
+        if send:
+            channel.sendall(b'{"op":"invalid","student":"7"}\n')
+        with channel.makefile("rb") as reader:
+            header = reader.read(5)
+            size = int.from_bytes(header[1:], "big")
+            check(len(header) == 5 and header[0] == 4 and 0 < size <= 64 and
+                  json.loads(reader.read(size)) == code, "răspuns neașteptat de la manager")
+
+
+def web_checks():
+    for path in ("/run/docker.sock", "/var/run/docker.sock", VERIFY):
+        with socket.socket(socket.AF_UNIX) as channel:
+            channel.settimeout(3)
+            check(channel.connect_ex(path) == errno.EACCES, "accesul web nu a fost refuzat la " + path)
+    for path in (BASE, BASE / "shared", BASE / "manager", BASE / "infra"):
+        check(not os.access(path, os.W_OK), "cod modificabil de web")
+    reply("UNKNOWN_OPERATION", True)
+
+
+def probe_as(uid, gid, groups, action):
+    child = os.fork()
+    if child == 0:
+        try:
+            os.setgroups(groups)
+            os.setgid(gid)
+            os.setuid(uid)
+            action()
+        except BaseException:
+            os._exit(1)
+        os._exit(0)
+    return os.waitpid(child, 0)[1] == 0
+
+
+def access(web):
+    manager = pwd.getpwnam("educode-manager")
+    other = pwd.getpwnam("nobody")
+    for path, group in [(MANAGER, web.pw_gid), (VERIFY, manager.pw_gid)]:
+        meta = os.lstat(path)
+        check(stat.S_ISSOCK(meta.st_mode) and meta.st_uid == 0 and meta.st_gid == group
+              and stat.S_IMODE(meta.st_mode) == 0o660, "proprietar sau mod incorect la " + path)
+    print("PASS · socketuri root:educode-web și root:educode-manager, 0660")
+    pid = int(subprocess.check_output(["systemctl", "show", "-p", "MainPID", "--value",
+                                       "educode-web.service"], timeout=8))
+    check(pid > 1, "pornește educode-web.service")
+    proc = Path("/proc") / str(pid)
+    status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
+    groups = os.getgrouplist("educode-web", web.pw_gid)
+    check(web.pw_uid > 0 and web.pw_gid > 0 and status["Uid"].split() == [str(web.pw_uid)] * 4
+          and status["Gid"].split() == [str(web.pw_gid)] * 4
+          and set(groups) == {web.pw_gid} and set(map(int, status["Groups"].split())) <= {web.pw_gid}
+          and web.pw_gid not in (manager.pw_gid, grp.getgrnam("docker").gr_gid)
+          and int(status["CapEff"], 16) == 0 and int(status["NoNewPrivs"]) == 1, "identitatea procesului web")
+    check(not any(item.startswith((b"DOCKER_", b"SSH_AUTH_SOCK="))
+                  for item in (proc / "environ").read_bytes().split(b"\0")), "variabile Docker în web")
+    for directory in (Path(web.pw_dir), BASE, BASE / "data"):
+        check(not (directory / ".docker").exists(), "configurație Docker în directorul web")
+    listeners = subprocess.check_output(["ss", "-H", "-ltnp"], text=True, timeout=8)
+    check("dockerd" not in listeners and not re.search(r":237[56]\s", listeners), "Docker expus prin TCP")
+    unix = subprocess.check_output(["ss", "-H", "-lxnp"], text=True, timeout=8)
+    for line in unix.splitlines():
+        if '"dockerd"' in line:
+            endpoints = [p for p in line.split() if p.startswith(("/", "@"))]
+            check(endpoints and all(p in ("/run/docker.sock", "/var/run/docker.sock") or
+                  p.startswith(("/run/docker/", "/var/run/docker/")) for p in endpoints),
+                  "socket Docker suplimentar")
+    check(probe_as(web.pw_uid, web.pw_gid, groups, web_checks), "drepturi web sau manager indisponibil")
+    print("PASS · web fără acces la Docker și verificator, manager accesibil")
+    # Keep DAC access in both cases so denials actually exercise SO_PEERCRED.
+    for uid, gid in [(other.pw_uid, web.pw_gid), (web.pw_uid, other.pw_gid)]:
+        check(probe_as(uid, gid, [web.pw_gid], lambda: reply("BAD_PEER")), "SO_PEERCRED")
+    print("PASS · UID și GID străine refuzate de manager")
+
+
+def flow(web):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import student as ops
+    # 31 decimal digits, outside SQLite's rowid space. The web API rejects
+    # nonnumeric lab prefixes. No real account or database is used.
+    sid = "9" + str(secrets.randbelow(10**30)).zfill(30)
+    ops.host_check(True)
+    student = ops.Student(sid)
+    check(student.data is None and not ops.lookup("container", student.name)
+          and not ops.lookup("network", student.network)
+          and not ops.lookup("container", "eccc-user-" + sid), "coliziune de identificator")
+
+    def client(action):
+        subprocess.run(["/usr/bin/node", str(BASE / "infra/verify/manager_flow.js"), action, sid],
+                       check=True, timeout=180, user=web.pw_uid, group=web.pw_gid, extra_groups=[],
+                       env={"PATH": "/usr/bin:/bin"}, cwd=BASE, stdin=subprocess.DEVNULL)
+
+    print("Cont sintetic temporar", sid, flush=True)
+    try:
+        client("start")
+        container = ops.Student(sid).owned("container")
+        check(container and container["HostConfig"]["Runtime"] == "runsc" and
+              container["State"]["Running"], "pornire runsc")
+        print("PASS · pornire runsc prin manager", flush=True)
+        client("exercise")
+    finally:
+        if ops.Student(sid).data is not None:
+            client("remove")
+        check(not student.base.exists() and not ops.lookup("container", student.name)
+              and not ops.lookup("network", student.network), "curățarea contului " + sid)
+        print("PASS · resurse temporare șterse")
+
+
+if __name__ == "__main__":
+    check(os.geteuid() == 0, "este necesar root în laborator")
+    try:
+        {"access": access, "flow": flow}[sys.argv[1]](pwd.getpwnam("educode-web"))
+    except Exception as error:
+        sys.exit("FAIL · verifică serviciile și eventualele resurse temporare (" + type(error).__name__ + ")")
