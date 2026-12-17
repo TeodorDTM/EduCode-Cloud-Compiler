@@ -6,19 +6,11 @@ Etapa 1 se testează pe o gazdă locală dedicată, fără elevi sau date reale.
 
 ## Actualizare pe laptopul configurat
 
-Pe laptopul Kubuntu, [toate cele nouă teste au trecut](REPORT-STAGE1.md#verificarea-cotelor-pe-laptop) pe 15 decembrie 2026 la 22:54 EET. t09 a trecut și separat. XFS a refuzat crearea de fișiere la 128 de inode în home și 256 în sys. Al doilea elev a putut salva și rula după fiecare refuz. Au rămas două avertismente opționale de compatibilitate în t05.
+**16 decembrie 2026, 20:52 EET · Kubuntu · [10/10 teste trecute](REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu)** la `f2b1b01`. t10 a trecut și separat. S-au confirmat refuzul traficului între cei doi elevi în ambele direcții, accesul la DNS, APT și pip prin excepțiile aprobate și păstrarea filtrării după stop/start. În t05 au rămas două avertismente opționale. Vezi și [rezultatele pentru cotele de inode](REPORT-STAGE1.md#verificarea-cotelor-pe-laptop).
 
-Pe laptopul deja configurat nu este necesară repornirea Docker sau reconstruirea imaginii. Păstrează conexiunea la internet pentru t05. Proba individuală adaugă o secțiune la raport. Suita completă înlocuiește raportul, deci păstrează o copie a secțiunii t09 înainte de a continua.
+Dacă filtrul de la `f2b1b01` este deja activ, actualizarea documentației nu cere reinstalare. Pentru versiuni anterioare ale filtrului urmează [pașii pentru filtrare](#filtrarea-traficului-de-ieșire--sarcina-05).
 
-```bash
-cd /home/teodor/EduCode
-sudo ./infra/verify/t09-inode-quota.sh
-sed -n '/^## t09-inode-quota/,$p' infra/verify/RESULTS.md
-sudo ./infra/verify/run-all.sh
-cat infra/verify/RESULTS.md
-```
-
-Pentru o instalare EduCode mai veche căreia îi lipsesc opțiunile de mai sus, oprește întâi containerele active. Pașii următori repornesc Docker. Prima instalare pe o gazdă goală este descrisă în secțiunea următoare.
+Pentru o instalare EduCode mai veche fără opțiunile runsc sau configurarea XFS necesare, oprește întâi containerele active. Pașii următori repornesc Docker. Prima instalare pe o gazdă goală este descrisă în secțiunea următoare.
 
 ```bash
 cd /home/teodor/EduCode
@@ -28,6 +20,8 @@ sudo docker --context default ps
 sudo ./infra/setup-gvisor.sh --configure-only --apply
 sudo ./infra/setup-storage.sh --dev --apply
 sudo ./infra/preflight.sh
+sudo ./infra/setup-egress.sh --dry-run
+sudo ./infra/setup-egress.sh --apply
 sudo ./infra/verify/run-all.sh
 cat infra/verify/RESULTS.md
 ```
@@ -44,7 +38,7 @@ Rulează în ordine, câte o comandă. Oprește-te la prima eroare. După un eș
 cd /home/teodor/EduCode
 ./infra/preflight.sh
 sudo apt-get update
-sudo apt-get install -y ca-certificates curl gnupg jq xfsprogs util-linux python3 shellcheck
+sudo apt-get install -y ca-certificates curl gnupg jq xfsprogs util-linux python3 shellcheck nftables iproute2 dnsutils
 for f in infra/*.sh infra/verify/*.sh infra/educode.env; do bash -n "$f" || break; done
 shellcheck -x infra/*.sh infra/verify/*.sh
 python3 -IB infra/verify/test_offline.py -v
@@ -60,6 +54,8 @@ sudo docker --context default build -f docker/Dockerfile.base -t eccc-student-ba
 sudo docker --context default build -f docker/Dockerfile -t eccc-student-env .
 sudo docker --context default image inspect --format '{{.Id}} {{.Size}} B' eccc-student-env
 sudo docker --context default image history --no-trunc --human=false --format '{{.Size}} {{.CreatedBy}}' eccc-student-env | sort -nr | head -3
+sudo ./infra/setup-egress.sh --dry-run
+sudo ./infra/setup-egress.sh --apply
 sudo ./infra/verify/run-all.sh
 cat infra/verify/RESULTS.md
 ```
@@ -89,6 +85,56 @@ sudo ./infra/setup-storage.sh --prod --device "$device" --format-empty-device "$
 ```
 
 **Formatarea distruge datele.** Pentru un XFS EduCode deja pregătit folosește `sudo ./infra/setup-storage.sh --prod --device "$device" --apply`, fără confirmare de formatare. La prima creare, opțiunea lungă trebuie să repete exact dispozitivul. Scriptul refuză discuri întregi și volume cu semnături străine. Montarea de server folosește UUID. Dacă ai schimbat rădăcina sau imaginea, adaptează calea din comanda de diagnostic și eticheta imaginii finale.
+
+## Filtrarea traficului de ieșire · sarcina 05
+
+**Stare de laborator.** După [prima verificare cu filtru](REPORT-STAGE1.md#verificarea-filtrului-pe-laptop) cu 9/10, [retestarea pe Kubuntu](REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu) a confirmat 10/10. Probele IPv6 au indicat lipsa unei rute sau stive utilizabile. Persistența la repornirea Docker și a gazdei rămâne de verificat. Pentru utilizare sunt necesare un checkout de încredere, Docker Engine local, systemd, Python 3.10+, nftables cu suport JSON, iproute2 și `dig` (dnsutils). Pe o gazdă deja configurată verifică întâi `./infra/preflight.sh`. Dacă lipsesc utilitare, pregătește-le separat. Scriptul nu instalează pachete și nu pornește serviciul global nftables. Nu încărca un fișier care conține `flush ruleset`.
+
+### Actualizare și verificare pe laptop
+
+Oprește elevii prin `student-stop.sh` înainte de aplicare. Alte containere pot rămâne active. Verifică sursele din [egress.conf](egress.conf) și adresele DNS înainte de a continua. Prima comandă de simulare este și comportamentul fără argumente. Fără privilegii afișează șablonul, serviciul și căile. Cu sudo inventariază rețelele, citește rutele, interoghează DNS, afișează tranzacția concretă și rulează `nft --check`. În simulare, tokenul unei noi instalări e reprezentat prin zerouri. La aplicare se recitesc datele și se generează un token aleatoriu. DNS și rutele se pot schimba între comenzi.
+
+**Actualizare de la `1a9c822`.** Copia din `/etc/educode-egress` se actualizează separat de checkout. Fă mai întâi simularea neprivilegiată. Verifică prin `sudo docker --context default ps -q --filter label=educode.managed=true` că nu există elevi activi. Comanda trebuie să reușească și să nu afișeze niciun ID. Oprește prin `student-stop.sh` orice elev încă activ. Abia apoi rulează `sudo ./infra/setup-egress.sh --remove` o singură dată pentru instalarea anterioară și continuă cu simularea privilegiată de mai jos. Unitatea systemd a rămas identică. Versiunea nouă poate elimina instalarea anterioară. Nu porni elevi până la reaplicarea cu succes a filtrului.
+
+Rulează pe rând. Oprește-te la prima eroare și păstrează diagnosticul. Nu sunt necesare reconstrucția imaginii sau repornirea Docker. t05 și t10 necesită internet. t10 adaugă o secțiune la raport, iar suita completă îl înlocuiește. Salvează secțiunea înainte de a rula suita.
+
+```bash
+cd /home/teodor/EduCode
+./infra/setup-egress.sh --dry-run
+sudo ./infra/setup-egress.sh --dry-run
+sudo ./infra/setup-egress.sh --apply
+sudo ./infra/preflight.sh
+sudo ./infra/verify/t10-egress.sh
+awk '/^## t10-egress/{t=""; show=1} show{t=t $0 "\n"} END{printf "%s", t}' infra/verify/RESULTS.md
+sudo ./infra/verify/run-all.sh
+cat infra/verify/RESULTS.md
+```
+
+**Revenire de urgență** din rădăcina proiectului, cu o singură comandă.
+
+```bash
+sudo ./infra/setup-egress.sh --remove
+```
+
+Revenirea nu cere acces la Docker sau DNS. **Un elev deja activ își pierde filtrarea** la eliminarea tabelului. Oprește elevii înainte de o revenire planificată. Comanda verifică proprietatea, oprește serviciul EduCode, șterge numai tabelul propriu, cele două legături systemd și directorul instalat și reîncarcă definițiile systemd. Nu restaurează o copie veche a întregului firewall. Repetarea este permisă. Pornirile prin versiunea nouă a scripturilor rămân blocate în absența filtrului. Pentru revenirea la codul anterior folosește revizia de bază numai în laboratorul fără elevi.
+
+### Cum se aplică regulile
+
+- [gVisor cu netstack](https://gvisor.dev/docs/architecture_guide/networking/) ar trebui să trimită traficul din afara loopback prin veth. Identificăm bridge-ul Linux `br-<primele 12 cifre hexazecimale din ID>` din rețeaua Docker privată a elevului. Verificăm proprietarul, instanța, exclusivitatea, driverul, opțiunile, absența IPv6 Docker, existența bridge-ului și adresa gateway. Verifică traseul real prin contoarele din t10. Nu folosi rețea host, rootless sau alt runtime în această probă.
+- [Tabelul nftables](https://netfilter.org/projects/nftables/manpage.html) `inet educode_egress` selectează numai interfețele de intrare din setul `students`. Niciun prefix generic de bridge și nicio selecție după IP-ul sursă. Politica lanțurilor de bază lasă restul traficului să continue. Filtrul elevului se termină cu `drop`, inclusiv pentru conexiuni existente. În PREROUTING, `protect_peers` refuză la prioritatea −310 traficul IPv4 unicast venit de pe un bridge de elev și rutat spre un bridge de elev. Consultă ruta prin `fib daddr oifname`. Regula precedă [refuzul Docker din raw](https://docs.docker.com/engine/network/firewall-iptables/#add-iptables-policies-before-dockers-rules). Filtrul general rămâne la −150, înainte de DNAT. INPUT refuză traficul spre gazdă. FORWARD respinge DNAT și ieșirile prin bridge-uri, apoi verifică din nou destinația. Ambele au prioritatea −10. Regulile existente, inclusiv [cele Docker](https://docs.docker.com/engine/network/firewall-nftables/) și DOCKER-USER unde există, rămân în vigoare. O permisiune EduCode nu anulează un refuz ulterior.
+- IPv6 este refuzat integral. Pentru IPv4 sunt blocate destinațiile locale ale gazdei, rutele direct conectate, RFC1918, link-local, metadata, multicast și intervalele speciale prevăzute în [egress.py](egress.py). Excepția DNS permite numai UDP/TCP 53 către cele 1–3 IPv4 aprobate din configurația de pornire. Resolverele din spațiul partajat 100.64.0.0/10 pot fi folosite exclusiv pentru DNS dacă sunt rutate, cu excluderea adresei metadata 100.100.100.200. Nu se acceptă un resolver pe gazdă, în RFC1918 sau direct în LAN. Dacă `auto` alege routerul, stabilește explicit în [educode.env](educode.env) adresele aprobate din afara acestor intervale. Nu există o excepție pentru întregul LAN.
+- Sursele **PLACEHOLDER** pentru Ubuntu amd64 sunt `archive.ubuntu.com` și `security.ubuntu.com` pe TCP 80/443. Pentru pip sunt `pypi.org` și `files.pythonhosted.org` pe TCP 443. Configurația acceptă cel mult 12 nume DNS distincte, scrise cu litere mici, fără wildcard, URL sau port. Sunt necesare ambele categorii. Alte arhitecturi pot necesita alte surse aprobate.
+- Serviciul cere răspunsuri A prin `dig` în ordinea resolverelor, reține prima rezolvare validă a fiecărui nume și respinge adresele de pachete nepublice sau locale. Înlocuiește împreună seturile de adrese după o rundă reușită. Așteaptă 45 s între runde. La eroare de actualizare, excepțiile existente expiră în cel mult 180 s de la ultima încărcare. La o pornire fără tabel excepțiile sunt inițial goale. Un răspuns DNS nou poate diferi de cel văzut de invitat, iar o rotație poate întrerupe o descărcare. Verifică din nou după actualizare.
+- Alegerea seturilor IP păstrează APT și pip nemodificate și evită un serviciu proxy accesibil din containere. **Controlul este pe IP și port.** Alte domenii de pe aceeași adresă CDN pot fi accesibile. Nu se verifică Host, SNI, URL, pachete individuale sau conținutul întrebărilor DNS. Resolverele aprobate pot răspunde și pentru alte nume. Rămân riscuri de tunelare DNS și de răspunsuri compromise. O restricție strictă la domenii necesită control suplimentar la nivel de aplicație. Nu acorda acces elevilor pe baza acestor probe.
+- La aplicare, scriptul refuză coliziuni și inventariază rețelele existente etichetate `educode.managed=true`. Creează privat `/etc/educode-egress/` cu ajutorul Python, unitatea și `policy.json`, plus legăturile `/etc/systemd/system/educode-egress.service` și `/etc/systemd/system/multi-user.target.wants/educode-egress.service`. O eroare în instalarea inițială declanșează revenirea. Repetarea cu aceeași configurație verifică instalarea și reîncarcă adresele. Pentru modificări de surse, DNS sau ajutor, oprește elevii, folosește `--remove` din versiunea instalată, apoi repetă simularea și aplicarea.
+- `student-create.sh` înscrie rețeaua nouă, iar `student-delete.sh` o retrage. Lista conține ID-uri de rețea, fără cod sursă sau nume de elevi. Fișierul de stare se înlocuiește atomic sub blocare. Serviciul sincronizează o actualizare întreruptă. Pornirea verifică serviciul, identitatea tabelului, amprenta regulilor, lista bridge-urilor și configurația DNS înainte și după start. O abatere depistată după pornire determină oprirea. JSON-ul păstrează formatul anterior. Oprirea și ștergerea rămân disponibile separat de autorizarea pornirii.
+- La boot, `ExecStartPre` restaurează regulile după serviciul nftables și înainte de Docker, fără a avea nevoie de Docker, de checkout sau de rezolvarea numelor. Serviciul independent rămâne pornit la restartul Docker. Nu porni manual containerele elevilor și nu activa repornirea lor automată. Un administrator care golește firewallul poate crea o fereastră fără protecție până la reverificare. După o astfel de intervenție oprește elevii și repetă verificările.
+
+### Diagnostic și verificări suplimentare
+
+`sudo ./infra/preflight.sh` raportează serviciul și dimensiunile seturilor. Pentru diagnostic local folosește `sudo nft list table inet educode_egress` și `sudo journalctl -u educode-egress.service -n 20 --no-pager`. Nu publica adresele gazdei, lista de rețele, tokenul sau jurnalele brute. Trimite secțiunea t10 individuală, apoi raportul complet și, dacă a eșuat configurarea, eroarea și starea din preflight fără adrese.
+
+Pe gazda de test, verifică separat internetul gazdei, SSH și un container fără etichete EduCode înainte și după instalare. Când poți întrerupe în siguranță celelalte sarcini, repetă preflight și t10 după repornirea Docker și după reboot. După revenire verifică absența tabelului și a unității și repetă probele gazdei. Suita nu repornește servicii și nu aplică ori elimină filtrul.
 
 ## Operații
 
@@ -124,11 +170,11 @@ Folosește identificatori opaci care respectă `^[a-z0-9][a-z0-9_-]{0,31}$`. Val
 
 ## DNS în containerele runsc
 
-Pe [rețelele proprii Docker](https://docs.docker.com/engine/network/#dns-services), adresa DNS internă este `127.0.0.11`. [gVisor are un loopback separat](https://github.com/github/gh-aw-firewall/blob/main/docs/gvisor-integration.md#the-netstack-dns-problem-and-the-fix). După o pornire efectivă și reverificarea containerului, `student-start.sh` înlocuiește în invitat acel unic resolver cu serverele IPv4 din rețeaua locală. Nu montează fișiere ale gazdei. Păstrează serverele personalizate și actualizează o configurație EduCode anterioară numai dacă suma de control corespunde. Repetarea comenzii pe un container activ nu rescrie DNS.
+Pe [rețelele proprii Docker](https://docs.docker.com/engine/network/#dns-services), adresa DNS internă este `127.0.0.11`. [gVisor are un loopback separat](https://github.com/github/gh-aw-firewall/blob/main/docs/gvisor-integration.md#the-netstack-dns-problem-and-the-fix). După o pornire efectivă și reverificarea containerului, `student-start.sh` înlocuiește în invitat acel unic resolver cu serverele IPv4 aprobate. Nu montează fișiere ale gazdei. Păstrează serverele personalizate și actualizează o configurație EduCode anterioară numai dacă suma de control corespunde. Repetarea comenzii pe un container activ nu rescrie DNS.
 
-Cu `EDUCODE_DNS_SERVERS=auto`, scriptul citește adrese din `/etc/resolv.conf` pe gazdă. Pentru stubul systemd-resolved folosește `/run/systemd/resolve/resolv.conf`. Trimite cel mult trei adrese IPv4 validate, fără domeniile de căutare ale gazdei și fără resolver public prestabilit. Adresele sunt vizibile în invitat. Dacă rețeaua folosește VPN, DNS diferențiat pe domenii sau o adresă locală inaccesibilă din bridge, setează în [educode.env](educode.env) variabila `EDUCODE_DNS_SERVERS` la o listă între ghilimele cu una până la trei adrese IPv4 aprobate, separate prin spații. Modificarea se aplică la următoarea pornire prin script.
+Cu `EDUCODE_DNS_SERVERS=auto`, scriptul citește adrese din `/etc/resolv.conf` pe gazdă. Pentru stubul systemd-resolved folosește `/run/systemd/resolve/resolv.conf`. Trimite cel mult trei adrese IPv4 validate, fără domeniile de căutare ale gazdei și fără resolver public prestabilit. Adresele sunt vizibile în invitat. Dacă rețeaua folosește VPN, DNS diferențiat pe domenii sau o adresă locală inaccesibilă din bridge, setează în [educode.env](educode.env) variabila `EDUCODE_DNS_SERVERS` la o listă între ghilimele cu una până la trei adrese IPv4 aprobate, separate prin spații. Reinstalează politica cu elevii opriți când se schimbă adresele.
 
-La pornirea din starea oprită, câmpul JSON `dns` indică `configured` (configurație aplicată), `preserved` (fișier păstrat), `unavailable` (lipsesc servere IPv4) sau `error` (actualizare eșuată). Ultimele două stări permit lucrul offline. O valoare explicită invalidă oprește comanda înainte de pornire. Starea DNS nu dovedește conectivitatea și nu constituie o politică de filtrare a traficului.
+La pornirea din starea oprită, câmpul JSON `dns` indică `configured` (configurație aplicată), `preserved` (fișier păstrat), `unavailable` (lipsesc servere IPv4) sau `error` (actualizare eșuată). Un eșec de scriere în invitat permite lucrul offline. Filtrul impune servere valide înainte de pornire, deci în fluxul nou lipsa lor blochează comanda înainte să poată apărea starea istorică `unavailable`. Starea DNS nu dovedește conectivitatea și nu constituie o politică de filtrare a traficului.
 
 ## Interpretarea verificărilor
 
@@ -143,4 +189,6 @@ Testele folosesc elevi temporari `zz-test-*`. Rulează pe un sistem fără alte 
 - t06 verifică mai întâi cgroup v2 și limitează numărul de procese și memoria cerută. t07 cere zece rețele bridge temporare. t08 verifică privilegiile, montarea home, absența socketului și invizibilitatea unui fișier martor al gazdei.
 - t09 folosește o copie temporară privată a configurării pentru primul elev, cu 128 de inode în home și 256 în sys. Încearcă cel mult 264 de fișiere de câte un octet pe proiect. Cere `EDQUOT` sau `ENOSPC`, cel mult două inode rămase, spațiu liber în cota de octeți și container activ fără OOM. După fiecare refuz verifică scrierea și execuția la al doilea elev. Apoi mărește cota home la 512 inode și verifică o nouă scriere, același ID, aceeași oră de pornire și cote sys neschimbate.
 
-Aceste verificări nu autorizează accesul elevilor. Repetă suita pe Ubuntu Server și verifică izolarea independent pe gazda țintă. Criptarea, politica de ieșire și separarea serviciului Docker țin de etapele următoare. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).
+- t10 creează doi elevi după confirmarea filtrului, verifică fiecare direcție și repetă probele pentru primul elev după stop/start. Testează adresele gazdei din afara loopback, gateway-ul, LAN-ul prin gateway-ul IPv4 implicit, IP-ul vecinului, o adresă din bridge-ul Docker implicit, RFC1918, link-local, metadata, multicast, IPv6 public și ULA, `example.org`, DNS neaprobat pe TCP și UDP și alt port la resolverul aprobat. Cere timeout și creșterea contorului de refuz. Pentru vecin verifică exclusiv lanțul `protect_peers`, în ambele direcții și din nou după repornire. Pentru celelalte destinații verifică lanțul `student_out` separat. La eșec raportul indică etapa, proba și, în caz de timeout fără dovadă, valorile contorului înainte și după. Pentru IPv6 raportează separat lipsa stivei sau a unei rute. Rezolvarea DNS, actualizarea APT, instalarea pachetului `hello` și descărcarea fără cache a pachetului `idna==3.10` prin pip trebuie să reușească și să crească fiecare contorul categoriei sale. Contoarele sunt comune elevilor. Rulează fără alt trafic de elev. Curățarea reîncearcă ștergerea la eroare. La o întrerupere brutală sau un daemon indisponibil, verifică ID-urile de test rămase și folosește `student-delete.sh` cu ID-ul confirmat și `--yes`.
+
+Aceste verificări nu autorizează accesul elevilor. Repetă suita pe Ubuntu Server și verifică izolarea independent pe gazda țintă. Criptarea, validarea pe server și separarea serviciului Docker rămân de făcut. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).

@@ -32,6 +32,20 @@ Referințele indică revizia `dd6b788` și sarcinile din [docs/PLAN.md](../docs/
 
 **Acceptare.** t01, t06 și t08 furnizează indicii de laborator. Mai trebuie un control extern de izolare pe gazda țintă și teste negative cu runtime lipsă ori modificat. Nu acorda acces comun până nu sunt închise și cerințele P0 pentru trafic și criptare.
 
+## 05 · Filtrarea traficului de ieșire
+
+În laborator, [setup-egress.sh](../infra/setup-egress.sh) instalează tabelul nftables `inet educode_egress` și serviciul de actualizare a adreselor. [Politica](../infra/README.md#filtrarea-traficului-de-ieșire--sarcina-05) privește numai bridge-urile administrate de scripturile de laborator. Fluxul web actual rămâne separat și nu beneficiază automat de aceste reguli.
+
+| Loc | Modificare viitoare |
+|---|---|
+| `backend/services/containerRuntime.js:16–22` | Serviciul local de încredere trebuie să înscrie bridge-ul real înainte de pornire și să retragă înscrierea la ștergere. Leagă ID-ul de rețea, proprietarul și instanța de starea privată. Nu accepta de la client nume de interfețe, adrese DNS, destinații sau reguli. |
+| `backend/services/sandboxPolicy.js:4–37` | Verifică extern serviciul, identitatea tabelului, regulile active, apartenența bridge-ului, gateway-ul și configurația DNS. Pentru indisponibilitate sau abatere, refuză pornirea și execuția. Nu acorda procesului web CAP_NET_ADMIN, sudo sau acces la daemon. |
+| `backend/services/dockerService.js:18–33, 39–66, 81–144` | Aplică verificările la prima pornire, reutilizare, reconectare și retry. Dacă verificarea de după pornire eșuează, oprește instanța. `dns=configured` descrie scrierea în invitat. Nu confirmă filtrarea sau funcționarea DNS. Un fișier DNS personalizat nu extinde excepțiile gazdei. |
+
+**Acceptare în laborator.** La [retestarea pe Kubuntu](../infra/REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu), t10 a trecut separat și în suita de zece teste. Contorul `protect_peers` a confirmat refuzul între cele două medii în ambele direcții și după stop/start. Probele IPv6 au indicat lipsa rutei sau a stivei.
+
+**După integrare.** Repetă [t10](../infra/verify/t10-egress.sh) cu două conturi, inclusiv după repornirea Docker și a gazdei. Testează separat serviciul inactiv, absența tabelului și schimbarea rețelei. Regula pe IP și port permite și alte nume găzduite la aceeași adresă. Evaluează riscul adreselor CDN comune și al tunelării DNS înainte de accesul elevilor. Nu presupune că probele din laborator validează serverul sau vechiul backend.
+
 ## 06 · Cote și persistență
 
 | Loc | Modificare viitoare |

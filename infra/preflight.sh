@@ -5,7 +5,7 @@ infra=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$infra/educode.env"
 case ${1:-} in ''|--dry-run) ;; *) echo "Utilizare: $0 [--dry-run]" >&2; exit 2 ;; esac
 
-for cmd in docker runsc xfs_quota xfs_io mkfs.xfs jq shellcheck findmnt sudo; do
+for cmd in docker runsc xfs_quota xfs_io mkfs.xfs jq shellcheck findmnt sudo nft ip dig systemctl; do
     printf '%-14s %s\n' "$cmd" "$(command -v "$cmd" || echo 'lipsește')"
 done
 if command -v docker >/dev/null; then
@@ -33,4 +33,10 @@ if device=$(findmnt -rn -M "$EDUCODE_DATA_ROOT" -t xfs -o SOURCE) && [[ $device 
 fi
 if ! findmnt -rn -M "$EDUCODE_DATA_ROOT" -t xfs -o OPTIONS | grep -Eq '(^|,)(prjquota|pquota)(,|$)'; then
     echo 'XFS cu prjquota nu este activ aici.'
+fi
+
+if (( EUID == 0 )); then
+    python3 -IB "$infra/egress.py" --status || echo 'Egress neconfirmat.'
+else
+    echo 'Starea filtrului se verifică prin sudo ./infra/preflight.sh.'
 fi

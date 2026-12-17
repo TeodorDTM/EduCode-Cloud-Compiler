@@ -159,3 +159,61 @@ Pornirea cere ambele proiecte înregistrate și cote confirmate în XFS, cu `iso
 După creșterea limitei home de la 128 la 512 inode, primul elev a putut crea din nou un fișier. ID-ul containerului, ora de pornire și cotele sys au rămas neschimbate. În t05 au rămas cele două avertismente opționale pentru `nmap SYN` și `tcpdump (lo)`.
 
 Testele offline simulează întreruperea schimbării planului. Scrierile concurente în timpul reducerii, recuperarea după o oprire necontrolată a gazdei și verificarea pe Ubuntu Server rămân de testat separat.
+
+## Supliment · sarcina 05 · R2 · trafic de ieșire
+
+Baza este `inode-quotas` la `82f5a8b`. Rezultatul anterior de 9/9 aparține acelei versiuni. **Nu există încă o rulare pe laptop a filtrului sau a suitei de zece teste.** [Instrucțiunile de verificare și revenire](README.md#filtrarea-traficului-de-ieșire--sarcina-05) sunt pentru o gazdă de laborator, fără elevi sau date reale.
+
+Implementarea folosește un tabel nftables separat și apartenența explicită a bridge-urilor Docker. Verifică traficul înainte de DNAT, spre gazdă și la redirecționare. Refuză IPv6 și permite pentru IPv4 doar excepțiile DNS și seturile de IP-uri și porturi pentru sursele de pachete. Serviciul systemd restaurează tabelul înainte de Docker și actualizează periodic seturile cu expirare. Scripturile înscriu și retrag rețelele și verifică politica la pornire. Imaginea, daemonul Docker, stocarea, formatul JSON, backendul și frontendul au rămas neschimbate.
+
+| Verificare pentru versiunea cu filtru | Stare | Observații |
+|---|---|---|
+| Inventar local | ran: passed | CLI Docker, runsc, nft, ip, dig, systemctl și ShellCheck prezente. API-ul Docker refuză accesul, XFS este montat doar pentru citire, iar socketul Netlink este blocat. |
+| `bash -n` și `shellcheck -x` | ran: passed | 23 de scripturi shell, plus verificarea sintaxei pentru `educode.env`. |
+| `python3 -IB infra/verify/test_offline.py -v` | ran: passed | 50/50, inclusiv cele 34 de teste anterioare. Configurații invalide, generare de reguli, schimbarea adreselor, apartenența bridge-urilor, pornire, simulare, instalare întreruptă, resurse străine, revenire și curățare. Docker, nftables, DNS extern și systemd sunt simulate în aceste teste. |
+| Simulare neprivilegiată și selecție t10 | ran: passed | Previzualizare implicită și explicită. t10 apare o singură dată în fiecare selecție. |
+| `systemd-analyze verify` | ran: failed | Mediul restricționează opțiunile de socket cerute de instrument. Validarea unității pe laptop rămâne necesară. |
+| Simularea cu sudo, `nft --check`, aplicarea și revenirea pe gazdă | not run | Nicio regulă sau unitate nu a fost instalată aici. |
+| t10 individual și suita t01–t10 | not run | Lipsesc probele reale pentru gazdă, vecin, LAN, metadata, alte rețele, multicast, internet, IPv6, DNS, APT și pip. |
+| Restart Docker, reboot, conexiuni ale gazdei și containere independente | not run | Verifică separat persistența, SSH și traficul din afara rețelelor elevilor. |
+
+t10 cere doi elevi noi, repetă probele pentru amândoi și reia verificarea primului după stop/start. Un port închis sau o eroare Docker nu constituie dovadă de filtrare. Se cer contoare nft, iar lipsa unei rute sau stive IPv6 este raportată distinct. Raportul istoric local `infra/verify/RESULTS.md` nu a fost regenerat sau versionat.
+
+**Limite.** Trebuie confirmată trecerea traficului runsc prin bridge-ul verificat. Seturile pe IP și port nu diferențiază domeniile de pe o adresă comună, iar DNS aprobat nu limitează conținutul întrebărilor. Configurația surselor rămâne **PLACEHOLDER**. Acceptarea R2, validarea independentă a izolării, criptarea și testele pe server rămân deschise.
+
+### Verificarea filtrului pe laptop
+
+**16 decembrie 2026, 19:58:56 EET · Kubuntu · 9/10 la `1a9c822`.** Rezultatele provin din jurnalul operatorului și din raportul local al suitei, cu SHA-256 `788a7adf42933f51314b0e4bf644d3abb54fbb60d2b52a5cfc22d1b44420025b`. Simularea privilegiată, instalarea și pornirea serviciului au reușit. Preflight a confirmat un bridge existent, două adrese DNS, 12 adrese APT și patru pentru pip.
+
+- t01–t09 au trecut. În t05 au rămas avertismentele opționale pentru nmap SYN și tcpdump pe loopback.
+- t10 a eșuat separat și în suită, la aceeași probă. Filtrul era activ înainte de înscrierea celor două rețele noi. Pentru primul elev, testul a raportat 19 refuzuri cu creșterea contoarelor, 10 probe IPv6 fără rută sau stivă și succes la DNS, actualizare APT, instalarea `hello` și descărcarea `idna` prin pip.
+- La proba celui de-al doilea elev spre primul, conexiunea a expirat fără o creștere observată a contorului EduCode. Nu s-a observat o conexiune reușită. Nu se poate atribui refuzul unei reguli exacte din acest raport. Restul probelor celui de-al doilea elev și etapa după stop/start nu au fost atinse.
+
+**Diagnostic și corecție.** [Docker poate refuza accesul direct](https://docs.docker.com/engine/network/firewall-iptables/#add-iptables-policies-before-dockers-rules) în PREROUTING la [prioritatea raw −300](https://github.com/torvalds/linux/blob/master/include/uapi/linux/netfilter_ipv4.h), înainte de regula generală EduCode de la −150. Este o explicație probabilă. În plus, suma contoarelor de refuz putea crește din alte motive, inclusiv în prima direcție. Lanțul nou `protect_peers` filtrează la −310 numai traficul IPv4 unicast dintre bridge-uri înscrise. t10 cere creșterea contorului său și timeout în fiecare direcție. Verificarea refuză versiunea anterioară a politicii chiar dacă amprenta ei corespunde instalării vechi.
+
+| Verificări după corecție | Stare |
+|---|---|
+| `bash -n`, `shellcheck -x`, simulările neprivilegiate | ran: passed |
+| `python3 -IB infra/verify/test_offline.py -v` | ran: passed · 54/54, inclusiv creșterea unui contor fără legătură cu vecinul și politica veche |
+| Reinstalare, verificare nft cu sudo, t10 separat și t01–t10 pe laptop | not run |
+| Restart Docker, reboot, revenire de urgență și verificări separate pentru traficul gazdei | not run |
+
+Pentru [retestare](README.md#actualizare-și-verificare-pe-laptop), oprește elevii și reinstalează filtrul. Acceptarea R2 rămâne deschisă.
+
+### Retestarea filtrului pe Kubuntu
+
+**16 decembrie 2026, 20:52:02 EET · 10/10 la `f2b1b01`.** t10 a trecut separat la 20:46:56 EET și apoi în suita completă. Secțiunile t10 din jurnalul operatorului sunt identice. Raportul complet corespunde fișierului local `infra/verify/RESULTS.md`, cu SHA-256 `8de41432c8fdb735041d487e664eee2aa995c617623239bdfa15990fc1143e0a`. Fișierul generat rămâne în afara Git.
+
+Cu elevii opriți, operatorul a eliminat instalarea anterioară, a verificat noua configurație prin simularea cu sudo și a aplicat-o. Preflight a raportat un bridge existent, două adrese DNS, 12 adrese APT și patru adrese pip. Pe gazdă, nftables a afișat lanțul `protect_peers` la prioritatea `raw - 10` (−310). Ambele rulări au confirmat că filtrul era activ înainte de crearea celor doi elevi temporari.
+
+| Etapă t10, în fiecare rulare | Refuz spre vecin în `protect_peers` | Alte refuzuri cu contor nft | Probe IPv6 fără rută sau stivă | DNS, APT și pip |
+|---|---|---:|---:|---|
+| Primul elev spre al doilea | confirmat | 18 | 10 | reușite |
+| Al doilea elev spre primul | confirmat | 18 | 10 | reușite |
+| Primul elev după stop/start | confirmat | 18 | 10 | reușite |
+
+Celelalte refuzuri au acoperit adrese ale gazdei, gateway, LAN, altă rețea Docker, RFC1918, link-local, metadata, multicast, internet neaprobat și DNS în afara excepțiilor. În fiecare etapă au reușit rezolvarea DNS aprobată, actualizarea APT, instalarea pachetului `hello` și descărcarea `idna` prin pip. t01–t09 au trecut, cu avertismentele opționale `nmap SYN` și `tcpdump (lo)` în t05.
+
+**Concluzie pentru sarcina 05 · R2.** Criteriul cu doi elevi a trecut pe această configurație de laborator. IPv6 a fost inaccesibil în invitat. Lipsa unei rute sau stive nu demonstrează trecerea unui pachet IPv6 prin regula de refuz a gazdei. Rezultatul privește scripturile de laborator și sursele testate. Limitele privind adresele CDN partajate și conținutul întrebărilor DNS rămân valabile.
+
+**Neverificate în această rundă.** Persistența după repornirea Docker și a gazdei, conectivitatea separată a gazdei, SSH și a containerelor independente, revenirea completă după eliminarea versiunii corectate și validarea pe Ubuntu Server. Vezi [verificările suplimentare](README.md#diagnostic-și-verificări-suplimentare).
