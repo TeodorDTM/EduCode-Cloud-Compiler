@@ -19,6 +19,7 @@ SUITES = {
     "infra": {"infra/verify/test_offline.py": 54},
     "sandbox-host": {"infra/verify/test_sandbox_host.py": 32},
     "sandbox-node": {"tests/sandbox-verification.test.js": 106, "tests/sandbox-policy.test.js": 20},
+    "manager": {"tests/manager.test.js": 11},
     "build-tabs": {"tests/build-diagnostics.test.js": 3, "tests/workspace-tab-order.test.js": 1},
     "app": {
         "tests/auth-controller.test.js": 6, "tests/auth-integration.test.js": 10,
@@ -113,7 +114,7 @@ def main():
             return 1
         names = [name for name in SUITES if name != "loopback"]
     elif group == "sandbox":
-        names = ["sandbox-node", "sandbox-host"]
+        names = ["sandbox-node", "sandbox-host", "manager"]
     else:
         names = [group]
     results = [run_suite(name) for name in names]
