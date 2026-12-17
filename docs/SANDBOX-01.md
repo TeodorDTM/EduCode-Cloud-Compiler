@@ -56,7 +56,16 @@ PASS 2/2 · runsc, Sentry, cgroup v2, PID greșit refuzat, oprire
 PASS t11 · Sentry confirmat după repornire, resurse temporare șterse.
 ```
 
-Dacă t11 refuză, verifică [rădăcina OCI folosită de Docker](https://gvisor.dev/docs/user_guide/debugging/#stack-traces), aici `/run/docker/runtime-runsc/moby`, versiunea runsc și formatul statisticilor. Confirmă că UID-ul raportat pe gazdă este nenul și că cgroup v2 corespunde profilului. Proba folosește ciclul de viață CLI și sondează Sentry independent de instalarea serviciului. Nu validează integrarea web sau criptarea.
+Prima rulare pe Kubuntu a eșuat înainte de încheierea primului ciclu. Mesajul inițial nu identifică motivul. Cu imaginea care include deja `/educode-init`, repetă doar `sudo ./infra/verify/t11-sentry.sh --apply` din rădăcina proiectului. Proba folosește ciclul de viață CLI și sondează Sentry independent de instalarea serviciului. Nu validează integrarea web sau criptarea.
+
+La refuz, păstrează doar liniile `FAIL t11`. Ele indică ciclul (`0/2` pentru pregătire), pasul, controlul gazdei dacă este disponibil și motivul. Un eșec la curățare apare pe o linie separată.
+
+| Motiv | Ce verifici |
+|---|---|
+| `oci_state_missing`, `oci_state_ambiguous`, `oci_state_unsafe` | [Docker poate folosi directorul runtime-runc](https://github.com/moby/moby/blob/master/daemon/runtime_unix.go#L52-L60) și pentru runsc. Verificatorul caută [fișierul de stare al ID-ului complet](https://github.com/google/gvisor/blob/master/runsc/container/state_file.go#L425-L434) într-un singur director dintre [`/run/docker/runtime-runc/moby`](https://gvisor.dev/docs/user_guide/observability/) și [`/run/docker/runtime-runsc/moby`](https://gvisor.dev/docs/user_guide/debugging/#stack-traces). Directorul și fișierul trebuie să aparțină lui root, fără legături simbolice sau drept de scriere pentru grup ori alții. Ambele comenzi folosesc exclusiv runsc și aceeași cale. |
+| `host_uid_zero` | Procesul indicat de Docker are cel puțin un UID zero pe gazdă. Verifică izolarea utilizatorilor și [configurația DirectFS](https://github.com/google/gvisor/blob/master/runsc/sandbox/sandbox.go#L1393-L1466). Menține refuzul până la clarificare. |
+| `cgroup_scope`, `cpu.max`, `memory.max`, `memory.swap.max`, `pids.max` | Verifică apartenența procesului și limita indicată în cgroup v2. La refuzul unui control cgroup, câmpul suplimentar `sentry` arată rezultatul unei sonde independente, fără a autoriza execuția. |
+| `runsc_state_*`, `runsc_events_*`, `runsc_pid_mismatch` | Verifică versiunea runsc, starea, PID-ul și formatul statisticilor. Pasul `pid` trece numai la refuzul explicit al PID-ului greșit. O eroare JSON eșuează proba. |
 
 ## Instalarea verificatorului pentru testul integrat
 
