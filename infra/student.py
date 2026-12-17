@@ -188,7 +188,7 @@ def check_runtime(info, config):
     registered = (info.get("Runtimes") or {}).get(RUNTIME) or {}
     spec = (config.get("runtimes") or {}).get(RUNTIME) or {}
     binary = shutil.which("runsc")
-    required = ["--overlay2=none", "--allow-suid=true"]
+    required = ["--overlay2=none", "--allow-suid=true", "--directfs=false"]
     require(RUNTIME == "runsc" and info.get("DefaultRuntime") == "runc" and binary
             and all(item.get("path") == binary and item.get("runtimeArgs") == required
                     for item in (spec, registered))

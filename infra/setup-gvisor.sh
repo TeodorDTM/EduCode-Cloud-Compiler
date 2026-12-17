@@ -3,6 +3,8 @@ set -euo pipefail
 # shellcheck source=infra/setup-common.sh
 source "$(dirname -- "$0")/setup-common.sh"
 
+# With Docker's rootful daemon, keep the Sentry in runsc's nobody-only user namespace.
+runtime_args=(--overlay2=none --allow-suid=true --directfs=false)
 install_runtime=true
 if [[ ${1:-} == --configure-only ]]; then
     install_runtime=false
@@ -11,7 +13,7 @@ fi
 case "$*" in
     ""|--dry-run)
         if $install_runtime; then echo 'Simulare: instalare runsc din depozitul APT oficial gVisor.'; fi
-        echo "Simulare: verificare --overlay2=none și --allow-suid=true în runsc, copie și integrare în $EDUCODE_DAEMON, repornire Docker. Implicit runc."
+        echo "Simulare: verificare ${runtime_args[*]} în runsc, copie și integrare în $EDUCODE_DAEMON, repornire Docker. Implicit runc."
         exit 0 ;;
     --apply) ;;
     *) fail "Utilizare: $0 [--configure-only] [--dry-run|--apply]" ;;
@@ -41,21 +43,25 @@ dpkg-query -L runsc | grep -Fx "$binary" >/dev/null || fail "runsc din PATH nu a
 if ! "$binary" flags > "$staged/flags" 2>&1; then
     fail 'Nu am putut citi runsc flags. Verifică versiunea înainte de configurare.'
 fi
-if ! grep -Eq '(^|[[:space:]])--?overlay2([=[:space:]]|$)' "$staged/flags" ||
-    ! grep -Eq '(^|[[:space:]])--?allow-suid([=[:space:]]|$)' "$staged/flags" ||
-    ! "$binary" --overlay2=none --allow-suid=true flags >/dev/null 2>&1; then
-    fail 'Versiunea instalată nu confirmă --overlay2=none și --allow-suid=true. Verifică runsc flags.'
+for arg in "${runtime_args[@]}"; do
+    name=${arg%%=*}
+    grep -Eq "(^|[[:space:]])--?${name#--}([=[:space:]]|$)" "$staged/flags" ||
+        fail "Versiunea instalată nu confirmă $name. Verifică runsc flags."
+done
+if ! "$binary" "${runtime_args[@]}" flags >/dev/null 2>&1; then
+    fail "Versiunea instalată nu acceptă ${runtime_args[*]}. Verifică runsc flags."
 fi
 # Reject unreviewed runtime arguments instead of silently removing or enabling them.
-jq -e --arg binary "$binary" '
-    if (.runtimes.runsc.runtimeArgs // [] | any(. != "--overlay2=none" and . != "--allow-suid=true"))
+required=$(jq -cn --args '$ARGS.positional' -- "${runtime_args[@]}")
+jq -e --arg binary "$binary" --argjson required "$required" '
+    if (((.runtimes.runsc.runtimeArgs // []) - $required) | length > 0)
         or .runtimes.runsc.runtimeType then error("Configurație runsc incompatibilă") else . end
     | .runtimes.runsc.path = $binary
-    | .runtimes.runsc.runtimeArgs = ["--overlay2=none", "--allow-suid=true"]
+    | .runtimes.runsc.runtimeArgs = $required
 ' "$staged/original" > "$staged/merged"
 activate_daemon
 docker --context default info --format '{{json .Runtimes}}' |
-    jq -e --arg binary "$binary" '.runsc.path == $binary and
-        .runsc.runtimeArgs == ["--overlay2=none","--allow-suid=true"]' >/dev/null ||
+    jq -e --arg binary "$binary" --argjson required "$required" '.runsc.path == $binary and
+        .runsc.runtimeArgs == $required' >/dev/null ||
     fail 'Docker nu confirmă opțiunile runsc.'
-echo 'runsc înregistrat. Verifică persistența cu t02.'
+echo 'runsc înregistrat cu DirectFS dezactivat. Verifică izolarea cu t11 și persistența cu t02.'

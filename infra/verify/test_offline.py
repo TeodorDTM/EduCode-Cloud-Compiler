@@ -255,13 +255,13 @@ class Offline(unittest.TestCase):
         self.assertNotIn("PASS", checks.diagnostic(p))
 
     def test_runtime_requires_active_guest_sudo_and_persistence(self):
-        args = ["--overlay2=none", "--allow-suid=true"]
+        args = ["--overlay2=none", "--allow-suid=true", "--directfs=false"]
         runtime = {"path": "/usr/bin/runsc", "runtimeArgs": args}
         config = {"runtimes": {"runsc": runtime}}
         info = {"DefaultRuntime": "runc", "Runtimes": {"runsc": runtime}}
         with patch.object(ops.shutil, "which", return_value="/usr/bin/runsc"):
             ops.check_runtime(info, config)
-            for value in ([], args[:1], args[1:], args + ["--debug"]):
+            for value in ([], args[:1], args[:2], args[1:], args[::2], args[:2] + ["--directfs=true"], args + ["--debug"]):
                 drift = {"runsc": {**runtime, "runtimeArgs": value}}
                 with self.assertRaises(ValueError):
                     ops.check_runtime({**info, "Runtimes": drift}, config)
