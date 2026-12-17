@@ -84,7 +84,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
         }
     }
     async function session(req,res,user) {
-        const containerId = await createContainerForUser(user.id);
+        const containerId = await createContainerForUser(user.id,user.container_id);
         await run('UPDATE users SET container_id = ? WHERE id = ?', [containerId, user.id]);
         return {success:true,...await security.issue(req,res,user)};
     }
@@ -142,7 +142,11 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             completions.delete(ticket);
             cookie(res, 'educode_oauth_finish', '', pending.cfg.secure, 0);
             res.json(data);
-        } catch { res.status(400).json({ success: false, error: 'Could not complete sign-in. Please retry; check that the workspace service is available.' }); }
+        } catch (error) {
+            if (error instanceof require('./containerRuntime').SandboxError)
+                return res.status(503).json({success:false,code:error.code,error:error.message});
+            res.status(400).json({ success: false, error: 'Could not complete sign-in. Please retry; check that the workspace service is available.' });
+        }
         finally { pending.busy = false; }
     });
     return router;

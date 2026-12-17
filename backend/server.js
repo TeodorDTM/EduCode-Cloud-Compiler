@@ -24,6 +24,13 @@ const {
     uploadFileToContainer
 } = require('./services/dockerService');
 
+const {SandboxError} = require('./services/containerRuntime');
+function sandboxFailure(res,error) {
+    if (!(error instanceof SandboxError)) return false;
+    res.status(503).json({success:false,code:error.code,error:error.message});
+    return true;
+}
+
 const app    = express();
 const server = http.createServer(app);
 server.headersTimeout=15000;
@@ -50,7 +57,7 @@ app.use('/api/oauth',require('./services/oauthService').createOAuthRouter({db,cr
 //  AUTH
 // ═══════════════════════════════════════════════════════════════
 async function finishLogin(req,res,user){
- const containerId=await createContainerForUser(user.id);
+ const containerId=await createContainerForUser(user.id,user.container_id);
  await security.run('UPDATE users SET container_id=? WHERE id=?',[containerId,user.id]);
  res.json({success:true,...await security.issue(req,res,user)});
 }
@@ -64,11 +71,11 @@ app.post('/api/resend-verification',async(req,res)=>{
 });
 app.post('/api/verify',async(req,res)=>{
  try{await finishLogin(req,res,await verifyUser(req.body.email,req.body.code));}
- catch(error){res.status(400).json({success:false,error:error.message||'Could not verify account.'});}
+ catch(error){if(!sandboxFailure(res,error))res.status(400).json({success:false,error:error.message||'Could not verify account.'});}
 });
 app.post('/api/login',async(req,res)=>{
  try{await finishLogin(req,res,await loginUser(req.body.email,req.body.parola));}
- catch(error){res.status(401).json({success:false,error:error.message||'Sign-in failed.'});}
+ catch(error){if(!sandboxFailure(res,error))res.status(401).json({success:false,error:error.message||'Sign-in failed.'});}
 });
 app.post('/api/forgot-password',async(req,res)=>{
  try{const result=await forgotPassword(req.body.email);if(result.resetCode)void sendPasswordResetEmail(result.email,result.resetCode).catch(()=>console.error('[Email] Reset delivery failed'));res.json({success:true});}
@@ -171,7 +178,7 @@ app.post('/api/projects', authMiddleware, async (req, res) => {
                 if (err) return res.status(500).json({ success: false, error: 'Eroare DB.' });
                 res.json({ success: true, project: { id: this.lastID, user_id: userId, title: name, lang, path: created.path }, filePath: created.filePath });
             });
-    } catch (err) {
+    } catch (err) { if (sandboxFailure(res,err)) return;
         const status = err.code === 'EXISTS' ? 409 : err.code === 'DESTINATION' ? 400 : 500;
         res.status(status).json({ success: false, error: status === 500 ? 'Could not create the project. Please try again.' : err.message });
     }
@@ -184,7 +191,7 @@ app.get('/api/projects/destinations', authMiddleware, async (req, res) => {
     try {
         res.set('Cache-Control', 'no-store');
         res.json(await listProjectDestinations(req.user.userId, destination));
-    } catch { res.status(400).json({ success: false, error: 'This folder is unavailable or the student account does not have permission to open it.' }); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({ success: false, error: 'This folder is unavailable or the student account does not have permission to open it.' }); }
 });
 
 app.post('/api/projects/destinations/folders', authMiddleware, async (req, res) => {
@@ -194,7 +201,7 @@ app.post('/api/projects/destinations/folders', authMiddleware, async (req, res) 
         name = validateFolderName(req.body.name);
     } catch (error) { return res.status(400).json({ success: false, error: error.message }); }
     try { res.json(await createProjectFolder(req.user.userId, destination, name)); }
-    catch (error) { res.status(error.code === 'EXISTS' ? 409 : 400).json({ success: false, error: error.message }); }
+    catch (error) { if (sandboxFailure(res,error)) return; res.status(error.code === 'EXISTS' ? 409 : 400).json({ success: false, error: error.message }); }
 });
 
 app.get('/api/projects/:userId', authMiddleware, (req, res) => {
@@ -220,7 +227,7 @@ app.get('/api/projects/:projectId/preview', authMiddleware, (req, res) => {
                 const filePath = mainFile(project.title, project.lang, project.path);
                 const content = await readWorkspaceFile(req.user.userId, filePath, 'snippet');
                 res.json({ success: true, content, fileName: path.posix.basename(filePath) });
-            } catch {
+            } catch (err) { if (sandboxFailure(res,err)) return;
                 res.status(422).json({ success: false, error: 'Preview unavailable. The project main file must be readable UTF-8 text.' });
             }
         });
@@ -239,13 +246,13 @@ app.delete('/api/projects/:projectId', authMiddleware, (req, res) => {
 app.post('/api/save', async (req, res) => {
     const { code, lang, userId, projectName } = req.body;
     try { await saveFileInContainer(req.user.userId, projectName, code, lang); res.json({ success: true }); }
-    catch { res.status(500).json({ success: false }); }
+    catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false }); }
 });
 
 app.post('/api/read', async (req, res) => {
     const { lang, userId, projectName } = req.body;
     try { const code = await readFileFromContainer(req.user.userId, projectName, lang); res.json({ success: true, code }); }
-    catch { res.status(500).json({ success: false }); }
+    catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false }); }
 });
 
 async function sourceDiagnostics(req, res, draft = false) {
@@ -256,7 +263,7 @@ async function sourceDiagnostics(req, res, draft = false) {
         const result = await checkSyntaxInContainer(req.user.userId, projectName, code, lang, filePath, {draft, report:true});
         const matches = result.output.match(/(?:fatal )?error:|[A-Za-z]*Error:/gi);
         res.json({success:true, ...result, errorCount:result.exitCode === 0 ? 0 : Math.max(1, matches?.length || 0)});
-    } catch { res.status(500).json({success:false,error:'Operation failed.'}); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({success:false,error:'Operation failed.'}); }
 }
 app.post('/api/debug', authMiddleware, (req,res) => sourceDiagnostics(req,res));
 app.post('/api/diagnostics', authMiddleware, (req,res) => sourceDiagnostics(req,res,true));
@@ -268,7 +275,7 @@ app.get('/api/fs/list', async (req, res) => {
     try {
         const files = await listFilesInContainer(req.user.userId, req.query.path);
         res.json({ success: true, files });
-    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 // Full editor files: identity comes from the verified token, never the body.
@@ -276,24 +283,24 @@ app.post('/api/fs/read', authMiddleware, async (req, res) => {
     try {
         const content = await readWorkspaceFile(req.user.userId, req.body.filePath);
         res.json({success:true, content});
-    } catch (err) { res.status(400).json({success:false, error:err.message}); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
 });
 app.post('/api/fs/inspect', authMiddleware, async (req, res) => {
     try { res.json(await readWorkspaceFile(req.user.userId, req.body.filePath, 'inspect')); }
-    catch (err) { res.status(400).json({success:false, error:err.message}); }
+    catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
 });
 app.post('/api/fs/content', authMiddleware, async (req, res) => {
     try {
         const content = await readWorkspaceFile(req.user.userId, req.body.filePath, 'binary');
         res.set({'Content-Type':'application/octet-stream', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'});
         res.send(Buffer.from(content, 'base64'));
-    } catch (err) { res.status(400).json({success:false, error:err.message}); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
 });
 app.post('/api/fs/write', authMiddleware, async (req, res) => {
     try {
         await writeWorkspaceFile(req.user.userId, req.body.filePath, req.body.content);
         res.json({success:true});
-    } catch (err) { res.status(400).json({success:false, error:err.message}); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
 });
 
 app.post('/api/fs/preview', async (req, res) => {
@@ -301,7 +308,7 @@ app.post('/api/fs/preview', async (req, res) => {
     try {
         const content = await readFilePreviewFromContainer(req.user.userId, filePath);
         res.json({ success: true, content: content || '' });
-    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/create-file', async (req, res) => {
@@ -311,7 +318,7 @@ app.post('/api/fs/create-file', async (req, res) => {
     try {
         await createFileInContainer(req.user.userId, dirPath, fileName, content || '');
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/delete', async (req, res) => {
@@ -323,24 +330,24 @@ app.post('/api/fs/delete', async (req, res) => {
         if (parts.length === 5 && parts[3] === 'workspace')
             db.run(`DELETE FROM projects WHERE user_id = ? AND title = ?`, [userId, parts[4]]);
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/rename', async (req, res) => {
     const { userId, oldPath, newPath } = req.body;
     try { await renameInContainer(req.user.userId, oldPath, newPath); res.json({ success: true }); }
-    catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
+    catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/copy', async (req, res) => {
     const { userId, sourcePath, destPath } = req.body;
     try { await copyInContainer(req.user.userId, sourcePath, destPath); res.json({ success: true }); }
-    catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
+    catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/mkdir', async (req, res) => {
     try { await mkdirInContainer(req.user.userId, req.body.path); res.json({ success: true }); }
-    catch (err) { res.status(500).json({ success: false, error: 'Operation failed.' }); }
+    catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false, error: 'Operation failed.' }); }
 });
 
 app.post('/api/fs/upload', async (req, res) => {
@@ -352,8 +359,7 @@ app.post('/api/fs/upload', async (req, res) => {
     try {
         await uploadFileToContainer(req.user.userId, targetPath, fileName, fileContentBase64);
         res.json({ success: true });
-    } catch (err) {
-        console.error('[Upload] Error:', err.message);
+    } catch (err) { if (sandboxFailure(res,err)) return;
         res.status(500).json({ success: false, error: 'Operation failed.' });
     }
 });
@@ -389,9 +395,14 @@ io.on('connection', (socket) => {
         try{
             if(await security.limit('shell-start:'+socket.data.user.userId,60,60000))throw Error('Too many terminal requests.');
             terminalSessions.detach(terminalHandle,socket);
+            terminalHandle=null;
             terminalHandle=await terminalSessions.attach(socket.data.user.userId,data.terminalId,Number(data.after)||0,socket,data.projectPath);
             if(!socket.connected)terminalSessions.detach(terminalHandle,socket);
-        }catch{socket.emit('terminal-output','\r\n[EduCode] Could not open terminal. Check the project folder and available sessions.\r\n');}
+        } catch (error) {
+            const message = error instanceof SandboxError ? error.message :
+                'Could not open terminal. Check the project folder and available sessions.';
+            socket.emit('terminal-output','\r\n[EduCode] ' + message + '\r\n');
+        }
         finally{startingTerminal=false;}
     });
 
@@ -421,7 +432,9 @@ io.on('connection', (socket) => {
             activeRunStream = await runCodeInteractive(identity.userId, data.projectName, data.code, data.lang, socket, data.filePath);
             if(!socket.connected)activeRunStream?.destroy();
         } catch (err) {
-            socket.emit('run-output', {type:'stderr', text:'Could not run the program. Check the file and try again.\n'});
+            activeRunStream = null;
+            const message = err instanceof SandboxError ? err.message : 'Could not run the program. Check the file and try again.';
+            socket.emit('run-output', {type:'stderr',text:message+'\n'});
             socket.emit('run-finished');
         } finally {startingRun=false;}
     });

@@ -1,3 +1,4 @@
+const {runtime} = require('./containerRuntime');
 const path = require('node:path').posix;
 
 const ROOT = '/home/student/workspace';
@@ -84,17 +85,16 @@ except Exception as e:
     sys.exit(1)
 `;
 
-async function accessFile(container, filePath, operation, content) {
+async function accessFile(userId, filePath, operation, content) {
     filePath = validateFilePath(filePath);
     if (operation === 'write' && (typeof content !== 'string' || Buffer.byteLength(content)>5*1024*1024)) throw new Error('Content must be text');
-    const exec = await container.exec({
+    const {stream} = await runtime.run(userId,{
         Cmd: ['python3', '-c', FILE_SCRIPT], User: 'student', AttachStdin: true,
         AttachStdout: true, AttachStderr: true, Tty: false
-    });
-    const stream = await exec.start({ stdin: true, hijack: true });
+    },{stdin:true,hijack:true});
     const result = new Promise((resolve, reject) => {
         const stdout = [], stderr = [];
-        container.modem.demuxStream(stream, { write: d => stdout.push(Buffer.from(d)) }, { write: d => stderr.push(Buffer.from(d)) });
+        runtime.demux(stream, { write: d => stdout.push(Buffer.from(d)) }, { write: d => stderr.push(Buffer.from(d)) });
         stream.on('error', reject);
         stream.on('end', () => {
             stream.destroy();

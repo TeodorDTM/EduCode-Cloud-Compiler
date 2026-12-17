@@ -266,3 +266,65 @@ test('all backend Docker start/exec calls stay inside the verifier',()=>{
         }
     }
 });
+
+test('denied terminal reattach closes detached shell before replay',async()=>{
+    const f=fixture(), TerminalSessions=require('../backend/services/terminalSessions');
+    const sessions=new TerminalSessions(async()=> (await f.runtime.run(7,command)).stream,f.runtime.reattach);
+    const socket={emit(){}},replayed=[];
+    const handle=await sessions.attach(7,'id',0,socket);
+    sessions.detach(handle,socket);
+    handle.entry.stream.write('private');
+    f.host.CapAdd=['SYS_ADMIN'];
+    await assert.rejects(sessions.attach(7,'id',0,{emit:(...args)=>replayed.push(args)}),refused);
+    assert.deepEqual(replayed,[]);
+    assert.equal(sessions.sessions.size,0);
+    assert.equal(f.count('stop'),1);
+});
+test('Workspace and admin entry points refuse through the same gate before guest I/O', async t=>{
+    const {runtime}=require('../backend/services/containerRuntime');
+    t.mock.method(require('dockerode').prototype,'listContainers',async()=>assert.fail('unverified Docker access'));
+    const service=require('../backend/services/dockerService');
+    const f=fixture();
+    f.host.Privileged=true;
+    t.mock.method(runtime,'run',f.runtime.run);
+    t.mock.method(runtime,'open',f.runtime.open);
+    const file='/home/student/workspace/Test/main.py';
+    const calls=[
+        ()=>service.createContainerForUser(7),
+        ()=>service.getContainerStream(7,'','/home/student/workspace'),
+        ()=>service.startLanguageServer(7,'/home/student/workspace'),
+        ()=>service.runCodeInteractive(7,'Test',null,'python',{},file),
+        ()=>service.checkSyntaxInContainer(7,'Test',null,'python',file),
+        ()=>service.listFilesInContainer(7,'/home/student'),
+        ()=>service.readWorkspaceFile(7,file),
+        ()=>service.writeWorkspaceFile(7,file,'abc'),
+        ()=>service.setupProjectInContainer(7,'Test','cpp'),
+        ()=>require('../backend/scripts/installLanguageTools').installLanguageTools(7)
+    ];
+    for (const call of calls) await assert.rejects(call,refused);
+    assert.equal(f.audit.length,calls.length);
+    assert.equal(f.count('exec'),0);
+    await assert.rejects(require('../backend/scripts/migrateSudoRuntime').migrate({},7),/migration/i);
+});
+
+test('production emits safe errors for terminal and Run, then finishes Run',async()=>{
+    const source=fs.readFileSync(require.resolve('../backend/server'),'utf8');
+    const on={}, events=[];
+    const {SandboxError}=require('../backend/services/containerRuntime');
+    const fail=async()=>{throw new SandboxError();};
+    const socket={data:{user:{userId:7}},on:(name,fn)=>on[name]=fn,use(){},
+        emit:(...values)=>events.push(values)};
+    const io={on:(name,fn)=>fn(socket)};
+    const code=source.slice(source.indexOf("io.on('connection'"),source.indexOf("security.events.on('revoke'"));
+    require('node:vm').runInNewContext(code,{io,require:()=>({attachLanguageSocket(){}}),
+        setInterval:()=>({unref(){}}),security:{limit:async()=>false},
+        terminalSessions:{detach(){},attach:fail},runCodeInteractive:fail,
+        process:{env:{NODE_ENV:'production'}},SandboxError});
+    await on['start-terminal-session']({terminalId:'id'});
+    await on['run-code-interactive']({});
+    assert.equal(events[0][0],'terminal-output');
+    assert.ok(events[0][1].includes(refused.message));
+    assert.equal(events[1][0],'run-output');
+    assert.ok(events[1][1].text.includes(refused.message));
+    assert.equal(events[2][0],'run-finished');
+});

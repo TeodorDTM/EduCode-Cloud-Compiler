@@ -3,7 +3,7 @@
 const { StringDecoder } = require('node:string_decoder');
 const { WORKSPACE_ROOT, validateProjectDirectory } = require('./projectDirectories');
 class TerminalSessions {
-    constructor(start) { this.start = start; this.sessions = new Map(); }
+    constructor(start, verify = start.reattach) { this.start = start; this.verify = verify; this.sessions = new Map(); }
     async attach(userId, id, after, socket, projectPath = WORKSPACE_ROOT) {
         if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)) throw new Error('Invalid terminal session');
         projectPath = validateProjectDirectory(projectPath);
@@ -39,7 +39,16 @@ class TerminalSessions {
                 stream.on('close', ended);
             })();
         }
-        try { await entry.ready; } catch (e) { this.close(key); throw e; }
+        try {
+            await entry.ready;
+            // A detached shell (including concurrent opens) must still belong
+            // to the verified process generation before any history is sent.
+            if (!fresh && this.verify) await this.verify(userId,entry.stream);
+            if (this.sessions.get(key) !== entry) throw new Error('Terminal closed');
+        } catch (e) {
+            if (this.sessions.get(key) === entry) this.close(key);
+            throw e;
+        }
         clearTimeout(entry.timer);
         // Replacing the old page's subscription avoids concurrent duplicate input.
         for (const client of entry.sockets) if (client !== socket) client.emit('terminal-detached');

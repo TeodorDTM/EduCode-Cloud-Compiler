@@ -1,3 +1,4 @@
+const {runtime} = require('./containerRuntime');
 const posix = require('node:path').posix;
 
 const WORKSPACE_ROOT = '/home/student/workspace';
@@ -80,18 +81,17 @@ finally:
         os.close(fd)
 `;
 
-async function accessProjectDirectory(container, operation, options) {
+async function accessProjectDirectory(userId, operation, options) {
     const request = { ...options, operation, path: validateProjectDirectory(options.path) };
     if (operation === 'create') validateProjectName(request.name);
     if (operation === 'mkdir') validateFolderName(request.name);
-    const exec = await container.exec({
+    const {stream} = await runtime.run(userId,{
         Cmd: ['python3', '-c', PROJECT_DIRECTORY_SCRIPT], User: 'student',
         AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false
-    });
-    const stream = await exec.start({ stdin: true, hijack: true });
+    },{stdin:true,hijack:true});
     const result = new Promise((resolve, reject) => {
         const stdout = [], stderr = [];
-        container.modem.demuxStream(stream, { write: data => stdout.push(Buffer.from(data)) }, { write: data => stderr.push(Buffer.from(data)) });
+        runtime.demux(stream, { write: data => stdout.push(Buffer.from(data)) }, { write: data => stderr.push(Buffer.from(data)) });
         stream.on('error', reject);
         stream.on('end', () => {
             stream.destroy();

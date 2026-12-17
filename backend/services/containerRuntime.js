@@ -1,24 +1,158 @@
 'use strict';
-function ownerId(value){if(!/^[1-9]\d*$/.test(String(value)))throw Error('Invalid sandbox owner.');return String(value);}
-const homeVolume=id=>'educode-home-'+ownerId(id);
-const networkName=id=>'educode-user-'+ownerId(id);
-async function ensureNetwork(docker,id){
-    const name=networkName(id);let info;
-    try{info=await docker.getNetwork(name).inspect();}catch(e){if(e.statusCode!==404)throw e;}
-    if(!info){await docker.createNetwork({Name:name,Driver:'bridge',Internal:false,Labels:{'educode.owner':ownerId(id)},Options:{'com.docker.network.bridge.enable_icc':'false'}});info=await docker.getNetwork(name).inspect();}
-    if(info.Driver!=='bridge'||info.Internal||info.Labels?.['educode.owner']!==ownerId(id)||info.Options?.['com.docker.network.bridge.enable_icc']!=='false')throw Error('Unexpected sandbox network policy.');
-    return name;
+const Docker = require('dockerode');
+const {isDeepStrictEqual:same} = require('node:util');
+const {account,fullId,validProof,failedChecks} = require('./sandboxPolicy');
+const {isDeleting,removeAccountContainers} = require('./accountDeletion');
+
+const MESSAGE = 'Mediul de lucru nu a putut fi verificat.';
+class SandboxError extends Error {
+    constructor() {super(MESSAGE);this.code='SANDBOX_UNVERIFIED';}
 }
-async function validateVolume(docker,id){
-    const v=await docker.getVolume(homeVolume(id)).inspect();
-    if(v.Driver!=='local'||Object.keys(v.Options||{}).length||v.Labels?.['educode.owner']!==ownerId(id))throw Error('Invalid home volume.');
+
+function deadline(ms) {
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),ms);
+    const signal = controller.signal;
+    const timeout = new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(new SandboxError()),{once:true}));
+    return {signal, wait:request=>Promise.race([request,timeout]), clear:()=>clearTimeout(timer)};
 }
-function runtimeOptions(id,image,{volume=true}={}){
-    return {Image:image,name:'eccc-user-'+ownerId(id),User:'student',Cmd:['/bin/sh'],Tty:true,OpenStdin:true,StdinOnce:false,
-        Env:['PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','TERM=xterm-256color'],
-        Labels:{'educode.owner':ownerId(id),'educode.runtime':'sudo-v1',...(volume?{'educode.managed-home':'1'}:{})},
-        HostConfig:{NetworkMode:networkName(id),Memory:512*1024*1024,MemorySwap:512*1024*1024,CpuQuota:50000,PidsLimit:256,
-            Ulimits:[{Name:'nofile',Soft:1024,Hard:1024}],
-            ...(volume?{Mounts:[{Type:'volume',Source:homeVolume(id),Target:'/home/student'}]}:{})}};
+
+const hostFailures = new Set(['storage','runtime','metadata','provision','quota','egress',
+    'cgroup','sentry','init','inspect','timeout','legacy','host']);
+const generation = p => [p.container,p.instance,p.network,p.pid,p.started];
+
+function createRuntime(docker,host,audit,timeoutMs = 10000) {
+    const streams = new WeakMap();
+
+    async function quarantine(id) {
+        const d = deadline(1500);
+        try {
+            await d.wait(docker.getContainer(id).stop({t:0,abortSignal:d.signal}));
+            return 'stopped';
+        } catch (e) {return e.statusCode === 304 ? 'already_stopped' : 'stop_failed';}
+        finally {d.clear();}
+    }
+
+    // Only this function has the authority to start a container or launch an
+    // exec. No caller receives a Dockerode handle or reusable authorization.
+    async function ensureSandboxVerified(owner, operation, request = {}) {
+        const student = account(owner) ? String(owner) : null;
+        const d = deadline(timeoutMs);
+        const abortSignal = d.signal;
+        let lease, container = null, stage = 'owner', failed = [], result = 'deny', stop;
+        function current() {
+            if (abortSignal.aborted || lease?.closed || isDeleting(student)) throw new SandboxError();
+        }
+        try {
+            if (!student) throw new SandboxError();
+            current();
+            stage = 'host';
+            const action = operation === 'open' && request.expected == null ? 'prepare' : 'check';
+            lease = await d.wait(host.acquire(action,student,abortSignal));
+            const p = lease.proof;
+            if (p?.student === student && fullId(p.container)) container = p.container;
+            if (!validProof(p,student)) {
+                if (hostFailures.has(p?.failure)) stage = p.failure;
+                throw new SandboxError();
+            }
+            stage = 'binding';
+            if (request.expected != null && request.expected !== container) throw new SandboxError();
+            const target = docker.getContainer(container);
+            const network = docker.getNetwork(p.network);
+            async function inspect() {
+                current();
+                stage = 'inspect';
+                const [info,net] = await d.wait(Promise.all([target.inspect({abortSignal}), network.inspect()]));
+                failed = failedChecks(info,net,p);
+                if (failed.length) throw new SandboxError();
+                current();
+                return [info.HostConfig,info.Config,info.RestartCount,info.NetworkSettings.Networks];
+            }
+            const before = await inspect();
+            let response;
+            if (p.status !== 'running') {
+                stage = 'not_running';
+                if (operation !== 'open') throw new SandboxError();
+                stage = 'start';
+                await d.wait(target.start({abortSignal}));
+                response = {container,started:true};
+            } else if (operation === 'open' || operation === 'live') {
+                response = {container,started:false};
+            } else if (operation === 'attach') {
+                stage = 'terminal_generation';
+                if (!same(streams.get(request.stream),generation(p)) || request.stream.destroyed) throw new SandboxError();
+            } else if (operation === 'exec') {
+                stage = 'exec_create';
+                const {Cmd,WorkingDir,Env,AttachStdin,AttachStdout,AttachStderr,Tty} = request.spec;
+                const exec = await d.wait(target.exec({User:'student',Cmd,WorkingDir,Env,AttachStdin,
+                    AttachStdout,AttachStderr,Tty,Privileged:false,abortSignal}));
+                stage = 'exec_binding';
+                if (!fullId(exec?.id)) throw new SandboxError();
+                const pending = await d.wait(exec.inspect({abortSignal}));
+                if (pending?.ID !== exec.id || pending.ContainerID !== container || pending.Running !== false)
+                    throw new SandboxError();
+                // Docker creates and starts execs separately. Check the same
+                // generation and effective profile again at the actual launch.
+                const after = await inspect();
+                stage = 'changed';
+                if (!same(before,after)) throw new SandboxError();
+                current();
+                stage = 'exec_start';
+                const stream = await d.wait(exec.start({...request.options,abortSignal}));
+                if (typeof stream?.on !== 'function' || stream.destroyed) throw new SandboxError();
+                streams.set(stream,generation(p));
+                response = {stream,inspect:async()=>{
+                    const check = deadline(timeoutMs);
+                    try {
+                        const status = await check.wait(exec.inspect({abortSignal:check.signal}));
+                        if (status?.ID !== exec.id || status.ContainerID !== container ||
+                            status.Running !== false || !Number.isInteger(status.ExitCode)) throw new SandboxError();
+                        return {ExitCode:status.ExitCode};
+                    } catch {throw new SandboxError();}
+                    finally {check.clear();}
+                }};
+            } else throw new SandboxError();
+            result = 'allow';
+            return response;
+        } catch {
+            if (!failed.length) failed = [abortSignal.aborted ? 'timeout' : stage];
+            // Only a private host binding authorizes a stop. A name alone
+            // could address an unrelated container after a rename/recreate.
+            if (container) stop = await quarantine(container);
+            throw new SandboxError();
+        } finally {
+            d.clear();
+            lease?.release();
+            audit({event:'sandbox_verification',timestamp:new Date().toISOString(),student,container,
+                operation,result,failedChecks:failed,stop});
+        }
+    }
+
+    return {
+        async open(owner,expected) {
+            const {container,started} = await ensureSandboxVerified(owner,'open',{expected});
+            if (started) await ensureSandboxVerified(owner,'live',{expected:container});
+            return container;
+        },
+        run:(owner,spec,options={},expected)=>ensureSandboxVerified(owner,'exec',{spec,options,expected}),
+        reattach:(owner,stream)=>ensureSandboxVerified(owner,'attach',{stream}),
+        demux:(...args)=>docker.modem.demuxStream(...args),
+        async remove(owner) {
+            if (!account(owner) || !isDeleting(owner)) throw new SandboxError();
+            const d = deadline(timeoutMs);
+            let lease;
+            try {
+                lease = await d.wait(host.acquire('delete',String(owner),d.signal));
+                const p = lease.proof;
+                if (p?.student !== String(owner) || p.v !== 1) throw new SandboxError();
+                if (p.deleted === true) return true;
+                if (p.legacy !== true) throw new SandboxError();
+                return await removeAccountContainers(docker,owner);
+            } finally {lease?.release();d.clear();}
+        }
+    };
 }
-module.exports={homeVolume,networkName,ensureNetwork,validateVolume,runtimeOptions};
+
+const docker = new Docker({host:null,socketPath:'/var/run/docker.sock',protocol:'http',connectionTimeout:3000});
+const runtime = createRuntime(docker,require('./sandboxHost'),row=>console.info(JSON.stringify(row)));
+module.exports = {runtime,createRuntime,SandboxError,MESSAGE};

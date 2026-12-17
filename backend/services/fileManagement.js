@@ -1,3 +1,4 @@
+const {runtime} = require('./containerRuntime');
 const {validateFilePath}=require('./workspaceFiles');
 const {validateProjectDirectory}=require('./projectDirectories');
 const SCRIPT=String.raw`
@@ -84,15 +85,14 @@ except Exception as error:
 finally:
     for fd in reversed(fds):os.close(fd)
 `;
-async function manage(container,operation,path,options={}){
+async function manage(userId,operation,path,options={}){
  path=validateProjectDirectory(path);
  if(!['list','mkdir'].includes(operation)&&['/','/home','/home/student','/home/student/workspace','/home/student/cloud','/tmp'].includes(path))throw Error('Protected directory');
  if(options.destination){options.destination=validateFilePath(options.destination);if(options.destination===path||options.destination.startsWith(path+'/'))throw Error('Cannot copy or move a folder into itself');}
  const bytes=options.bytes;delete options.bytes;
- const exec=await container.exec({Cmd:['timeout','60','python3','-c',SCRIPT],User:'student',AttachStdin:true,AttachStdout:true,AttachStderr:true,Tty:false});
- const stream=await exec.start({stdin:true,hijack:true});
+ const {stream}=await runtime.run(userId,{Cmd:['timeout','60','python3','-c',SCRIPT],User:'student',AttachStdin:true,AttachStdout:true,AttachStderr:true,Tty:false},{stdin:true,hijack:true});
  const result=new Promise((resolve,reject)=>{
-  const out=[],err=[];container.modem.demuxStream(stream,{write:d=>out.push(Buffer.from(d))},{write:d=>err.push(Buffer.from(d))});
+  const out=[],err=[];runtime.demux(stream,{write:d=>out.push(Buffer.from(d))},{write:d=>err.push(Buffer.from(d))});
   stream.on('error',reject);stream.on('end',()=>{stream.destroy();try{const data=JSON.parse(Buffer.concat(out).toString());if(!data.success)throw Error(data.error);resolve(data.result);}catch(e){reject(e);}});
  });
  const write=data=>new Promise((resolve,reject)=>stream.write(data,error=>error?reject(error):resolve()));

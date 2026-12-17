@@ -1,40 +1,81 @@
 'use strict';
 
-// Validate effective Docker settings, rather than trusting a container's name.
-function assertSandboxPolicy(info, userId) {
-    const host = info?.HostConfig || {};
-    const config = info?.Config || {};
-    const opts = host.SecurityOpt || [];
-    const mounts = info.Mounts || [];
-    const requestedMounts = host.Mounts || [];
-    const owner = info.Config?.Labels?.['educode.owner'];
-    const managedHome = info.Config?.Labels?.['educode.managed-home'] === '1' &&
-        /^[1-9]\d*$/.test(owner || '') && (userId === undefined || owner === String(userId));
-    const expectedVolume = 'educode-home-' + owner;
-    const validMounts = managedHome && mounts.length === 1 && requestedMounts.length === 1 &&
-        mounts[0].Type === 'volume' && mounts[0].Name === expectedVolume &&
-        mounts[0].Destination === '/home/student' && mounts[0].RW === true &&
-        requestedMounts[0].Type === 'volume' && requestedMounts[0].Source === expectedVolume &&
-        requestedMounts[0].Target === '/home/student' && !requestedMounts[0].VolumeOptions?.Subpath;
-    const forbiddenNamespace = value => value === 'host' || String(value || '').startsWith('container:');
-    const unsafe =
-        config.User !== 'student' || host.Privileged === true ||
-        opts.some(value => /^no-new-privileges(?::true|=true)?$/.test(value)) ||
-        opts.some(value => /^(seccomp|apparmor)[=:]unconfined$/.test(value)) ||
-        (host.CapAdd || []).length > 0 ||
-        host.NetworkMode !== 'educode-user-'+owner || config.Labels?.['educode.runtime']!=='sudo-v1' ||
-        !/^[1-9]\d*$/.test(owner || '') || (userId!==undefined && owner!==String(userId)) ||
-        host.PublishAllPorts || Object.keys(host.PortBindings||{}).length>0 ||
-        ['PidMode', 'IpcMode', 'UTSMode', 'UsernsMode', 'CgroupnsMode'].some(key => forbiddenNamespace(host[key])) ||
-        (host.Binds || []).length > 0 || (host.VolumesFrom || []).length > 0 ||
-        ((requestedMounts.length > 0 || mounts.length > 0 || managedHome) && !validMounts) ||
-        (host.Devices || []).length > 0 || (host.DeviceRequests || []).length > 0 ||
-        (host.DeviceCgroupRules || []).length > 0 ||
-        !(host.PidsLimit > 0 && host.PidsLimit <= 256) ||
-        !(host.Memory > 0 && host.Memory <= 512 * 1024 * 1024) ||
-        !(host.MemorySwap > 0 && host.MemorySwap <= 512 * 1024 * 1024) ||
-        !(host.CpuQuota > 0 && host.CpuQuota / (host.CpuPeriod || 100000) <= 0.5);
-    if (unsafe) throw new Error('Existing sandbox requires a data-preserving security migration before production use.');
+const {isDeepStrictEqual: same} = require('node:util');
+const fullId = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const account = value => (typeof value === 'string' || Number.isSafeInteger(value)) &&
+    /^[1-9]\d{0,31}$/.test(value);
+const empty = value => value == null || same(value, []) || same(value, {});
+const single = value => Array.isArray(value) && value.length === 1 ? value[0] : null;
+const memory = 512 * 1024 ** 2;
+const home = '/home/student';
+
+// The host verifier obtains these bindings from root-private state, never from
+// container labels. Only the original plan is immutable across live upgrades.
+function validProof(p, student) {
+    return p?.v === 1 && p.verified === true && p.student === student &&
+        fullId(p.container) && fullId(p.network) &&
+        typeof p.image === 'string' && /^sha256:[a-f0-9]{64}$/.test(p.image) &&
+        typeof p.instance === 'string' && /^[a-f0-9]{32}$/.test(p.instance) &&
+        typeof p.root === 'string' && /^(\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+$/.test(p.root) &&
+        ['free','plus','pro'].includes(p.initialPlan) &&
+        Number.isSafeInteger(p.sys) && p.sys > 0;
 }
 
-module.exports = { assertSandboxPolicy };
+function failedChecks(info, net, p) {
+    const h = info?.HostConfig || {}, c = info?.Config || {}, s = info?.State || {};
+    const running = p.status === 'running';
+    const name = 'educode-user-' + p.student;
+    const source = p.root + '/students/' + p.student + '/home';
+    const requested = single(h.Mounts), actual = single(info?.Mounts);
+    const belongs = labels => labels?.['educode.student'] === p.student &&
+        labels['educode.managed'] === 'true' && labels['educode.instance'] === p.instance;
+    const networks = info?.NetworkSettings?.Networks, endpoint = networks?.[name];
+    const members = net?.Containers;
+    const limits = single(h.Ulimits);
+    const checks = {
+        identity: info?.Id === p.container && info?.Name === '/edu_' + p.student &&
+            info.Image === p.image && belongs(c.Labels) && c.Labels['educode.plan'] === p.initialPlan,
+        state: s.Status === p.status && s.Running === running && s.Paused === false &&
+            s.Restarting === false && s.Dead === false && s.Pid === p.pid && s.StartedAt === p.started &&
+            (running ? Number.isSafeInteger(s.Pid) && s.Pid > 0 && typeof s.StartedAt === 'string' &&
+                s.StartedAt !== '0001-01-01T00:00:00Z' && Number.isFinite(Date.parse(s.StartedAt)) :
+                ['created','exited'].includes(p.status) && s.Pid === 0),
+        sentry: p.sentry === running,
+        runtime: h.Runtime === 'runsc',
+        privilege: h.Privileged === false && c.User === 'student',
+        init: same(c.Cmd,['/educode-init']) && empty(c.Entrypoint) && !c.Healthcheck && !h.Init,
+        lifecycle: h.AutoRemove === false && h.RestartPolicy?.Name === 'no' &&
+            h.RestartPolicy.MaximumRetryCount === 0 && h.LogConfig?.Type === 'none',
+        // student.py uses Docker's default capability set, no --cap-add or
+        // --cap-drop. Reject overrides in either direction, including ALL.
+        capabilities: empty(h.CapAdd) && empty(h.CapDrop),
+        security: empty(h.SecurityOpt) && !['unconfined'].includes(info?.AppArmorProfile) &&
+            !h.OomKillDisable && empty(h.Sysctls) && empty(h.Annotations),
+        namespaces: ['PidMode','IpcMode','UTSMode','UsernsMode','CgroupnsMode'].every(key =>
+            h[key] === '' || h[key] === 'private'),
+        devices: empty(h.Devices) && empty(h.DeviceCgroupRules) && empty(h.DeviceRequests),
+        mounts: empty(h.Binds) && empty(h.Tmpfs) && empty(h.VolumesFrom) && empty(c.Volumes) &&
+            requested?.Type === 'bind' && requested.Source === source && requested.Target === home &&
+            !requested.ReadOnly && requested.BindOptions?.Propagation === 'rprivate' &&
+            !requested.BindOptions.CreateMountpoint && actual?.Type === 'bind' &&
+            actual.Source === source && actual.Destination === home && actual.RW === true &&
+            actual.Propagation === 'rprivate',
+        ports: h.PublishAllPorts === false && empty(h.PortBindings) && empty(info?.NetworkSettings?.Ports),
+        network: h.NetworkMode === name && !c.NetworkDisabled && empty(h.Links) &&
+            endpoint != null && same(Object.keys(networks),[name]) &&
+            (endpoint.NetworkID === p.network || (!running && endpoint.NetworkID === '')),
+        bridge: net?.Name === name && net.Id === p.network && belongs(net.Labels) &&
+            net.Driver === 'bridge' && net.Internal === false && net.EnableIPv6 === false &&
+            net.Options?.['com.docker.network.bridge.enable_icc'] === 'false',
+        peers: running ? fullId(endpoint?.EndpointID) && same(Object.keys(members || {}),[p.container]) &&
+            members[p.container]?.EndpointID === endpoint.EndpointID : empty(members),
+        cpu: h.CpuQuota === 50000 && h.CpuPeriod === 100000 && !h.NanoCpus,
+        memory: h.Memory === memory && h.MemorySwap === memory,
+        pids: h.PidsLimit === 256,
+        nofile: limits?.Name === 'nofile' && limits.Hard === 1024 && limits.Soft === 1024,
+        storage: same(h.StorageOpt,{size:String(p.sys)})
+    };
+    return Object.keys(checks).filter(key => !checks[key]);
+}
+
+module.exports = {account,fullId,validProof,failedChecks};
