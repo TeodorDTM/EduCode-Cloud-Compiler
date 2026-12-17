@@ -41,24 +41,28 @@ Testul structural inventariază apelurile Docker din backend. Este un control de
 
 ## Kubuntu · proba reală a Sentry
 
+**t11 pe profilul cu DirectFS dezactivat — ran: passed.** La 17 decembrie 2026, operatorul a rulat proba pe Kubuntu cu `runsc release-20261207.4` (OCI 1.2.1). Ambele porniri ale aceluiași container au confirmat Sentry, mapările UID/GID și limitele cgroup v2. Verificatorul a respins PID-ul greșit în ambele cicluri. Sudo a funcționat în invitat, containerul s-a oprit de fiecare dată, iar proba a șters resursele temporare.
+
 **Rezultat pe profilul inițial — ran: failed.** Pe Kubuntu, a doua rulare a indicat `host_uid_zero · sentry=confirmed`. Sentry a răspuns, dar procesul său avea cel puțin un UID zero pe gazdă. Acest rezultat nu dovedește o evadare din container.
 
 Profilul cere acum `--overlay2=none --allow-suid=true --directfs=false` atât în configurația Docker, cât și în daemon. În [versiunea instalată](https://github.com/google/gvisor/blob/release-20261207.4/runsc/config/flags.go#L162), DirectFS este activ implicit. Cu Docker pornit de root, fără rețea gazdă și cu DirectFS dezactivat, [runsc pornește Sentry într-un spațiu de utilizatori separat](https://github.com/google/gvisor/blob/release-20261207.4/runsc/sandbox/sandbox.go#L1341-L1434). Se cer toate cele patru valori UID și GID egale cu 65534 și [o singură mapare](https://man7.org/linux/man-pages/man7/user_namespaces.7.html) `65534 65534 1` în fiecare dintre `uid_map` și `gid_map`, citite din `/proc` pe gazdă. Operațiile cu multe fișiere [pot deveni mai lente](https://gvisor.dev/blog/2023/06/27/directfs/). Măsoară compilarea pe hardware-ul țintă.
 
-**Profilul nou — written, not run.** Folosește gazda dedicată cu [infrastructura existentă](../infra/README.md), filtrul activ, XFS și DNS verificate, fără date reale. Din rădăcina unui checkout de încredere, construiește imaginea dacă lipsește sau dacă nu conține programul static `/educode-init`.
+### Reproducerea probei
+
+Folosește gazda dedicată cu [infrastructura existentă](../infra/README.md), filtrul activ, XFS și DNS verificate, fără date reale. Din rădăcina unui checkout de încredere, construiește imaginea dacă lipsește sau dacă nu conține programul static `/educode-init`.
 
 ```bash
 sudo docker --context default build -f docker/Dockerfile -t eccc-student-env .
 ```
 
-Cu imaginea deja construită, rulează comenzile următoare într-o fereastră de mentenanță. Configurarea folosește pachetul instalat, refuză containerele active, salvează configurația înainte de înlocuire și **repornește Docker**. Modificarea se aplică tuturor containerelor care folosesc intrarea `runsc`. Implicit rămâne `runc`.
+Dacă profilul este deja activ, rulează doar comanda t11. Pentru trecerea de la profilul inițial, rulează ambele comenzi într-o fereastră de mentenanță. Configurarea folosește pachetul instalat, refuză containerele active, salvează configurația înainte de înlocuire și **repornește Docker**. Modificarea se aplică tuturor containerelor care folosesc intrarea `runsc`. Implicit rămâne `runc`.
 
 ```bash
 sudo ./infra/setup-gvisor.sh --configure-only --apply &&
 sudo ./infra/verify/t11-sentry.sh --apply
 ```
 
-Scriptul t11 creează un singur cont aleatoriu `zz-test-`, verifică două porniri ale aceleiași instanțe și încearcă ștergerea în toate cazurile. Testează compatibilitatea sudo după confirmarea izolării pe gazdă. Fără `--apply` afișează doar simularea. Nu modifică raportul celorlalte probe. Ieșire așteptată cu cod 0
+Scriptul t11 creează un singur cont aleatoriu `zz-test-` și încearcă ștergerea în toate cazurile. Testează compatibilitatea sudo după confirmarea izolării pe gazdă. Fără `--apply` afișează doar simularea. Nu modifică raportul celorlalte probe. La succes întoarce codul 0 și afișează liniile de mai jos, confirmate pe Kubuntu.
 
 ```text
 PASS 1/2 · Sentry, UID/GID izolate, cgroup v2, PID greșit refuzat, sudo, oprire
@@ -66,7 +70,18 @@ PASS 2/2 · Sentry, UID/GID izolate, cgroup v2, PID greșit refuzat, sudo, oprir
 PASS t11 · Sentry confirmat după repornire, resurse temporare șterse.
 ```
 
-Proba folosește ciclul de viață CLI independent de instalarea serviciului. Nu validează integrarea web sau criptarea. După t11, repetă cel puțin `sudo ./infra/verify/t02-persistence.sh` și `sudo ./infra/verify/t08-isolation-smoke.sh`. Ele adaugă rezultate în `infra/verify/RESULTS.md`. Înainte de pilot, repetă suita completă cu noul profil. Arhivează raportul anterior deoarece `run-all.sh` îl înlocuiește.
+### Verificări rămase
+
+Proba t11 folosește ciclul de viață CLI independent de instalarea serviciului. Integrarea web și criptarea se verifică separat. Rezultatele t02 și t08 din `infra/verify/RESULTS.md` sunt pentru profilul anterior. Repetă verificarea persistenței pachetului instalat și a fișierelor, apoi proba de izolare a montărilor și a socketului Docker. Ambele scripturi adaugă rezultate la raport.
+
+```bash
+sudo ./infra/verify/t02-persistence.sh &&
+sudo ./infra/verify/t08-isolation-smoke.sh
+```
+
+Înainte de pilot, repetă suita completă cu noul profil. Arhivează raportul anterior deoarece `run-all.sh` îl înlocuiește.
+
+### Diagnostic t11
 
 La refuz, păstrează doar liniile `FAIL t11`. Ele indică ciclul (`0/2` pentru pregătire), pasul, controlul gazdei dacă este disponibil și motivul. Un eșec la curățare apare pe o linie separată.
 
