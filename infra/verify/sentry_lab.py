@@ -83,6 +83,10 @@ def execute(lab):
                 pass
             else:
                 raise host.VerificationError("wrong_pid_accepted")
+            # Compatibility only, after host proof. Guest output cannot attest isolation.
+            step = "sudo"
+            checks.guest(cid, 'test "$(id -u)" = 1000 && test "$(sudo -n id -u)" = 0',
+                         seconds=10, label="sudo în invitat")
             step = "stop"
             checks.student("stop", sid)
             step = "stopped"
@@ -90,7 +94,8 @@ def execute(lab):
             reply.clear()
             host.require(stopped["status"] == "exited" and not stopped["sentry"]
                          and stopped["container"] == cid, "stop_identity")
-            print(f"PASS {attempt}/2 · runsc, Sentry, cgroup v2, PID greșit refuzat, oprire", flush=True)
+            print(f"PASS {attempt}/2 · Sentry, UID/GID izolate, cgroup v2, PID greșit refuzat, sudo, oprire",
+                  flush=True)
         passed = True
     except (Exception, KeyboardInterrupt) as error:
         control = f" · control={reply['failure']}" if "failure" in reply else ""

@@ -112,6 +112,22 @@ class Sentry(unittest.TestCase):
     def test_sentry_rpc_reads_guest_task_count(self):
         self.probe()
 
+    def test_setup_profile_is_required_even_when_docker_and_disk_agree(self):
+        setup = Path(host.__file__).with_name("setup-gvisor.sh").read_text()
+        profile, = [line for line in setup.splitlines() if line.startswith("runtime_args=(")]
+        args = profile.removeprefix("runtime_args=(").removesuffix(")").split()
+        self.assertEqual(args, ["--overlay2=none", "--allow-suid=true", "--directfs=false"])
+
+        def verify(flags):
+            runtimes = {"runsc": dict(path="/mock/runsc", runtimeArgs=flags)}
+            host.ops.check_runtime(dict(DefaultRuntime="runc", Runtimes=runtimes), dict(runtimes=runtimes))
+
+        with patch.object(host.ops.shutil, "which", return_value="/mock/runsc"):
+            verify(args)
+            for bad in (args[:2], args[:2] + ["--directfs=true"], args + ["--directfs=true"]):
+                with self.subTest(flags=bad), self.assertRaises(ValueError):
+                    verify(bad)
+
     def test_wrong_sandbox_pid_or_status(self):
         for change in (dict(id=NID), dict(pid=43), dict(status="stopped"), dict(pid=True)):
             with self.subTest(change=change), self.assertRaises(ValueError):
@@ -137,7 +153,9 @@ class Sentry(unittest.TestCase):
             group = root / ("docker-" + CID + ".scope")
             group.mkdir()
             (proc / "cgroup").write_text("0::/" + group.name + "/sub\n")
-            (proc / "status").write_text("Uid:\t65534\t65534\t65534\t65534\n")
+            (proc / "status").write_text("Uid:\t65534\t65534\t65534\t65534\nGid:\t65534\t65534\t65534\t65534\n")
+            for name in ("uid_map", "gid_map"):
+                (proc / name).write_text("     65534      65534          1\n")
             limits = {"cpu.max": "50000 100000", "pids.max": "256", "memory.max": "536870912",
                       "memory.swap.max": "0"}
             for name, value in limits.items():
@@ -154,6 +172,37 @@ class Sentry(unittest.TestCase):
                 (proc / "status").write_text("Uid:\t0\t0\t0\t0\n")
                 with self.assertRaisesRegex(ValueError, "host_uid_zero"):
                     host.cgroups(CID, 42)
+
+    def test_sentry_credentials_must_match_nobody_in_all_fields(self):
+        proc = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ("uid_map", "gid_map"):
+            (proc / name).write_text("65534 65534 1\n")
+        for label in ("Uid", "Gid"):
+            for field in range(4):
+                for bad in ("0", "1000"):
+                    with self.subTest(label=label, field=field, bad=bad):
+                        ids = {"Uid": ["65534"] * 4, "Gid": ["65534"] * 4}
+                        ids[label][field] = bad
+                        (proc / "status").write_text("".join(f"{key}: {' '.join(row)}\n" for key, row in ids.items()))
+                        with self.assertRaisesRegex(host.VerificationError, "host_" + label.lower()):
+                            host.check_sentry_credentials(proc)
+
+    def test_uid_and_gid_mappings_must_each_be_one_unprivileged_id(self):
+        proc = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (proc / "status").write_text("Uid: 65534 65534 65534 65534\nGid: 65534 65534 65534 65534\n")
+        valid = "65534 65534 1\n"
+        for name in ("uid_map", "gid_map"):
+            (proc / name).write_text(valid)
+        host.check_sentry_credentials(proc)
+        for name in ("uid_map", "gid_map"):
+            for mapping in ("", "0 0 4294967295", "65534 0 1", "0 65534 1", "65534 65534 2", valid + "0 0 1"):
+                (proc / name).write_text(mapping)
+                with self.subTest(name=name, mapping=mapping), self.assertRaisesRegex(host.VerificationError, name):
+                    host.check_sentry_credentials(proc)
+            (proc / name).unlink()
+            with self.assertRaisesRegex(host.VerificationError, name):
+                host.check_sentry_credentials(proc)
+            (proc / name).write_text(valid)
 
     def test_writable_init_or_whiteout_refused_including_dangling_link(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -197,6 +246,7 @@ class LabDiagnostics(unittest.TestCase):
         self.lab.create.return_value = dict(container_id=CID, id="zz-test-mocked")
         self.lab.clean.return_value = True
         self.student = self.enterContext(patch.object(sentry_lab.checks, "student"))
+        self.guest = self.enterContext(patch.object(sentry_lab.checks, "guest"))
         self.enterContext(patch.object(host.ops, "Student"))
         self.enterContext(patch.object(host, "check_init"))
         self.inspect = self.enterContext(patch.object(sentry_lab.checks, "inspect"))
@@ -224,6 +274,13 @@ class LabDiagnostics(unittest.TestCase):
         for step in ("PASS 1/2", "PASS 2/2", "PASS t11"):
             self.assertIn(step, report)
         self.assertEqual(self.probe.call_count, 2)
+        self.assertEqual(self.guest.call_count, 2)
+        self.assertIn("sudo -n", self.guest.call_args.args[1])
+
+    def test_guest_sudo_compatibility_failure_is_fatal(self):
+        self.guest.side_effect = AssertionError("private")
+        self.assertIn("pas=sudo", self.report(1))
+        self.verify.assert_called_once()
 
     def test_live_failure_reports_host_check_and_preserves_cleanup_error(self):
         def failed(student, reply):
@@ -237,6 +294,7 @@ class LabDiagnostics(unittest.TestCase):
         self.assertIn("FAIL t11 · 1/2 · pas=live · control=cgroup · motiv=host_uid_zero", report)
         self.probe.assert_called_once_with(CID, 42)
         self.assertIn("sentry=confirmed", report)
+        self.guest.assert_not_called()
         self.assertIn("curățare incompletă", report)
         self.assertNotIn("PASS", report)
 

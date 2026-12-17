@@ -96,13 +96,28 @@ def probe(cid, pid):
     require(type(count) is int and count > 0, "runsc_events_count")
 
 
+def check_sentry_credentials(proc):
+    # Rootful Docker, runsc with DirectFS disabled. Check the Sentry process
+    # from the host, including its namespace mappings, never the guest's /proc.
+    status = (proc / "status").read_text().splitlines()
+    for label in ("Uid", "Gid"):
+        code = "host_" + label.lower()
+        fields = [line.split()[1:] for line in status if line.startswith(label + ":")]
+        require(len(fields) == 1 and len(fields[0]) == 4, code + "_format")
+        require("0" not in fields[0], code + "_zero")
+        require(fields[0] == ["65534"] * 4, code + "_unexpected")
+    for name in ("uid_map", "gid_map"):
+        try:
+            mapping = (proc / name).read_text().splitlines()
+        except OSError:
+            raise VerificationError(name + "_unavailable") from None
+        require(len(mapping) == 1 and mapping[0].split() == ["65534", "65534", "1"], name)
+
+
 def cgroups(cid, pid):
     require(type(pid) is int and pid > 0)
     proc = Path(os.environ["EDUCODE_PROC"]) / str(pid)
-    uid = next((line for line in (proc / "status").read_text().splitlines() if line.startswith("Uid:")), "")
-    ids = uid.split()[1:]
-    require(len(ids) == 4 and all(value.isdecimal() for value in ids), "host_uid_format")
-    require(all(int(value) > 0 for value in ids), "host_uid_zero")
+    check_sentry_credentials(proc)
     raw = (proc / "cgroup").read_text()
     path = next((line[3:] for line in raw.splitlines() if line.startswith("0::/")), "")
     require(path and ".." not in path and not path.startswith("//"), "cgroup_v2")
