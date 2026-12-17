@@ -17,64 +17,105 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import student as ops
 
 SOCKET = "/run/educode-verify.sock"
-RUNSC_ROOT = "/run/docker/runtime-runsc/moby"
+RUNSC_ROOTS = (Path("/run/docker/runtime-runc/moby"), Path("/run/docker/runtime-runsc/moby"))
 REF = re.compile("[0-9a-f]{64}")
 
 
-def require(ok):
+class VerificationError(ValueError):
+    """Only internal constant codes. Never copy daemon or guest strings here."""
+
+
+class PidMismatch(VerificationError):
+    """A valid running state was returned for a different PID."""
+
+
+def require(ok, code="unconfirmed"):
     if not ok:
-        raise ValueError("Unconfirmed sandbox")
+        raise VerificationError(code)
 
 
 def runtime_binary():
     binary = Path(shutil.which("runsc") or "")
     info = binary.lstat()
     require(binary.is_absolute() and stat.S_ISREG(info.st_mode) and info.st_uid == 0 and
-            not info.st_mode & 0o022 and os.access(binary, os.X_OK))
+            not info.st_mode & 0o022 and os.access(binary, os.X_OK), "runsc_binary")
     return binary
 
 
-def runsc(*args):
+def state_root(cid):
+    # Docker's shim may use the stock runtime's directory for path-based
+    # registrations. Only accept one full-ID runsc state in a trusted root.
+    found = None
+    for root in RUNSC_ROOTS:
+        try:
+            marker = (root / f"{cid}_sandbox:{cid}.state").lstat()
+        except FileNotFoundError:
+            continue
+        directory = root.lstat()
+        require(stat.S_ISREG(marker.st_mode) and stat.S_ISDIR(directory.st_mode)
+                and root.resolve(strict=True) == root
+                and all(s.st_uid == 0 and not s.st_mode & 0o022 for s in (directory, marker)),
+                "oci_state_unsafe")
+        require(found is None, "oci_state_ambiguous")
+        found = root
+    require(found is not None, "oci_state_missing")
+    return found
+
+
+def runsc(*args, root):
     binary = runtime_binary()
-    result = subprocess.run([binary, "--root", RUNSC_ROOT, *args], stdin=subprocess.DEVNULL,
-                            capture_output=True, timeout=2, check=True)
-    require(0 < len(result.stdout) <= 65536)
-    return json.loads(result.stdout)
+    step = "runsc_state" if args[0] == "state" else "runsc_events"
+    try:
+        result = subprocess.run([binary, "--root", root, *args], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=2, check=True)
+    except subprocess.CalledProcessError:
+        raise VerificationError(step + "_exit") from None
+    require(0 < len(result.stdout) <= 65536, step + "_size")
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        raise VerificationError(step + "_json") from None
 
 
 def probe(cid, pid):
     """Match Docker's sandbox PID, then ask the live Sentry for the guest task count."""
     require(isinstance(cid, str) and REF.fullmatch(cid) and type(pid) is int and pid > 0)
-    state = runsc("state", cid)
-    require(isinstance(state, dict) and state.get("id") == cid and state.get("status") == "running"
-            and type(state.get("pid")) is int and state["pid"] == pid)
-    event = runsc("events", "--stats", cid)
-    require(isinstance(event, dict) and event.get("type") == "stats" and event.get("id") == cid)
+    root = state_root(cid)
+    state = runsc("state", cid, root=root)
+    require(isinstance(state, dict) and state.get("id") == cid, "runsc_state_id")
+    require(state.get("status") == "running", "runsc_state_status")
+    require(type(state.get("pid")) is int and state["pid"] > 0, "runsc_state_pid")
+    if state["pid"] != pid:
+        raise PidMismatch("runsc_pid_mismatch")
+    event = runsc("events", "--stats", cid, root=root)
+    require(isinstance(event, dict) and event.get("type") == "stats" and event.get("id") == cid,
+            "runsc_events_identity")
     data = event.get("data")
-    require(isinstance(data, dict) and isinstance(data.get("pids"), dict))
+    require(isinstance(data, dict) and isinstance(data.get("pids"), dict), "runsc_events_pids")
     count = data["pids"].get("current")
-    require(type(count) is int and count > 0)
+    require(type(count) is int and count > 0, "runsc_events_count")
 
 
 def cgroups(cid, pid):
     require(type(pid) is int and pid > 0)
     proc = Path(os.environ["EDUCODE_PROC"]) / str(pid)
-    uid = next(line for line in (proc / "status").read_text().splitlines() if line.startswith("Uid:"))
+    uid = next((line for line in (proc / "status").read_text().splitlines() if line.startswith("Uid:")), "")
     ids = uid.split()[1:]
-    require(len(ids) == 4 and all(int(value) > 0 for value in ids))
+    require(len(ids) == 4 and all(value.isdecimal() for value in ids), "host_uid_format")
+    require(all(int(value) > 0 for value in ids), "host_uid_zero")
     raw = (proc / "cgroup").read_text()
     path = next((line[3:] for line in raw.splitlines() if line.startswith("0::/")), "")
-    require(path and ".." not in path and not path.startswith("//"))
+    require(path and ".." not in path and not path.startswith("//"), "cgroup_v2")
     group = Path(os.environ["EDUCODE_CGROUP"])
     for part in Path(path[1:]).parts:
         group /= part
         if part in {cid, "docker-" + cid + ".scope"}:
             break
     else:
-        raise ValueError("Missing scope")
+        raise VerificationError("cgroup_scope")
     for field, value in (("cpu.max", ["50000", "100000"]), ("pids.max", ["256"]),
                          ("memory.max", ["536870912"]), ("memory.swap.max", ["0"])):
-        require((group / field).read_text().split() == value)
+        require((group / field).read_text().split() == value, field)
 
 
 def block(path):

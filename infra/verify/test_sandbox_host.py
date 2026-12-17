@@ -3,6 +3,7 @@ from contextlib import ExitStack, nullcontext
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,8 +17,85 @@ with patch.dict(os.environ, EDUCODE_DATA_ROOT="/srv/educode", EDUCODE_IMAGE="ecc
 CID, NID = "a" * 64, "b" * 64
 
 
+class DockerState(unittest.TestCase):
+    def setUp(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.roots = [base / f"runtime-{name}" / "moby" for name in ("runc", "runsc")]
+        self.files = [root / f"{CID}_sandbox:{CID}.state" for root in self.roots]
+        for root in self.roots:
+            root.mkdir(mode=0o700, parents=True)
+        self.enterContext(patch.object(host, "RUNSC_ROOTS", self.roots))
+        # Simulate root ownership only, retaining the actual file type and permissions.
+        original = Path.lstat
+        self.uid = 0
+
+        def metadata(path):
+            return Mock(st_mode=original(path).st_mode, st_uid=self.uid)
+
+        self.enterContext(patch.object(Path, "lstat", metadata))
+        self.enterContext(patch.object(host, "runtime_binary", return_value="/usr/bin/runsc"))
+        self.command = self.enterContext(patch.object(host.subprocess, "run"))
+
+    def test_pins_both_commands_to_the_only_matching_docker_state(self):
+        for root, marker in zip(self.roots, self.files):
+            with self.subTest(root=root):
+                marker.touch(mode=0o600)
+                self.command.reset_mock()
+                self.command.side_effect = [
+                    Mock(stdout=json.dumps(dict(id=CID, status="running", pid=42))),
+                    Mock(stdout=json.dumps(dict(id=CID, type="stats", data=dict(pids=dict(current=1)))))]
+                host.probe(CID, 42)
+                self.assertEqual([call.args[0] for call in self.command.call_args_list], [
+                    ["/usr/bin/runsc", "--root", root, "state", CID],
+                    ["/usr/bin/runsc", "--root", root, "events", "--stats", CID]])
+                marker.unlink()
+
+    def test_missing_ambiguous_or_foreign_state_never_invokes_runtime(self):
+        (self.roots[0] / f"{CID}_sandbox:{NID}.state").touch()
+        with self.assertRaisesRegex(ValueError, "oci_state_missing"):
+            host.probe(CID, 42)
+        for marker in self.files:
+            marker.touch(mode=0o600)
+        with self.assertRaisesRegex(ValueError, "oci_state_ambiguous"):
+            host.probe(CID, 42)
+        self.command.assert_not_called()
+
+    def test_unsafe_state_refused(self):
+        marker, other = self.files
+        marker.symlink_to(other)
+        with self.assertRaisesRegex(ValueError, "oci_state_unsafe"):
+            host.probe(CID, 42)
+        marker.unlink()
+        marker.touch()
+        marker.chmod(0o666)
+        with self.assertRaisesRegex(ValueError, "oci_state_unsafe"):
+            host.probe(CID, 42)
+        marker.chmod(0o600)
+        self.uid = 1000
+        with self.assertRaisesRegex(ValueError, "oci_state_unsafe"):
+            host.probe(CID, 42)
+        self.command.assert_not_called()
+
+    def test_failure_does_not_retry_in_another_root(self):
+        self.files[0].touch(mode=0o600)
+        self.command.side_effect = subprocess.CalledProcessError(1, ["private"])
+        with self.assertRaisesRegex(ValueError, "runsc_state_exit"):
+            host.probe(CID, 42)
+        self.command.assert_called_once()
+
+    def test_bad_output_is_distinct_from_a_pid_mismatch(self):
+        self.files[0].touch(mode=0o600)
+        self.command.return_value.stdout = b"private"
+        with self.assertRaisesRegex(host.VerificationError, "runsc_state_json"):
+            host.probe(CID, 43)
+        self.command.return_value.stdout = json.dumps(dict(id=CID, status="running", pid=42))
+        with self.assertRaises(host.PidMismatch):
+            host.probe(CID, 43)
+
+
 class Sentry(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(host, "state_root", return_value=Path("/test")))
         self.state = dict(id=CID, status="running", pid=42)
         self.event = dict(id=CID, type="stats", data=dict(pids=dict(current=1)))
 
@@ -64,13 +142,13 @@ class Sentry(unittest.TestCase):
                 host.cgroups(CID, 42)
                 for name, value in limits.items():
                     (group / name).write_text("max")
-                    with self.subTest(name=name), self.assertRaises(ValueError):
+                    with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
                         host.cgroups(CID, 42)
                     (group / name).write_text(value)
                 with self.assertRaises(ValueError):
                     host.cgroups(NID, 42)
                 (proc / "status").write_text("Uid:\t0\t0\t0\t0\n")
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, "host_uid_zero"):
                     host.cgroups(CID, 42)
 
     def test_writable_init_or_whiteout_refused_including_dangling_link(self):
