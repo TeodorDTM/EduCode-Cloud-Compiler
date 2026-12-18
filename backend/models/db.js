@@ -1,6 +1,8 @@
 const sqlite3=require('sqlite3').verbose();
 const path=require('node:path');
-const db=new sqlite3.Database(path.resolve(__dirname,'../../data/database.sqlite'));
+const db=new sqlite3.Database(process.env.NODE_ENV==='production'
+ ? '/srv/educode/web/database.sqlite'
+ : path.resolve(__dirname,'../../data/database.sqlite'));
 const run=sql=>new Promise((resolve,reject)=>db.run(sql,error=>error?reject(error):resolve()));
 // Server startup waits for these non-destructive migrations before accepting requests.
 db.ready=(async()=>{

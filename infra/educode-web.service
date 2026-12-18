@@ -1,9 +1,14 @@
 [Unit]
+Requisite=srv-educode.mount
+After=srv-educode.mount
+PartOf=srv-educode.mount
+AssertPathIsMountPoint=/srv/educode
 Description=EduCode Express and Socket.IO
 Wants=educode-manager.socket
 After=educode-manager.socket
 
 [Service]
+ExecStartPre=+/usr/bin/python3 -IB /opt/educode/infra/storage.py
 Type=simple
 User=educode-web
 Group=educode-web
@@ -15,7 +20,7 @@ ExecStart=/usr/bin/node /opt/educode/backend/server.js
 UMask=0077
 NoNewPrivileges=true
 CapabilityBoundingSet=
-PrivateTmp=true
+TemporaryFileSystem=/tmp:mode=1777,nosuid,nodev,size=128M /var/tmp:mode=1777,nosuid,nodev,size=64M
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
@@ -24,7 +29,10 @@ ProtectKernelModules=true
 ProtectKernelLogs=true
 ProtectControlGroups=true
 ProtectProc=invisible
-ReadWritePaths=/opt/educode/data
+ReadWritePaths=/srv/educode/web
+InaccessiblePaths=-/opt/educode/data -/srv/educode/backups -/srv/educode/recovery
+StandardOutput=null
+StandardError=null
 InaccessiblePaths=-/run/docker.sock -/run/educode-verify.sock -/run/docker -/run/containerd -/run/user -/root -/opt/educode/manager -/opt/educode/infra
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictNamespaces=true

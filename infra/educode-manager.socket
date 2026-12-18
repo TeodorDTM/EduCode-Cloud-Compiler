@@ -1,4 +1,6 @@
 [Unit]
+AssertPathIsMountPoint=/srv/educode
+PartOf=srv-educode.mount
 Description=EduCode environment manager requests
 
 [Socket]

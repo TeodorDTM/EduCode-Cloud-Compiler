@@ -1,0 +1,310 @@
+"""Dedicated EduCode volume. No arbitrary path or format-existing-device interface."""
+import argparse
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import storage as s
+from storage import require
+
+SERVICES = ("educode-web.service", "educode-manager.socket", "educode-manager.service",
+            "educode-verify.socket", "educode-verify.service", "docker.socket",
+            "docker.service", "containerd.service")
+
+
+def run(*args, prompt=False):
+    # cryptsetup owns the controlling terminal. No shell, interpolated key or diagnostic replay.
+    subprocess.run(args, timeout=600, check=True, stdin=None if prompt else subprocess.DEVNULL,
+                   stdout=None if prompt else subprocess.DEVNULL, stderr=None if prompt else subprocess.DEVNULL)
+
+
+def confirm(operation):
+    with open("/dev/tty", "w", encoding="utf-8") as tty:
+        tty.write(f'Confirmă în laborator. Scrie exact „{operation}”\n')
+    with open("/dev/tty", "r", encoding="utf-8") as tty:
+        require(tty.readline().rstrip("\n") == operation)
+
+
+@contextmanager
+def locked():
+    require(os.geteuid() == 0)
+    os.umask(0o077)
+    fd = os.open("/run/educode-setup.lock", os.O_NOFOLLOW | os.O_CREAT | os.O_RDONLY, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def stopped():
+    for unit in SERVICES:
+        require(s.query("systemctl", "show", unit, "-p", "ActiveState", "--value") in ("inactive", "failed"))
+
+
+def trusted(path):
+    for directory in (path, *path.parents):
+        meta = directory.lstat()
+        require(stat.S_ISDIR(meta.st_mode) and meta.st_uid == 0 and not meta.st_mode & 0o022)
+
+
+def bare():
+    root = s.ROOT
+    trusted(root.parent)
+    require(not any(p == root or root in p.parents for p, *_ in s.mounts("1")))
+    require(not any(line.split()[1:2] == [str(root)] for line in Path("/etc/fstab").read_text().splitlines()
+                    if not line.lstrip().startswith("#")))
+    root.mkdir(mode=0, exist_ok=True)
+    trusted(root)
+    require(not any(root.iterdir()))
+    root.chmod(0)
+
+
+def blank(node, kind):
+    require(s.query("lsblk", "-nr", "-o", "TYPE,FSTYPE,MOUNTPOINTS", node) == kind)
+    require(s.query("wipefs", "--no-act", "--noheadings", "--output", "TYPE", node) == "")
+    number = s.node_id(node)
+    require(not any(dev == number for _, dev, *_ in s.mounts("1")))
+    require(not any((s.SYS / number / "holders").iterdir()))
+
+
+def attach():
+    s.loop_identity()
+    current = s.query("losetup", "-ln", "-O", "NAME", "-j", s.LOOP)
+    path = current or s.query("losetup", "--find", "--show", "--nooverlap", "--direct-io=on", s.LOOP)
+    require(re.fullmatch(r"/dev/loop[0-9]+", path))
+    node = Path(path)
+    s.check_loop(node)
+    return node
+
+
+def create(kind, size):
+    target = s.LV if kind == "lv" else s.LOOP
+    require(not os.path.lexists(target) and not os.path.lexists(s.MAPPER))
+    confirm(f"CREATE {target} {size}G")
+    if kind == "lv":
+        # No implicit zeroing or signature removal, even on newly allocated extents.
+        run("lvcreate", "--zero", "n", "--wipesignatures", "n", "-L", f"{size}G",
+            "-n", "educode_data", "educode_vg")
+        raw = s.LV
+        require((s.SYS / s.node_id(raw) / "dm/name").read_text().strip() == "educode_vg-educode_data")
+    else:
+        trusted(target.parent.parent)
+        target.parent.mkdir(mode=0o700, exist_ok=True)
+        trusted(target.parent)
+        require(stat.S_IMODE(target.parent.stat().st_mode) == 0o700)
+        with target.open("xb") as file:
+            file.truncate(size << 30)
+            os.fsync(file.fileno())
+        raw = attach()
+    blank(raw, "lvm" if kind == "lv" else "loop")
+    record = dict(kind=kind, uuid=str(uuid.uuid4()))
+    run("cryptsetup", "luksFormat", "--type", "luks2", "--uuid", record["uuid"],
+        "--cipher", s.CIPHER, "--key-size", "512", "--sector-size", "512", "--offset", "32768",
+        "--pbkdf", "argon2id", "--pbkdf-memory", "262144", "--pbkdf-parallel", "2",
+        "--iter-time", "2000", "--verify-passphrase", raw, prompt=True)
+    unlock(raw, record)
+    blank(s.MAPPER, "crypt")
+    run("mkfs.xfs", "-K", "-L", "EDUCODE", s.MAPPER)
+    with s.PIN.open("x") as out:
+        json.dump(record, out)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def unlock(raw, record):
+    s.check_header(raw, record["uuid"])
+    require(not os.path.lexists(s.MAPPER))
+    run("cryptsetup", "open", "--type", "luks2", raw, s.NAME, prompt=True)
+    s.mapping(s.SYS / s.node_id(s.MAPPER), record, mounted=False)
+
+
+def layout():
+    # A previous installation can own the contents. Never recursively chown.
+    root = s.ROOT
+    trusted(root)
+    root.chmod(0o711)
+    for name in ("students", "docker", "containerd", "backups", "recovery", "runtime-tmp", "web"):
+        path = root / name
+        if not os.path.lexists(path):
+            path.mkdir(mode=0o700)
+            if name == "web":
+                account = pwd.getpwnam("educode-web")
+                os.chown(path, account.pw_uid, account.pw_gid)
+        meta = path.lstat()
+        uid = pwd.getpwnam("educode-web").pw_uid if name == "web" else 0
+        require(stat.S_ISDIR(meta.st_mode) and meta.st_uid == uid and meta.st_dev == root.stat().st_dev
+                and not meta.st_mode & (0o022 if name == "docker" else 0o077))
+
+
+def mount_volume(action, kind, size):
+    s.no_spill()
+    trusted(s.PIN.parent)
+    if os.path.lexists(s.PIN):
+        record = s.pin()
+        require(action == "open" or record["kind"] == kind)
+        if any(path == s.ROOT for path, *_ in s.mounts("1")):
+            s.verify()
+            layout()
+            return
+        bare()
+        if os.path.lexists(s.MAPPER):
+            s.mapping(s.SYS / s.node_id(s.MAPPER), record, mounted=False)
+        else:
+            unlock(attach() if record["kind"] == "loop" else s.LV, record)
+    else:
+        require(action == "create")
+        bare()
+        create(kind, size)
+    require(s.query("blkid", "-p", "-s", "TYPE", "-o", "value", s.MAPPER) == "xfs"
+            and s.query("blkid", "-p", "-s", "LABEL", "-o", "value", s.MAPPER) == "EDUCODE")
+    run("mount", "-t", "xfs", "-o", "prjquota", s.MAPPER, s.ROOT)
+    s.verify()
+    layout()
+
+
+def close():
+    stopped()
+    record = s.pin()
+    if any(path == s.ROOT for path, *_ in s.mounts("1")):
+        s.verify()
+        run("umount", s.ROOT)
+    if os.path.lexists(s.MAPPER):
+        raw = s.mapping(s.SYS / s.node_id(s.MAPPER), record, mounted=False)
+        run("cryptsetup", "close", s.NAME)
+        if record["kind"] == "loop":
+            s.check_loop(raw)
+            run("losetup", "-d", raw)
+    bare()
+
+
+def grow(raw, size):
+    lv = raw == s.LV or re.fullmatch(r"/dev/dm-[0-9]+", str(raw))
+    target = s.LV if lv else s.LOOP
+    requested = size << 30
+    current = int(s.query("blockdev", "--getsize64", raw)) if lv else s.private_file(target).st_size
+    require(0 < current <= requested)
+    if current < requested:
+        confirm(f"GROW {target} {size}G")
+        if lv:
+            run("lvextend", "-L", f"{size}G", s.LV)
+        else:
+            with target.open("r+b") as file:
+                file.truncate(requested)
+                os.fsync(file.fileno())
+    if not lv:
+        run("losetup", "--set-capacity", raw)
+    require(int(s.query("blockdev", "--getsize64", raw)) == requested)
+    run("cryptsetup", "resize", s.NAME, prompt=True)
+    run("xfs_growfs", s.ROOT)
+    s.verify()
+
+
+def migrate():
+    """Stage an offline lab copy only. Never activate old Docker or SQLite state."""
+    stopped()
+    s.verify()
+    old = Path("/srv/educode.xfs")
+    s.private_file(old)
+    require(not s.query("losetup", "-j", old))
+    dest = s.ROOT / "recovery" / "legacy"
+    trusted(dest.parent)
+    require(not os.path.lexists(dest))
+    confirm("COPY LEGACY")
+    dest.mkdir(mode=0o700)
+    temp = tempfile.mkdtemp(dir="/run", prefix="educode-old-")
+    try:
+        run("mount", "-t", "xfs", "-o", "loop,ro,norecovery,nosuid,nodev,noexec", old, temp)
+        try:
+            for src, name in ((Path(temp), "xfs"), (Path("/opt/educode/data"), "web")):
+                if not os.path.lexists(src):
+                    require(name == "web")
+                    continue
+                require(src.resolve(strict=True) == src and src.is_dir())
+                to = dest / name
+                to.mkdir()
+                args = ["rsync", "-aHAXSx", "--numeric-ids", str(src) + "/", str(to) + "/"]
+                run(*args)
+                require(not subprocess.check_output(["rsync", "-nci", *args[1:]], stderr=subprocess.DEVNULL,
+                                                    timeout=3600))
+        finally:
+            run("umount", temp)
+    finally:
+        os.rmdir(temp)
+
+
+def health():
+    result = dict(encrypted=False, cipher=None, mapping="closed", free_bytes=None, last_backup=None,
+                  aes_ni=bool(re.search(r"^flags\s*:.*\baes\b", (s.PROC/"cpuinfo").read_text(), re.M)))
+    try:
+        if os.path.lexists(s.MAPPER):
+            result["mapping"] = "unverified"
+            dm = s.SYS / s.node_id(s.MAPPER)
+            if (dm/"dm/suspended").read_text().strip() == "1":
+                result["mapping"] = "suspended"
+        s.verify()
+        result.update(encrypted=True, cipher=s.CIPHER, mapping="active", free_bytes=shutil.disk_usage(s.ROOT).free)
+        stamp = s.ROOT / "backups/last-success"
+        if stamp.exists():
+            require(s.private_file(stamp).st_size < 60)
+            result.update(last_backup=stamp.read_text().strip())
+        if s.pin()["kind"] == "loop":
+            result.update(backing_free_bytes=shutil.disk_usage(s.LOOP.parent).free)
+    finally:
+        print(json.dumps(result))
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("action", choices=("create","open","close","grow","check","health","migrate"),
+                        nargs="?", default="create")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dev", action="store_true")
+    mode.add_argument("--new-lv", choices=[str(s.LV)])
+    parser.add_argument("--size-gib", type=int)
+    flags = parser.add_mutually_exclusive_group()
+    flags.add_argument("--apply", action="store_true")
+    flags.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    action = args.action
+    if ((action != "create" and (args.new_lv or args.dev)) or (action == "grow" and args.size_gib is None)
+            or (args.size_gib is not None and (not 2 <= args.size_gib <= 65536 or action not in ("grow","create")))):
+        parser.error("Dimensiune sau mod incompatibil.")
+    kind = "lv" if args.new_lv else "loop"
+    if args.dry_run or (not args.apply and action not in ("check","health")):
+        print("Simulare", action, (args.new_lv or s.LOOP) if action == "create" else s.MAPPER,
+              args.size_gib or ("32 GiB" if action == "create" else ""), "LUKS2 → XFS prjquota")
+        return
+    try:
+        with locked():
+            if action in ("create", "open"):
+                mount_volume(action, kind, args.size_gib or 32)
+            elif action == "grow":
+                grow(s.verify(), args.size_gib)
+            elif action == "migrate":
+                migrate()
+            elif action == "close":
+                close()
+            elif action == "health":
+                health()
+            else:
+                s.verify()
+    except Exception:
+        s.audit(action, "deny")
+        sys.exit("Operație refuzată. Verifică docs/STORAGE-07.md.")
+    s.audit(action, "ok")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

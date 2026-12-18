@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import pwd
 import stat
 import subprocess
 import sys
@@ -194,9 +195,25 @@ def encrypted(device):
         return False
 
 
+def service_paths():
+    # Confirm the installed daemon will not fall back to /var/lib/docker.
+    config = json.loads(Path("/etc/docker/daemon.json").read_text())
+    require(config.get("data-root") == str(ROOT/"docker") and config.get("storage-driver") == "overlay2"
+            and config["features"].get("containerd-snapshotter") is False
+            and not config.get("live-restore", False))
+    for name in ("students", "web", "containerd", "docker", "runtime-tmp", "backups", "recovery"):
+        path = ROOT / name
+        info = path.lstat()
+        owner = pwd.getpwnam("educode-web").pw_uid if name == "web" else 0
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == owner and path.resolve(strict=True) == path
+                and not info.st_mode & (0o022 if name == "docker" else 0o077)
+                and block(path) == block(ROOT))
+
+
 if __name__ == "__main__":
     try:
         verify()
+        service_paths()
     except Exception:
         audit("verify", "deny")
         sys.exit(1)

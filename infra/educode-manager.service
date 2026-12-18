@@ -1,9 +1,14 @@
 [Unit]
+Requisite=srv-educode.mount
+After=srv-educode.mount
+PartOf=srv-educode.mount
+AssertPathIsMountPoint=/srv/educode
 Description=EduCode environment manager
 Requires=educode-manager.socket educode-verify.socket
 After=educode-verify.socket docker.service educode-egress.service
 
 [Service]
+ExecStartPre=+/usr/bin/python3 -IB /opt/educode/infra/storage.py
 Type=simple
 User=educode-manager
 Group=educode-manager
@@ -14,7 +19,7 @@ UnsetEnvironment=NODE_OPTIONS NODE_PATH DOCKER_HOST DOCKER_CONFIG DOCKER_CERT_PA
 UMask=0077
 NoNewPrivileges=true
 CapabilityBoundingSet=
-PrivateTmp=true
+TemporaryFileSystem=/tmp:mode=1777,nosuid,nodev,size=128M /var/tmp:mode=1777,nosuid,nodev,size=64M
 PrivateNetwork=true
 PrivateDevices=true
 ProtectSystem=strict

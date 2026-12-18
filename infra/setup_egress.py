@@ -20,7 +20,10 @@ WANTED = SYSTEM / "multi-user.target.wants" / fw.UNIT
 FILES = ("egress.py", fw.UNIT, "policy.json")
 SERVICE_TEXT = f"""[Unit]
 Description=EduCode student egress
-After=nftables.service
+After=nftables.service srv-educode.mount
+Requisite=srv-educode.mount
+PartOf=srv-educode.mount
+AssertPathIsMountPoint=/srv/educode
 Before=docker.service
 
 [Service]
@@ -215,6 +218,8 @@ def main(args):
             remove()
             print("Filtrul EduCode este dezinstalat.")
         else:
+            import storage
+            storage.verify()
             setup(False)
     finally:
         os.close(lock)

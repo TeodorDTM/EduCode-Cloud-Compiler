@@ -1,0 +1,95 @@
+"""Refusal paths never access a real device or run a system utility."""
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+INFRA = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(INFRA))
+import volume as v
+
+
+class Volume(unittest.TestCase):
+    def setUp(self):
+        self.command = self.enterContext(patch.object(v, "run"))
+        self.query = self.enterContext(patch.object(v.s, "query"))
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "unused"
+
+    def test_simulation_no_privileges_or_state(self):
+        with patch.object(v, "locked", side_effect=AssertionError), redirect_stdout(StringIO()):
+            for op in ("create", "open", "close", "grow", "migrate"):
+                v.main([op] + (["--size-gib", "33"] if op == "grow" else []))
+        self.command.assert_not_called()
+        self.query.assert_not_called()
+
+    def test_cli_dry_run_and_reject_arbitrary_devices(self):
+        for args,ok in [([],True), (["create","--dev"],True), (["create","--new-lv",str(v.s.LV)],True),
+                        (["create","--new-lv","/dev/example"],False), (["--prod"],False),
+                        (["grow"],False), (["create","--size-gib","0"],False),
+                        (["create","--apply","--dry-run"],False)]:
+            p = subprocess.run([INFRA/"setup-storage.sh",*args],capture_output=True,timeout=4)
+            self.assertEqual(p.returncode == 0,ok)
+            if ok:
+                self.assertIn(b"Simulare",p.stdout)
+
+    def test_blank_checks_mounts_signature_holders_and_wrong_type(self):
+        node = Path("/dev/loop9")
+        for value in ("loop xfs", "loop /mount", "disk", "loop\ncrypt", "unknown", ""):
+            self.query.return_value = value
+            with self.assertRaises(ValueError):
+                v.blank(node,"loop")
+        self.query.side_effect = ["loop", "ext4"]
+        with self.assertRaises(ValueError):
+            v.blank(node,"loop")
+        self.command.assert_not_called()
+
+    def test_existing_file_symlink_or_device_never_formatted(self):
+        for lv in (False,True):
+            with patch.object(v.s,"LV",self.path), patch.object(v.s,"LOOP",self.path):
+                for symlink in (False,True):
+                    if symlink:
+                        self.path.symlink_to("missing")
+                    else:
+                        self.path.touch()
+                    with self.assertRaises(ValueError):
+                        v.create("lv" if lv else "loop",32)
+                    self.path.unlink()
+        self.command.assert_not_called()
+
+    def test_missing_typed_confirmation(self):
+        with patch.object(v.s,"LOOP",self.path), patch.object(v,"confirm",side_effect=ValueError):
+            with self.assertRaises(ValueError):
+                v.create("loop",32)
+        self.command.assert_not_called()
+        self.assertFalse(self.path.exists())
+
+    def test_shrink_rejected_before_change(self):
+        self.query.return_value = str(40 << 30)
+        with self.assertRaises(ValueError):
+            v.grow(v.s.LV,32)
+        self.command.assert_not_called()
+
+    def test_online_growth_order_and_idempotent_retry(self):
+        self.query.side_effect = [str(32 << 30), str(33 << 30), str(33 << 30), str(33 << 30)]
+        with patch.object(v,"confirm"), patch.object(v.s,"verify"):
+            v.grow(v.s.LV,33)
+            v.grow(v.s.LV,33)
+        self.assertEqual([x.args[0] for x in self.command.call_args_list],
+                         ["lvextend","cryptsetup","xfs_growfs","cryptsetup","xfs_growfs"])
+
+    def test_unit_guards(self):
+        for name in ("educode-web.service","educode-manager.service","educode-verify.service",
+                     "docker-storage.conf","containerd-storage.conf"):
+            unit=(INFRA/name).read_text()
+            for item in ("Requisite=srv-educode.mount","After=srv-educode.mount",
+                         "AssertPathIsMountPoint=/srv/educode","ExecStartPre=+","storage.py","LimitCORE=0"):
+                self.assertIn(item,unit)
+        self.assertNotIn("ReadWritePaths=/opt/educode/data",(INFRA/"educode-web.service").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

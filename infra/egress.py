@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-BASE = Path("/etc/educode-egress")
+BASE = Path("/srv/educode/educode-egress")
 UNIT = "educode-egress.service"
 TABLE = "inet educode_egress"
 PEER_CHAIN = "protect_peers"
