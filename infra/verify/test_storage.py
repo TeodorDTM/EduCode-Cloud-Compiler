@@ -153,6 +153,32 @@ class Storage(unittest.TestCase):
             self.assertFalse(s.encrypted(self.f.dm))
             path.write_text(old)
 
+    def test_quota_state_includes_exact_device_and_no_other_text(self):
+        value = self.f.outputs["xfs_quota"]
+        for invalid in (value.replace("educode-data","foreign"),value+"\ngarbage"):
+            self.f.outputs["xfs_quota"] = invalid
+            self.assertFalse(s.encrypted(self.f.dm))
+
+    def test_loop_permissions_links_and_ownership(self):
+        from unittest.mock import Mock
+        import stat
+        path = self.f.proc/"file"
+        path.touch()
+        for uid,mode,links in ((1000,0o600,1),(0,0o644,1),(0,0o600,2)):
+            meta = Mock(st_mode=stat.S_IFREG|mode,st_uid=uid,st_nlink=links)
+            with patch.object(Path,"lstat",return_value=meta), self.assertRaises(ValueError):
+                s.private_file(path)
+
+    def test_direct_lab_exec_requires_storage(self):
+        with patch.dict(os.environ, EDUCODE_DATA_ROOT=str(ROOT), EDUCODE_LOOP_FILE=str(LOOP),
+                        EDUCODE_HOME="/home/student", EDUCODE_IMAGE="eccc-student-env"):
+            sys.path.insert(0,str(Path(__file__).parent))
+            import checks
+        with patch.object(s,"verify",side_effect=ValueError), patch.object(subprocess,"run") as run:
+            with self.assertRaises(ValueError):
+                checks.guest("id","true")
+            run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

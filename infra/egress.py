@@ -296,11 +296,12 @@ def save(policy):
     atomic(BASE / "policy.json", json.dumps(policy, sort_keys=True).encode())
 
 
-def load():
-    s = BASE.lstat()
+def load(base=None):
+    base = BASE if base is None else base
+    s = base.lstat()
     require(stat.S_ISDIR(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o077,
             "Director egress nesigur.")
-    path = BASE / "policy.json"
+    path = base / "policy.json"
     require(stat.S_ISREG(path.lstat().st_mode), "Stare egress nesigură.")
     policy = json.loads(path.read_text())
     validate(policy)

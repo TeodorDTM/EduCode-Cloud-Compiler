@@ -905,7 +905,7 @@ class EgressProbe(unittest.TestCase):
             subprocess.run(["bash", "-n", "-c", script], check=True)
 
     def test_denial_needs_silence_and_a_host_drop(self):
-        with patch.object(checks.subprocess, "run") as run, patch.object(checks, "packets") as counters:
+        with patch("storage.verify"), patch.object(checks.subprocess, "run") as run, patch.object(checks, "packets") as counters:
             for code, delta, ip, result in [(0, 0, "10.0.0.1", None), (0, 1, "10.0.0.1", True),
                                              (1, 1, "10.0.0.1", None), (10, 0, "10.0.0.1", None),
                                              (10, 0, "fd00::1", False), (125, 1, "fd00::1", None)]:
@@ -941,7 +941,7 @@ class EgressProbe(unittest.TestCase):
                         patch.object(fw, "inspect_table", side_effect=[baseline, updated] * 4), \
                         patch.object(checks, "endpoints", side_effect=endpoint), \
                         patch.object(checks, "destinations", return_value=[]), patch.object(checks, "guest") as guest, \
-                        patch.object(checks.subprocess, "run", return_value=Mock(returncode=code)) as run:
+                        patch("storage.verify"), patch.object(checks.subprocess, "run", return_value=Mock(returncode=code)) as run:
                     args = (fw, policy, src, dst, notes, phase)
                     if counted == fw.PEER_CHAIN and code == 0:
                         checks.egress_round(*args)

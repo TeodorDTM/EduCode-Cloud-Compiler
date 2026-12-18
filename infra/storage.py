@@ -180,15 +180,18 @@ def verify(device=None):
         mount_proof(ns, actual.name)
     require(block(ROOT) == actual)
     state = query("xfs_quota", "-x", "-c", "state -p", ROOT)
-    for label in ("Accounting", "Enforcement"):
-        require(re.findall(r"^\s*" + label + r":\s*(\S+)\s*$", state, re.M) == ["ON"])
-    require(state.startswith(f"Project quota state on {ROOT} ("))
+    proof = re.fullmatch(r"Project quota state on " + re.escape(str(ROOT)) +
+                         r" \((/dev/mapper/educode-data|/dev/dm-[0-9]+)\)\n"
+                         r"[ \t]*Accounting:[ \t]+ON\n[ \t]*Enforcement:[ \t]+ON"
+                         r"(?:\n[ \t]*Inode: #[0-9]+ \([0-9]+ blocks, [0-9]+ extents\))?", state)
+    require(proof and node_id(Path(proof.group(1))) == actual.name)
     require((actual / "dm/suspended").read_text().strip() == "0" and actual == SYS / node_id(MAPPER))
     return raw
 
 
 def encrypted(device):
     try:
+        require(isinstance(device, Path) and device.parent == SYS)
         verify(device)
         return True
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):

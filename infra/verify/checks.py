@@ -17,6 +17,9 @@ import time
 
 HERE = Path(__file__).resolve().parent
 INFRA = HERE.parent
+sys.path.insert(0,str(INFRA))
+import storage
+
 ROOT = Path(os.environ["EDUCODE_DATA_ROOT"])
 LOOP = Path(os.environ["EDUCODE_LOOP_FILE"])
 HOME = os.environ["EDUCODE_HOME"]
@@ -55,6 +58,8 @@ def diagnostic(p):
 
 
 def command(*args, seconds=100, optional=False, label=None):
+    if args[:4] == (*DOCKER, "exec"):
+        storage.verify()
     p = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=seconds)
     if not optional:
         verb = args[3] if args[0] == "docker" else args[1]
@@ -339,6 +344,7 @@ def packets(fw, policy, verdict, group=None, *, chain="student_out"):
 def deny(fw, policy, cid, name, address, port, protocol, *, chain="student_out"):
     ip = ipaddress.ip_address(address)
     before = packets(fw, policy, "drop", chain=chain)
+    storage.verify()
     p = subprocess.run([*DOCKER, "exec", cid, "python3", "-ISB", "-c", DENIAL, str(ip), str(port), protocol],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
     if ip.version == 6 and p.returncode == 10:

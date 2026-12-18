@@ -38,7 +38,8 @@ def confirm(operation):
 
 @contextmanager
 def locked():
-    require(os.geteuid() == 0)
+    require(os.geteuid() == 0 and s.ROOT == Path("/srv/educode")
+            and s.LOOP == Path("/srv/educode-vault/data.luks"))
     os.umask(0o077)
     fd = os.open("/run/educode-setup.lock", os.O_NOFOLLOW | os.O_CREAT | os.O_RDONLY, 0o600)
     try:
@@ -258,7 +259,9 @@ def health():
         stamp = s.ROOT / "backups/last-success"
         if stamp.exists():
             require(s.private_file(stamp).st_size < 60)
-            result.update(last_backup=stamp.read_text().strip())
+            name = stamp.read_text().strip()
+            require(re.fullmatch(r"[0-9]{8}T[0-9]{12}Z", name))
+            result.update(last_backup=name)
         if s.pin()["kind"] == "loop":
             result.update(backing_free_bytes=shutil.disk_usage(s.LOOP.parent).free)
     finally:

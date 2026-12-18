@@ -90,6 +90,36 @@ class Volume(unittest.TestCase):
                 self.assertIn(item,unit)
         self.assertNotIn("ReadWritePaths=/opt/educode/data",(INFRA/"educode-web.service").read_text())
 
+    def test_loop_grows_before_mapping_and_filesystem(self):
+        self.path.write_bytes(b"synthetic")
+        self.query.return_value = str(4 << 30)
+        with patch.object(v.s,"LOOP",self.path), patch.object(v.s,"private_file",return_value=self.path.stat()), \
+                patch.object(v,"confirm"), patch.object(v.s,"verify"):
+            v.grow(Path("/dev/loop9"),4)
+        self.assertEqual(self.path.stat().st_size,4 << 30)
+        with self.path.open("rb") as file:
+            self.assertEqual(file.read(9), b"synthetic")
+        self.assertEqual([x.args[0] for x in self.command.call_args_list],["losetup","cryptsetup","xfs_growfs"])
+
+    def test_mount_or_holder_blocks_format_even_if_lsblk_has_no_signature(self):
+        from unittest.mock import Mock
+        self.query.side_effect = ["loop","","loop",""]
+        with patch.object(v.s,"node_id",return_value="7:8"), patch.object(v.s,"mounts") as table:
+            table.return_value = [(self.path, "7:8")]
+            with self.assertRaises(ValueError):
+                v.blank(self.path,"loop")
+            table.return_value = []
+            with patch.object(Path,"iterdir",return_value=iter([Mock()])), self.assertRaises(ValueError):
+                v.blank(self.path,"loop")
+        self.command.assert_not_called()
+
+    def test_live_or_locked_source_blocks_migration(self):
+        with patch.object(v,"stopped",side_effect=ValueError), self.assertRaises(ValueError):
+            v.migrate()
+        with patch.object(v,"stopped"), patch.object(v.s,"verify",side_effect=ValueError), self.assertRaises(ValueError):
+            v.migrate()
+        self.command.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,7 +17,7 @@ LEGACY = {f"tests/{name}.test.js" for name in (
 # Counts include Node subtests. A passing file without registered cases is not a test.
 SUITES = {
     "infra": {"infra/verify/test_offline.py": 54},
-    "storage": {"infra/verify/test_storage.py": 9, "infra/verify/test_volume.py": 8,
+    "storage": {"infra/verify/test_storage.py": 12, "infra/verify/test_volume.py": 11,
                 "infra/verify/test_backup.py": 8},
     "sandbox-host": {"infra/verify/test_sandbox_host.py": 33},
     "sandbox-node": {"tests/sandbox-verification.test.js": 106, "tests/sandbox-policy.test.js": 20},
