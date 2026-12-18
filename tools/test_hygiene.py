@@ -15,7 +15,7 @@ class Hygiene(unittest.TestCase):
             "data/database.sqlite", "tmp.sqlite-wal", "backup.sql.gz", "students/1/home/a",
             "backups/projects", "infra/state/local.json", "infra/verify/RESULTS.md",
             "secrets.json", ".docker/config.json", "private.ppk", "debug.log.1", "backup.zip",
-            "local.xfs", "node_modules/foo", ".venv/bin/python", "tools/__pycache__/x.pyc",
+            "volume.json", "data.luks", "header.gpg", "private.keyfile", "disk.luksheader", "local.xfs", "node_modules/foo", ".venv/bin/python", "tools/__pycache__/x.pyc",
             "coverage/report", "build/main.o", ".idea/workspace.xml", ".DS_Store", "debug.log",
             "EduCode-Stage1.bundle", "frontend/qa/scene-A.webp", "frontend/qa/presentation.mp4",
             "tests/pdfjs-package/package/src", "tests/apply-security.cjs", "tests/backups/draft",

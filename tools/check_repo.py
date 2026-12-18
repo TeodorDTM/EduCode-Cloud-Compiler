@@ -5,6 +5,8 @@ import sys
 
 # High-confidence formats only. This is a tripwire, not a general secret scanner.
 PATTERNS = [
+    r"AGE-SECRET-KEY-1[0-9A-Z]{50,}|-----BEGIN [P]GP PRIVATE KEY BLOCK-----",
+    r"(BACKUP_KEY|LUKS_PASSPHRASE|VOLUME_KEY)[[:space:]]*=[[:space:]]*[A-Za-z0-9_+/-]{12,}",
     r"-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----",
     r"(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{40,}",
     r"AIza[0-9A-Za-z_-]{35}|GOCSPX-[0-9A-Za-z_-]{20,}|sk-(proj-)?[a-zA-Z0-9_-]{32,}",

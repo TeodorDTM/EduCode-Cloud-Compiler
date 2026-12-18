@@ -33,6 +33,13 @@ id_ecdsa*
 id_dsa*
 *.pem
 *.key
+*.keyfile
+*.luks
+*.luksheader
+*.gpg
+*.age
+*.luks2
+volume.json
 *.crt
 *.cer
 *.der
