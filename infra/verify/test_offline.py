@@ -540,7 +540,7 @@ class InodeQuotas(unittest.TestCase):
     def test_usage_list_and_object_include_measured_counts(self):
         with patch.dict(os.environ, EDUCODE_LOCK=str(ops.STUDENTS / ".lock")), \
                 patch.object(ops.os, "geteuid", return_value=0), patch.object(ops.os, "umask"), \
-                patch.object(ops, "host_check"):
+                patch("storage.encrypted", return_value=True), patch.object(ops, "host_check"):
             single = json.loads(json.dumps(ops.main("usage", ["demo", "--json"])))
             all_rows = json.loads(json.dumps(ops.main("usage", ["--json"])))
         self.assertEqual(all_rows, [single])

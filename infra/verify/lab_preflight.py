@@ -13,17 +13,9 @@ import sandbox_host as host
 
 
 def require_luks(device):
-    try:
-        confirmed = host.encrypted(device)
-    except FileNotFoundError as error:
-        # A plain partition may lack the sysfs directory for underlying devices.
-        missing = Path(error.filename or "")
-        if missing.name != "slaves" or not (missing.parent / "partition").is_file():
-            raise
-        confirmed = False
-    if not confirmed:
+    if not host.encrypted(device):
         sys.exit("Laborator refuzat. Nu s-a confirmat criptarea LUKS pentru stocarea EduCode. "
-                 "Pentru XFS pe loop, verifică partiția care conține fișierul loop. Vezi docs/TESTING.md.")
+                 "Verifică LUKS2 în loop sau LV și cotele XFS. Vezi docs/STORAGE-07.md.")
 
 
 def verify():

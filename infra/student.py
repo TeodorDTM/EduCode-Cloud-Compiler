@@ -641,6 +641,11 @@ def main(op, argv):
     # Exclude daemon reconfiguration while inspecting or changing resources.
     config_lock = os.open(os.environ["EDUCODE_LOCK"], os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW, 0o600)
     fcntl.flock(config_lock, fcntl.LOCK_SH)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import storage
+    if not storage.encrypted(storage.block(ROOT)):
+        storage.audit("verify", "deny")
+        raise ValueError("Stocarea XFS pe LUKS2 nu a putut fi verificată.")
     host_check(op in ("create", "start"))
     lock = os.open(STUDENTS, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:

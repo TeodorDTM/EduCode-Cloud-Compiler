@@ -141,7 +141,7 @@ def fill(row, which):
 
 def inode_fixture(directory):
     # Private to one test student. No production override flag or shared config edit.
-    for name in ("student.py", "egress.py", "educode.env", "student-create.sh", "student-set-plan.sh"):
+    for name in ("student.py", "storage.py", "egress.py", "educode.env", "student-create.sh", "student-set-plan.sh"):
         shutil.copyfile(INFRA / name, directory / name)
     lines = []
     for line in (INFRA / "plans.conf").read_text().splitlines():

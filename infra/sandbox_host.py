@@ -17,6 +17,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import student as ops
+from storage import block, encrypted, audit
 
 SOCKET = "/run/educode-verify.sock"
 RUNSC_ROOTS = (Path("/run/docker/runtime-runc/moby"), Path("/run/docker/runtime-runsc/moby"))
@@ -135,28 +136,6 @@ def cgroups(cid, pid):
         require((group / field).read_text().split() == value, field)
 
 
-def block(path):
-    device = path.stat().st_dev
-    return Path("/sys/dev/block") / f"{os.major(device)}:{os.minor(device)}"
-
-
-def encrypted(device, depth=0):
-    """Every backing branch must pass through an active LUKS mapping."""
-    require(depth < 12)
-    uuid = device / "dm/uuid"
-    if uuid.is_file() and re.fullmatch(r"CRYPT-LUKS[12]-[0-9a-f]{32}-.+", uuid.read_text().strip()):
-        return True
-    backing = device / "loop/backing_file"
-    if backing.is_file():
-        path = Path(backing.read_text().strip())
-        require(path == Path(os.environ["EDUCODE_LOOP_FILE"]) and path.resolve(strict=True) == path)
-        info = path.stat()
-        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077)
-        return encrypted(block(path), depth + 1)
-    slaves = list((device / "slaves").iterdir())
-    return bool(slaves) and all(encrypted(child, depth + 1) for child in slaves)
-
-
 def check_init(upper):
     # A student with sudo can replace even an absolute path, its interpreter or
     # dynamic loader. Only allow the image's static, root-level PID 1.
@@ -264,6 +243,7 @@ def locked(path, mode, *, create=False):
 def evidence(action, sid, locks, reply):
     reply["failure"] = "storage"
     locks.enter_context(locked(os.environ["EDUCODE_LOCK"], fcntl.LOCK_SH, create=True))
+    require(encrypted(block(ops.ROOT)))
     ops.safe_dir(ops.STUDENTS, private=True)
     locks.enter_context(locked(ops.STUDENTS, fcntl.LOCK_SH if action in ("check", "live") else fcntl.LOCK_EX))
     student = ops.Student(sid)
@@ -282,7 +262,6 @@ def evidence(action, sid, locks, reply):
         ops.managed(student, "delete", None, None)
         return dict(v=1, student=sid, deleted=True)
 
-    require(encrypted(block(ops.ROOT)))
     reply["failure"] = "runtime"
     ops.host_check(True)
     runtime_binary()
@@ -324,6 +303,8 @@ class Request(socketserver.StreamRequestHandler):
                     result = dict(reply, failure="timeout")
                 except Exception:
                     result = reply
+                if result.get("failure") == "storage":
+                    audit("verify", "deny")
                 self.wfile.write(json.dumps(result, separators=(",", ":")).encode() + b"\n")
                 # The manager releases the proof as soon as Docker dispatches.
                 self.rfile.read(1)

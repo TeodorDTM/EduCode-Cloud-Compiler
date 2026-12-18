@@ -235,7 +235,14 @@ class Sentry(unittest.TestCase):
             layer = root / "slaves/dm-1"
             (layer / "dm").mkdir(parents=True)
             (layer / "dm/uuid").write_text("CRYPT-LUKS2-" + "7"*32 + "-disk")
-            self.assertTrue(host.encrypted(root))
+            # A UUID below an unverified stack no longer suffices.
+            self.assertFalse(host.encrypted(root))
+            from test_storage import Fixture
+            with ExitStack() as stack:
+                dm = Fixture(stack).dm
+                self.assertTrue(host.encrypted(dm))
+                (dm / "slaves/plain/slaves").mkdir(parents=True)
+                self.assertFalse(host.encrypted(dm))
             (root / "slaves/plain/slaves").mkdir(parents=True)
             self.assertFalse(host.encrypted(root))
 

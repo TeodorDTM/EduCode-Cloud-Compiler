@@ -27,6 +27,7 @@ class ManagerBoundary(unittest.TestCase):
         student = Mock(data=None, name="edu_7")
         with patch.dict(os.environ, EDUCODE_LOCK="/test"), \
                 patch.object(host, "locked", return_value=nullcontext()), \
+                patch.object(host, "block"), patch.object(host, "encrypted", return_value=True), \
                 patch.object(host.ops, "safe_dir"), patch.object(host.ops, "Student", return_value=student), \
                 patch.object(host.ops, "host_check"), patch.object(host.ops, "lookup", return_value=None), \
                 patch.object(host.ops, "managed") as managed, ExitStack() as locks:
