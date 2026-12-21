@@ -1,0 +1,119 @@
+# Sarcina 07 · stocare, chei și recuperare
+
+[Model de amenințări](THREAT-07.md) · [Pași Kubuntu și Ubuntu Server](DEPLOY-07.md) · [Poarta 01](SANDBOX-01.md) · [Managerul 03](MANAGER-03.md)
+
+**Stare la 21 decembrie 2026.** Verificări offline cu dispozitive simulate și recuperare reală GnuPG în directoare temporare sintetice. Sunt necesare probele cu privilegii pe ambele gazde. Niciun rezultat anterior pentru XFS simplu nu dovedește funcționarea pe volumul nou.
+
+## Un singur volum pentru date
+
+Pe Kubuntu, ext4 poate rămâne necriptat. Imaginea rară nouă de 32 GiB `/srv/educode-vault/data.luks` este root 0600 într-un director 0700. Ordinea este fișier → loop cu I/O direct → LUKS2 → `/dev/mapper/educode-data` → XFS cu `prjquota` la `/srv/educode`. Pe server înlocuim fișierul și loop cu un LV **nou**, exclusiv `/dev/educode_vg/educode_data`. VG-ul dedicat trebuie să existe deja. Evităm un argument generic pentru disc sau partiție. Aceeași stivă deasupra LUKS permite creștere online și păstrează proiectele și limitele de inode și octeți din 06. Cotele rămân limite, fără rezervări per elev.
+
+| Subdirector pe XFS | Conținut și acces |
+|---|---|
+| `students` | Director root 0700, contor, stare, proiecte, cloud, uploaduri și home. Doar home propriu intră în invitat. UID-ul web nu are acces. |
+| `docker` | Întregul data-root overlay2, imagini, diff-uri persistente, eventuale snapshoturi istorice deja importate, configurarea containerelor și rețelelor. `containerd-snapshotter=false`, fără live-restore. Migrarea istorică din backend rămâne blocată. |
+| `containerd`, `runtime-tmp` | Rădăcina persistentă a daemonului separat și temporarele daemonilor. Starea de rulare și socketurile rămân în /run pe tmpfs. |
+| `private` | Director root 0700 pentru web.env. Numai systemd citește fișierul pentru serviciul web. Secretele aplicației se regenerează separat la recuperare și nu intră în arhivele de date. |
+| `web` | 0700 educode-web. SQLite, WAL, SHM și rollback journal. Singura zonă persistentă inscriptibilă de Express. Testele pot folosi SQLite în memorie. Pornirea manuală nu mai creează o bază în checkout. |
+| `educode-egress` | Politica 05 privată, inclusiv lista de ID-uri de rețea, serviciul și ajutorul instalat de root. După deblocare este necesar daemon-reload pentru legătura systemd. |
+| `backups`, `recovery` | 0700 root. Arhive, antete protejate, fișiere de lucru, recuperări în carantină și importul vechi. Nu se montează în invitat. Nu se includ recursiv în copii. |
+
+Pe gazda dedicată elimină swapul, hibernarea, kdump, dumpurile de procese și exportul jurnalelor. Verificatorul refuză orice intrare în /proc/swaps și cere exact `|/bin/false` pentru core_pattern. LimitCORE și profilul sysctl se completează deoarece un handler prin pipe poate primi date și când limita obișnuită este zero. Inventariază separat zswap, capturile VM, rapoartele de erori, agentul de backup al gazdei și snapshoturile furnizorului. Niciunul nu trebuie să copieze RAM sau conținutul montat în clar.
+
+Temporarele web, manager și verificator sunt tmpfs private cu limite. Compilarea și /tmp ale invitatului sunt pe stratul criptat. Scrollback-ul din backend este în memorie, iar istoricul Bash rămâne în home. Datele deja descărcate sau păstrate de browser pe calculatorul elevului sunt în afara volumului. Profilul Docker cere log-driver none. Webul nu trimite stdout/stderr cu conținut personal. Evenimentele 01/03 se păstrează în journald volatil cel mult șapte zile, cu plafon global de 64 MiB pe gazda dedicată. Oprește și cititorii care copiază jurnalul. Instrumentele 07 emit JSON pe stderr, cu timp, operație și rezultat. Nu redirecționa sesiunea terminalului într-un fișier. După oprire se pierde auditul volatil. Un colector persistent cere stocare criptată, acces restrâns și expirare independentă.
+
+## Dovada folosită la fiecare operație
+
+[storage.py](../infra/storage.py) verifică în procfs montarea exactă văzută de PID 1 și procesul curent, rădăcina /, sursa, tipul, rw, prjquota și numărul major/minor raportat și prin stat. Respinge montări suprapuse, inclusiv bind peste home sau diff. Permite numai montările temporare overlay merged și shm ale Docker în locațiile prevăzute. Verifică și starea proiectelor XFS pe același dispozitiv. Urmează identificatorul în sysfs până la un singur dispozitiv subiacent. Cere numele fix și UUID-ul DM LUKS2 corelat cu antetul și cu `/etc/educode/volume.json`, root 0600. Acest fișier păstrează doar UUID și tipul suportului.
+
+Cere stare [nesuspendată](https://docs.kernel.org/6.15/admin-guide/abi-testing.html), o singură țintă crypt pe toată maparea, tipul și parametrii activi și un antet LUKS2. Pentru loop verifică fișierul, proprietarul, modul, numărul de legături, dispozitivul și inode-ul suportului, offsetul și lipsa unei limite de lungime. Pentru LV corelează numele și dispozitivul. Fără chei ori tabel DM brut în diagnostic. Formatul C necunoscut, un utilitar absent, stderr neașteptat, timeout peste două secunde per utilitar sau rezultate contradictorii refuză operația.
+
+Verificarea este înaintea accesului la metadatele elevului în [evidence](../infra/sandbox_host.py). Managerul cere o dovadă nouă la open, live, exec, Run și reluare. Durata cache-ului pozitiv între cereri este zero. Blocarea comună ține până la lansare. Rămân reinspecția, proprietarul, DirectFS dezactivat, mapările UID/GID, cgroup, Sentry, DNS și nft. CLI-ul și probele de laborator reutilizează dovada. La eroare se aplică refuzul 503 și oprirea din 01. Modificările root în afara blocărilor și procesele deja pornite rămân limite ale modelului.
+
+## Operare și chei
+
+[cryptsetup luksFormat](https://man7.org/linux/man-pages/man8/cryptsetup-luksformat.8.html) folosește LUKS2, aes-xts-plain64, 512 biți în total pentru cele două chei AES, sectoare de 512 B, payload la 32768 sectoare și Argon2id cu maximum 256 MiB, două fire și țintă de 2 s la calibrare. Nu activăm discard prin dm-crypt. Eliberarea unui fișier în XFS poate lăsa blocurile alocate în ext4. Monitorizează și spațiul gazdei.
+
+`health` raportează indicatorul aes din cpuinfo. Pe x86 fără AES-NI păstrăm același cifru și implementarea software a kernelului. CPU poate limita debitul și crește latența la compilări și copii concurente. Nu schimbăm transparent formatul. Măsoară pe gazda țintă cu `sudo cryptsetup benchmark --cipher aes-xts-plain64 --key-size 512` și separat cu fluxul managerului. [Benchmarkul în memorie](https://man7.org/linux/man-pages/man8/cryptsetup-benchmark.8.html) nu estimează debitul complet loop–XFS. Nu există încă valori măsurate în laborator pentru 07.
+
+Implicit operatorul introduce parola în terminalul local la fiecare boot. Folosește o parolă aleatorie lungă, păstrată separat de gazdă. Nu o pune în variabile de mediu, în fișierele de servicii, în istoricul shell sau într-o sesiune înregistrată. Păstrează un slot de recuperare independent, sigilat separat. Pentru copii folosește un alt secret aleatoriu de cel puțin 32 de octeți, generat și păstrat într-un manager de parole separat. Niciun secret 07 nu ajunge în web.env, Git, Docker sau argumentele GPG.
+
+**Opțiune cu garanții mai slabe pentru acasă.** Un operator poate înscrie un slot TPM2 cu politică de boot măsurat și PIN pe un sistem compatibil sau folosi un keyfile de pe un sistem de fișiere separat, protejat și montat exclusiv de root. Automatizarea trebuie să deschidă aceeași mapare, apoi se aplică exact aceeași verificare. Testează întâi slotul independent pentru recuperare după actualizarea firmware-ului. Un fișier 0400 pe același disc necriptat este recuperabil offline. Deblocarea automată fără PIN poate face un server furat funcțional pentru atacator. Aceste variante sunt dezactivate implicit.
+
+Comenzi administrative cu serviciile instalate, din checkout-ul verificat. Oprește întâi toate containerele controlat. Refuză întreținerea dacă mai există activitate. Pentru oprire, mai întâi oprește traficul și verifică lista Docker.
+
+```bash
+sudo docker --context default ps
+sudo systemctl stop educode-web.service educode-{manager,verify}.{socket,service}
+sudo systemctl stop docker.socket docker.service containerd.service educode-egress.service
+sudo ./infra/setup-storage.sh close --apply
+```
+
+După boot sau pentru redeschidere, reaplică profilul gazdei, apoi
+
+```bash
+sudo ./infra/setup-storage.sh open --apply
+sudo systemctl daemon-reload
+sudo ./infra/setup-storage.sh check
+sudo systemctl start educode-egress.service containerd.service docker.service
+sudo ./infra/setup-egress.sh --apply
+sudo systemctl start educode-verify.socket educode-manager.socket educode-web.service
+sudo ./infra/setup-storage.sh health
+```
+
+`health` oferă JSON cu encrypted, cipher, mapping, free_bytes, last_backup, aes_ni și backing_free_bytes pentru loop. O mapare închisă, suspendată sau neconfirmată dă cod nenul. O copie absentă apare null. Verifică și starea suportului extern. Un succes local nu garantează exportul.
+
+Pentru extindere, alege dimensiunea finală în GiB. Exemplu pentru un volum mai mic de 48 GiB
+
+```bash
+./infra/setup-storage.sh grow --size-gib 48
+sudo ./infra/setup-storage.sh grow --size-gib 48 --apply
+```
+
+Se extinde fișierul și se actualizează capacitatea loop sau se extinde LV-ul, apoi [cryptsetup resize](https://www.man7.org/linux/man-pages/man8/cryptsetup-resize.8.html) și xfs_growfs. Nu se remontează. Nu se micșorează. Repetă aceeași țintă după o întrerupere. Schimbarea planului folosește în continuare student-set-plan.sh independent de extinderea fizică. Blocarea exclusivă poate amâna temporar operațiile noi ale managerului. Alege o fereastră liniștită.
+
+### Rotație, antet și pierdere
+
+1. În fereastră de mentenanță, oprește serviciile și păstrează volumul montat. Verifică `check`, apoi `sudo cryptsetup status educode-data`. Identifică dispozitivul brut de la rubrica device, confirmă UUID-ul cu registrul și păstrează o copie de antet protejată. Nu folosi mapperul XFS drept sursă LUKS.
+2. Pe dispozitivul brut confirmat folosește interactiv `cryptsetup luksAddKey` cu Argon2id și noua parolă. Verifică separat noul slot și slotul de recuperare prin `cryptsetup open --type luks2 --test-passphrase --key-slot NUMĂR DISPOZITIV_CONFIRMAT`. Identifică sloturile local cu luksDump, fără opțiuni pentru cheia volumului și fără colectarea ieșirii în raport.
+3. Elimină exclusiv slotul vechi cu `cryptsetup luksKillSlot DISPOZITIV_CONFIRMAT NUMĂR_VECHI` după reconfirmare. Nu elimina ultimul slot. Verifică deblocarea la rece. Creează antet nou, verifică exportul și retrage controlat toate antetele vechi. Un antet vechi poate reactiva o parolă retrasă. La compromiterea cheii de volum reconstruiește pe volum nou și transferă controlat datele.
+4. Pentru copie rulează `sudo python3 -IB infra/backup.py header --apply`. Unealta salvează antetul pe XFS în privat, îl criptează și compară SHA-256 după decriptare. Exportă imediat numai `header-*.gpg` conform secțiunii următoare. Înregistrează asocierea cu UUID-ul într-un inventar separat, fără secrete.
+5. La avarie lucrează pe o clonă izolată, fără montări și fără servicii. Recuperează antetul din copia externă, decriptează-l cu GnuPG într-un tmpfs privat fără swap, verifică succesul autentificării, UUID-ul și slotul cu antet detașat înainte de [luksHeaderRestore](https://www.man7.org/linux/man-pages/man8/cryptsetup-luksHeaderRestore.8.html). Operația înlocuiește toate sloturile. Cere revizie independentă și confirmare manuală, fără automatizare pe original. Dacă toate parolele sunt pierdute, antetul singur este insuficient. Recuperează din setul GPG pe un volum nou. Pierderea și a cheii copiilor poate însemna pierdere definitivă.
+
+## Copii autentificate și restaurare
+
+Am ales GNU tar și GnuPG 2.4 cu [OCB forțat](https://www.gnupg.org/documentation/manuals/gnupg/OpenPGP-Options.html), disponibile prin distribuție, fără serviciu permanent sau compresie intensivă. Libgcrypt a avut [evaluări independente pe configurații specifice](https://csrc.nist.gov/projects/cryptographic-module-validation-program/Certificate/4793). Acestea nu certifică versiunea locală, modul OCB sau scripturile EduCode. Păstrează pachetele actualizate. Criptarea simetrică folosește AES-256-OCB și S2K SHA-256 cu parametrul 65011712. Parola intră prin descriptorul 0, cu agentul automat și cache-ul dezactivate. Nu se acceptă trecerea la CFB. Sunt validate codul procesului și mesajele de stare pentru AEAD înaintea extragerii.
+
+1. Cu volumul deschis, oprește scrierile, toate containerele, serviciile și socketurile ca mai sus. Nu executa close. Verifică lipsa proceselor rămase și spațiul disponibil pentru seturile anterioare, setul nou, tar și arborele restaurat. Pentru loop verifică și ext4. Nu se ia o copie live a SQLite sau a overlay2.
+2. Rulează secvența următoare. Comanda backup publică atomic setul numai după restaurare reușită. Proba tamper folosește o cheie efemeră separată.
+
+```bash
+python3 -IB infra/backup.py backup
+sudo python3 -IB infra/backup.py backup --apply
+sudo python3 -IB infra/backup.py tamper --apply
+sudo ./infra/verify/restore-test.sh --apply
+sudo ./infra/setup-storage.sh health
+```
+
+3. În `backups/ID_SET` rămân numai indexul criptat și arhive cu nume aleatorii. ID_SET este marca UTC last_backup. Platforma include web, Docker, containerd, egress, contorul și stările elevilor, cu home exclus. Fiecare home are arhivă separată. Indexul leagă scopul de hash-ul arhivei și de arbore. Se compară numele, tipurile, țintele legăturilor, numerele de dispozitiv și SHA-256 al conținutului. Socketurile sunt volatile. Un set cu index invalid, fișiere trunchiate sau cheie greșită eșuează. O copie care nu a trecut restaurarea nu se contabilizează.
+4. Exportă după încheierea proceselor, exclusiv seturile publicate și antetele GPG, pe un suport dedicat deja montat și controlat de operator. În exemplu `/mnt/educode-offline` este o destinație de laborator verificată în prealabil. Nu continua dacă lipsește montarea sau identitatea suportului este incertă. Nu copia directorul backups recursiv. După întrerupere pot rămâne temporare în clar pe XFS criptat.
+
+```bash
+sudo mountpoint -q /mnt/educode-offline &&
+sudo rsync -rt --ignore-existing --include='/header-*.gpg' --include='/????????T????????????Z/' --include='/????????T????????????Z/*.gpg' --exclude='*' /srv/educode/backups/ /mnt/educode-offline/
+```
+
+Păstrează două copii independente, una offline, fără cheie pe același suport. Verifică inventarul și suma criptogramelor separat la destinație. Reimportă setul extern, inclusiv indexul, într-un director nou root 0700 cu același ID sub backups pe o gazdă de recuperare verificată. Rulează `sudo ./infra/verify/restore-test.sh --set ID_SET --apply`. Nu lăsa suportul conectat permanent. Un set autentic mai vechi poate fi reprodus integral de un atacator.
+
+5. Restaurarea selectivă este exclusiv pentru operator. Exemplele folosesc identificatorul sintetic 7 și ultimul set local. Un director existent blochează repetarea. Pentru alt set adaugă `--set ID_SET`.
+
+```bash
+sudo python3 -IB infra/backup.py restore --student 7 --apply
+sudo python3 -IB infra/backup.py restore --platform --apply
+```
+
+Prima comandă decriptează doar indexul și home cerut în `recovery/ID_SET-home-7`. Nu oferi elevului cheia comună, indexul sau acces direct la recovery. A doua comandă este separată, conține și metadate ale altor elevi și straturi sys, se folosește numai la recuperarea platformei. Recuperarea individuală nu furnizează SQLite ori sys. Nu executa programe restaurate. Copiază fișierele revizuite într-un proiect nou al proprietarului verificat, prin mecanismul de fișiere, cu cote active și fără suprascriere. Păstrează ambele versiuni până la confirmare.
+
+Arhivele păstrează proprietari numerici, ACL și atribute extinse, dar extragerea de probă nu reactivează privilegiile originale. Testul verifică datele și structura, fără a demonstra pornirea Docker, proprietarii, capabilitățile sau refacerea limitelor XFS. Pentru recuperare completă păstrează gazda izolată, refă identitățile și proiectele XFS din starea privată verificată, reconstruiește din imagini de încredere sau validează compatibilitatea daemonului și a metadatelor înainte de orice activare. Verifică SQLite în carantină, apoi repetă 01/03/05/06 și fluxul integrat.
+
+6. Politica inițială propusă este o copie după fiecare zi de utilizare și ultimele trei seturi validate. `python3 -IB infra/backup.py prune --keep 3` simulează. Cu `sudo` și `--apply` cere confirmare tastată și șterge numai seturi locale mai vechi cu structură recunoscută. Nu șterge antete, surse sau seturi externe. Expiră separat exporturile după aceeași politică, curăță carantina după confirmarea recuperării și documentează eliminarea datelor conturilor șterse înainte de repunerea online. Nu păstra temporare abandonate. Rotația cheii de backup cere set nou, test cu cheia nouă și păstrarea securizată a cheii anterioare până expiră ultimele sale seturi și antete.

@@ -1,100 +1,34 @@
 # EduCode · infrastructura de laborator
 
-Etapa 1 se testează pe o gazdă locală dedicată, fără elevi sau date reale. Folosește Docker Engine cu systemd, cgroup v2, Python 3.10+ și un checkout de încredere. Scripturile administrative citesc cod și configurare ca root. Nu permite elevilor să le modifice. Pentru integrarea web instalează separat [managerul din sarcina 03](../docs/DEPLOY-03.md). Nu acorda contului web acces la Docker sau la verificatorul root.
+Etapa 1 se testează pe o gazdă locală dedicată, fără elevi sau date reale. Folosește Docker Engine cu systemd, cgroup v2, Python 3.11+ și un checkout de încredere. Scripturile administrative citesc cod și configurare ca root. Nu permite elevilor să le modifice. Pentru integrarea web instalează separat [managerul din sarcina 03](../docs/DEPLOY-03.md). Nu acorda contului web acces la Docker sau la verificatorul root.
 
-> **Schimbarea stocării repornește Docker.** Imaginile și containerele vechi rămân în `/var/lib/docker` sau în depozitul anterior. Instalările recente pot păstra straturi și în `/var/lib/containerd`. După schimbare, Docker nu le mai afișează. Nu se copiază și nu se șterg. Salvează lucrul și oprește controlat containerele active înainte de `--apply`.
+> **Schimbarea stocării necesită oprirea și repornirea Docker.** Imaginile și containerele vechi rămân în `/var/lib/docker` sau în depozitul anterior. Instalările recente pot păstra straturi și în `/var/lib/containerd`. După schimbare, Docker nu le mai afișează. Nu se importă automat și nu se șterg. Salvează lucrul și oprește controlat containerele active înainte de `--apply`.
 
-## Actualizare pe laptopul configurat
+## Instalarea curentă · stocare obligatorie
 
-**16 decembrie 2026, 20:52 EET · Kubuntu · [10/10 teste trecute](REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu)** la `f2b1b01`. t10 a trecut și separat. S-au confirmat refuzul traficului între cei doi elevi în ambele direcții, accesul la DNS, APT și pip prin excepțiile aprobate și păstrarea filtrării după stop/start. În t05 au rămas două avertismente opționale. Vezi și [rezultatele pentru cotele de inode](REPORT-STAGE1.md#verificarea-cotelor-pe-laptop).
-
-Dacă filtrul de la `f2b1b01` este deja activ, actualizarea documentației nu cere reinstalare. Pentru versiuni anterioare ale filtrului urmează [pașii pentru filtrare](#filtrarea-traficului-de-ieșire--sarcina-05).
-
-Pentru o instalare EduCode mai veche fără opțiunile runsc sau configurarea XFS necesare, oprește întâi containerele active. Pașii următori repornesc Docker. Prima instalare pe o gazdă goală este descrisă în secțiunea următoare.
+Urmează [instalarea 07 pe Kubuntu sau Ubuntu Server](../docs/DEPLOY-07.md) și [procedurile de exploatare, chei, backup și recuperare](../docs/STORAGE-07.md). Înainte de pregătire se pot rula fără privilegii
 
 ```bash
-cd /home/teodor/EduCode
-sudo docker --context default ps
-./infra/setup-gvisor.sh --configure-only --dry-run
-./infra/setup-storage.sh --dev --dry-run
-sudo ./infra/setup-gvisor.sh --configure-only --apply
-sudo ./infra/setup-storage.sh --dev --apply
-sudo ./infra/preflight.sh
-sudo ./infra/setup-egress.sh --dry-run
-sudo ./infra/setup-egress.sh --apply
-sudo ./infra/verify/run-all.sh
-cat infra/verify/RESULTS.md
-```
-
-`--configure-only` folosește pachetul runsc instalat. Preflight trebuie să raporteze `--overlay2=none` și `--allow-suid=true`. Opțiunea SUID permite funcționarea sudo în invitat și se aplică tuturor containerelor pornite prin intrarea Docker `runsc`. Runtime-ul implicit rămâne `runc`.
-
-Doar în modul dev, `setup-storage.sh` instalează `loop-io.sh` ca `/usr/local/libexec/educode-loop-io` și adaugă un pas înainte de pornirea Docker. Acesta verifică dispozitivul XFS și fișierul rar asociat, apoi activează I/O direct pentru a evita încărcarea dublă a memoriei la scrieri mari. Verifică valoarea 1 în preflight. Dacă gazda nu acceptă I/O direct, Docker poate porni în continuare, dar testele de scriere pot epuiza memoria. La revenirea la configurația anterioară, restaurează și fișierul systemd și elimină ajutorul instalat dacă nu se mai folosește.
-
-## Kubuntu · prima instalare
-
-Rulează în ordine, câte o comandă. Oprește-te la prima eroare. După un eșec al suitei, citește totuși rezultatele. Comenzile presupun Docker Engine deja instalat și valorile implicite din [educode.env](educode.env). Pentru un daemon nou, construiește ambele imagini **după** mutarea stocării.
-
-```bash
-cd /home/teodor/EduCode
 ./infra/preflight.sh
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl gnupg jq xfsprogs util-linux python3 shellcheck nftables iproute2 dnsutils
-for f in infra/*.sh infra/verify/*.sh infra/educode.env; do bash -n "$f" || break; done
-shellcheck -x infra/*.sh infra/verify/*.sh
-python3 -IB infra/verify/test_offline.py -v
-
-sudo docker --context default ps
-./infra/setup-gvisor.sh --dry-run
-./infra/setup-storage.sh --dev --dry-run
-sudo ./infra/setup-gvisor.sh --apply
-sudo ./infra/setup-storage.sh --dev --apply
-sudo ./infra/preflight.sh
-sudo xfs_quota -x -c 'state -p' /srv/educode
-sudo docker --context default build -f docker/Dockerfile.base -t eccc-student-base:24.04 .
-sudo docker --context default build -f docker/Dockerfile -t eccc-student-env .
-sudo docker --context default image inspect --format '{{.Id}} {{.Size}} B' eccc-student-env
-sudo docker --context default image history --no-trunc --human=false --format '{{.Size}} {{.CreatedBy}}' eccc-student-env | sort -nr | head -3
-sudo ./infra/setup-egress.sh --dry-run
-sudo ./infra/setup-egress.sh --apply
-sudo ./infra/verify/run-all.sh
-cat infra/verify/RESULTS.md
+./infra/setup-storage.sh create --dev
+./infra/verify/storage-install.sh
+./infra/verify/storage-lab.sh provision
+npm test
 ```
 
-Verifică în al doilea preflight că Docker indică `/srv/educode/docker`, driverul `overlay2`, runtime implicit `runc` și intrarea `runsc`. XFS trebuie să raporteze contabilizarea și aplicarea cotelor active. Inspectează `sudo runsc flags` dacă instalarea nu confirmă opțiunea. Nu folosi alt runtime ca soluție de rezervă.
+Stiva obligatorie este loop nou sau LV dedicat → LUKS2 → XFS prjquota. Vechile opțiuni pentru formatarea unui dispozitiv primit pe linia de comandă au fost retrase. Nu monta vechea imagine XFS la rădăcina de date. Nu utiliza vechiul ajutor loop-io.sh pentru maparea nouă. Verificările de pornire separă deblocarea de serviciile Docker, containerd, egress, web, manager și verificator. La schimbarea depozitului, serviciile se opresc controlat și imaginile se reconstruiesc pe volumul verificat.
 
-### Ce modifică instalarea
-
-- `setup-gvisor.sh` folosește [depozitul APT oficial](https://gvisor.dev/docs/user_guide/install/), verifică opțiunea cu binarul instalat și înregistrează [`--overlay2=none`](https://gvisor.dev/docs/user_guide/filesystem/). Pachetul poate modifica automat configurarea Docker. Scriptul salvează configurația existentă înainte de instalare și înaintea înlocuirii fișierului.
-- `setup-storage.sh` creează implicit `/srv/educode.xfs`, fișier rar de 32 GiB. XFS folosește spațiu pentru metadate și datele efectiv scrise. `discard` permite recuperarea blocurilor pe un sistem compatibil. Un fișier rar poate depăși spațiul fizic disponibil. Verifică periodic `df -h /srv /srv/educode` și `sudo du -h /srv/educode.xfs`.
-- Configurarea adaugă o intrare în `/etc/fstab` și un fișier `/etc/systemd/system/docker.service.d/educode.conf`. Docker depinde de montarea XFS la pornire. Configurațiile existente care se modifică primesc copii `.bak.<timestamp>`. Scripturile combină cheile în `daemon.json` și validează rezultatul cu `dockerd --validate`.
-- [Docker Engine 29](https://docs.docker.com/engine/storage/containerd/) poate folosi depozitul containerd. Configurarea selectează explicit driverul clasic `overlay2` și `features.containerd-snapshotter=false`. [Cota Docker](https://docs.docker.com/reference/cli/docker/container/run/#set-storage-driver-options-per-container---storage-opt) cere XFS cu `pquota`, echivalent cu `prjquota`. Setarea cu același nume din runsc controlează separat persistența sistemului invitat.
-
-Repetarea configurării verifică sursa și refolosește XFS etichetat `EDUCODE`. O intrare diferită în fstab, altă montare sau un dispozitiv cu alt sistem de fișiere opresc operația. Dacă ajustarea daemonului eșuează, verifică `sudo journalctl -u docker -n 60` și copiile salvate. Pentru revenire, oprește Docker și activarea lui prin socket, restaurează configurațiile anterioare, inclusiv fișierul systemd și fstab. Înlătură doar cheile sau fișierele nou introduse dacă anterior lipseau. Rulează `sudo systemctl daemon-reload` și `sudo systemctl start docker`. Păstrează ambele depozite până verifici datele.
-
-## Ubuntu Server · sursa XFS
-
-Aceeași ordine, cu aceeași versiune a surselor. Ajustează `educode.env` și [plans.conf](plans.conf) înainte de configurare. Directoarele părinte trebuie să existe, să aparțină lui root, să nu permită scriere altor utilizatori și să nu conțină legături simbolice. Înlocuiește doar cele două comenzi `setup-storage.sh --dev`. Folosește o partiție sau un LV gol dedicat. Exemplul presupune că ai identificat deja volumul `/dev/vg0/educode` pe server.
-
-```bash
-lsblk -o NAME,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINTS
-device=/dev/vg0/educode
-sudo wipefs --no-act "$device"
-./infra/setup-storage.sh --prod --device "$device" --dry-run
-# Exclusiv la prima formatare. Verifică înainte calea, datele și copiile de siguranță.
-sudo ./infra/setup-storage.sh --prod --device "$device" --format-empty-device "$device" --apply
-```
-
-**Formatarea distruge datele.** Pentru un XFS EduCode deja pregătit folosește `sudo ./infra/setup-storage.sh --prod --device "$device" --apply`, fără confirmare de formatare. La prima creare, opțiunea lungă trebuie să repete exact dispozitivul. Scriptul refuză discuri întregi și volume cu semnături străine. Montarea de server folosește UUID. Dacă ai schimbat rădăcina sau imaginea, adaptează calea din comanda de diagnostic și eticheta imaginii finale.
+**Istoric, înainte de criptare.** La 16 decembrie 2026 pe Kubuntu, [10/10 teste de infrastructură au trecut](REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu). t02 și t08 au fost reluate cu DirectFS dezactivat. [Rezultatele pentru cote](REPORT-STAGE1.md#verificarea-cotelor-pe-laptop) trebuie reconfirmate pe LUKS2.
 
 ## Filtrarea traficului de ieșire · sarcina 05
 
-**Stare de laborator.** După [prima verificare cu filtru](REPORT-STAGE1.md#verificarea-filtrului-pe-laptop) cu 9/10, [retestarea pe Kubuntu](REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu) a confirmat 10/10. Probele IPv6 au indicat lipsa unei rute sau stive utilizabile. Persistența la repornirea Docker și a gazdei rămâne de verificat. Pentru utilizare sunt necesare un checkout de încredere, Docker Engine local, systemd, Python 3.10+, nftables cu suport JSON, iproute2 și `dig` (dnsutils). Pe o gazdă deja configurată verifică întâi `./infra/preflight.sh`. Dacă lipsesc utilitare, pregătește-le separat. Scriptul nu instalează pachete și nu pornește serviciul global nftables. Nu încărca un fișier care conține `flush ruleset`.
+**Stare de laborator.** După [prima verificare cu filtru](REPORT-STAGE1.md#verificarea-filtrului-pe-laptop) cu 9/10, [retestarea pe Kubuntu](REPORT-STAGE1.md#retestarea-filtrului-pe-kubuntu) a confirmat 10/10. Probele IPv6 au indicat lipsa unei rute sau stive utilizabile. Persistența la repornirea Docker și a gazdei rămâne de verificat. Pentru utilizare sunt necesare un checkout de încredere, Docker Engine local, systemd, Python 3.11+, nftables cu suport JSON, iproute2 și `dig` (dnsutils). Pe o gazdă deja configurată verifică întâi `./infra/preflight.sh`. Dacă lipsesc utilitare, pregătește-le separat. Scriptul nu instalează pachete și nu pornește serviciul global nftables. Nu încărca un fișier care conține `flush ruleset`.
 
 ### Actualizare și verificare pe laptop
 
 Oprește elevii prin `student-stop.sh` înainte de aplicare. Alte containere pot rămâne active. Verifică sursele din [egress.conf](egress.conf) și adresele DNS înainte de a continua. Prima comandă de simulare este și comportamentul fără argumente. Fără privilegii afișează șablonul, serviciul și căile. Cu sudo inventariază rețelele, citește rutele, interoghează DNS, afișează tranzacția concretă și rulează `nft --check`. În simulare, tokenul unei noi instalări e reprezentat prin zerouri. La aplicare se recitesc datele și se generează un token aleatoriu. DNS și rutele se pot schimba între comenzi.
 
-**Actualizare de la `1a9c822`.** Copia din `/etc/educode-egress` se actualizează separat de checkout. Fă mai întâi simularea neprivilegiată. Verifică prin `sudo docker --context default ps -q --filter label=educode.managed=true` că nu există elevi activi. Comanda trebuie să reușească și să nu afișeze niciun ID. Oprește prin `student-stop.sh` orice elev încă activ. Abia apoi rulează `sudo ./infra/setup-egress.sh --remove` o singură dată pentru instalarea anterioară și continuă cu simularea privilegiată de mai jos. Unitatea systemd a rămas identică. Versiunea nouă poate elimina instalarea anterioară. Nu porni elevi până la reaplicarea cu succes a filtrului.
+**Trecerea la 07.** Pentru vechea politică din /etc/educode-egress folosește [proba egress din procedura de transfer](../docs/DEPLOY-07.md). Politica activă este acum pe volumul criptat. Nu elimina manual tabelul sau legăturile.
 
 Rulează pe rând. Oprește-te la prima eroare și păstrează diagnosticul. Nu sunt necesare reconstrucția imaginii sau repornirea Docker. t05 și t10 necesită internet. t10 adaugă o secțiune la raport, iar suita completă îl înlocuiește. Salvează secțiunea înainte de a rula suita.
 
@@ -126,7 +60,7 @@ Revenirea nu cere acces la Docker sau DNS. **Un elev deja activ își pierde fil
 - Sursele **PLACEHOLDER** pentru Ubuntu amd64 sunt `archive.ubuntu.com` și `security.ubuntu.com` pe TCP 80/443. Pentru pip sunt `pypi.org` și `files.pythonhosted.org` pe TCP 443. Configurația acceptă cel mult 12 nume DNS distincte, scrise cu litere mici, fără wildcard, URL sau port. Sunt necesare ambele categorii. Alte arhitecturi pot necesita alte surse aprobate.
 - Serviciul cere răspunsuri A prin `dig` în ordinea resolverelor, reține prima rezolvare validă a fiecărui nume și respinge adresele de pachete nepublice sau locale. Înlocuiește împreună seturile de adrese după o rundă reușită. Așteaptă 45 s între runde. La eroare de actualizare, excepțiile existente expiră în cel mult 180 s de la ultima încărcare. La o pornire fără tabel excepțiile sunt inițial goale. Un răspuns DNS nou poate diferi de cel văzut de invitat, iar o rotație poate întrerupe o descărcare. Verifică din nou după actualizare.
 - Alegerea seturilor IP păstrează APT și pip nemodificate și evită un serviciu proxy accesibil din containere. **Controlul este pe IP și port.** Alte domenii de pe aceeași adresă CDN pot fi accesibile. Nu se verifică Host, SNI, URL, pachete individuale sau conținutul întrebărilor DNS. Resolverele aprobate pot răspunde și pentru alte nume. Rămân riscuri de tunelare DNS și de răspunsuri compromise. O restricție strictă la domenii necesită control suplimentar la nivel de aplicație. Nu acorda acces elevilor pe baza acestor probe.
-- La aplicare, scriptul refuză coliziuni și inventariază rețelele existente etichetate `educode.managed=true`. Creează privat `/etc/educode-egress/` cu ajutorul Python, unitatea și `policy.json`, plus legăturile `/etc/systemd/system/educode-egress.service` și `/etc/systemd/system/multi-user.target.wants/educode-egress.service`. O eroare în instalarea inițială declanșează revenirea. Repetarea cu aceeași configurație verifică instalarea și reîncarcă adresele. Pentru modificări de surse, DNS sau ajutor, oprește elevii, folosește `--remove` din versiunea instalată, apoi repetă simularea și aplicarea.
+- La aplicare, scriptul refuză coliziuni și inventariază rețelele existente etichetate `educode.managed=true`. Creează privat `/srv/educode/educode-egress/` cu ajutorul Python, unitatea și `policy.json`, plus legăturile `/etc/systemd/system/educode-egress.service` și `/etc/systemd/system/multi-user.target.wants/educode-egress.service`. O eroare în instalarea inițială declanșează revenirea. Repetarea cu aceeași configurație verifică instalarea și reîncarcă adresele. Pentru modificări de surse, DNS sau ajutor, oprește elevii, folosește `--remove` din versiunea instalată, apoi repetă simularea și aplicarea.
 - `student-create.sh` înscrie rețeaua nouă, iar `student-delete.sh` o retrage. Lista conține ID-uri de rețea, fără cod sursă sau nume de elevi. Fișierul de stare se înlocuiește atomic sub blocare. Serviciul sincronizează o actualizare întreruptă. Pornirea verifică serviciul, identitatea tabelului, amprenta regulilor, lista bridge-urilor și configurația DNS înainte și după start. O abatere depistată după pornire determină oprirea. JSON-ul păstrează formatul anterior. Oprirea și ștergerea rămân disponibile separat de autorizarea pornirii.
 - La boot, `ExecStartPre` restaurează regulile după serviciul nftables și înainte de Docker, fără a avea nevoie de Docker, de checkout sau de rezolvarea numelor. Serviciul independent rămâne pornit la restartul Docker. Nu porni manual containerele elevilor și nu activa repornirea lor automată. Un administrator care golește firewallul poate crea o fereastră fără protecție până la reverificare. După o astfel de intervenție oprește elevii și repetă verificările.
 
@@ -166,7 +100,7 @@ Folosește identificatori opaci care respectă `^[a-z0-9][a-z0-9_-]{0,31}$`. Val
 - `student-usage.sh --json` livrează o listă. Cu ID livrează un obiect cu `id`, `container_id`, `status`, `plan`, `initial_plan`, `home` și `sys`. Fiecare cotă conține `project_id`, `used_bytes`, `limit_bytes`, `used_inodes` și `limit_inodes`. Valorile provin din rapoartele numerice XFS pentru blocuri și inode. Erorile au cod nenul și câmpul `error`.
 - Directorul `students` este privat. Contorul `.next` pornește la 100000000, operațiile sunt serializate prin `flock` și ID-urile deja raportate sunt sărite. Proiectul sys trebuie să fie pozitiv și sub acest prag. Înainte și după pornire se verifică proiectele, moștenirea, montarea și limitele. O abatere după pornire determină oprirea containerului.
 - **Stările vechi fără cote de inode și ID sys blochează pornirea.** Nu există migrare automată. Oprirea și ștergerea explicită rămân disponibile. Folosește elevi fictivi noi pentru verificări.
-- Păstrarea datelor durează până la ștergerea explicită. După verificarea identității, `--yes` eliberează cota de inode sys înainte de eliminarea containerului și șterge ireversibil rețeaua, home, cotele home și metadatele administrate. Imaginea comună rămâne. Nu există ștergere garantată la nivelul blocurilor, politică de backup sau criptare în această etapă.
+- Păstrarea datelor durează până la ștergerea explicită. După verificarea identității, `--yes` eliberează cota de inode sys înainte de eliminarea containerului și șterge ireversibil rețeaua, home, cotele home și metadatele administrate. Imaginea comună rămâne. Ștergerea la nivelul blocurilor nu este garantată. Aplică retenția copiilor din sarcina 07.
 
 ## DNS în containerele runsc
 
@@ -191,4 +125,4 @@ Testele folosesc elevi temporari `zz-test-*`. Rulează pe un sistem fără alte 
 
 - t10 creează doi elevi după confirmarea filtrului, verifică fiecare direcție și repetă probele pentru primul elev după stop/start. Testează adresele gazdei din afara loopback, gateway-ul, LAN-ul prin gateway-ul IPv4 implicit, IP-ul vecinului, o adresă din bridge-ul Docker implicit, RFC1918, link-local, metadata, multicast, IPv6 public și ULA, `example.org`, DNS neaprobat pe TCP și UDP și alt port la resolverul aprobat. Cere timeout și creșterea contorului de refuz. Pentru vecin verifică exclusiv lanțul `protect_peers`, în ambele direcții și din nou după repornire. Pentru celelalte destinații verifică lanțul `student_out` separat. La eșec raportul indică etapa, proba și, în caz de timeout fără dovadă, valorile contorului înainte și după. Pentru IPv6 raportează separat lipsa stivei sau a unei rute. Rezolvarea DNS, actualizarea APT, instalarea pachetului `hello` și descărcarea fără cache a pachetului `idna==3.10` prin pip trebuie să reușească și să crească fiecare contorul categoriei sale. Contoarele sunt comune elevilor. Rulează fără alt trafic de elev. Curățarea reîncearcă ștergerea la eroare. La o întrerupere brutală sau un daemon indisponibil, verifică ID-urile de test rămase și folosește `student-delete.sh` cu ID-ul confirmat și `--yes`.
 
-Aceste verificări nu autorizează accesul elevilor. Repetă suita pe Ubuntu Server și verifică izolarea independent pe gazda țintă. Criptarea, validarea pe server și separarea serviciului Docker rămân de făcut. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).
+Aceste verificări nu autorizează accesul elevilor. Repetă suita pe Ubuntu Server și verifică izolarea independent pe gazda țintă. Rămân probele reale ale criptării și ale integrării cu managerul pe ambele gazde. Vezi [integrarea ulterioară](../docker/INTEGRARE.md).

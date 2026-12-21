@@ -2,11 +2,11 @@
 
 Din rădăcina unei clone Git pe Linux, instalează dependențele cu `npm ci`. Pentru verificarea obișnuită rulează **`npm test`**. Am verificat și o clonă cu o singură revizie, cu Node 22.22.1 și Python 3.14.4.
 
-Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, `dpkg-deb` și `apt-get`. Folosește un pachet local și simularea APT, fără instalare. Ai nevoie de un director temporar în care se pot executa scripturi. Prima instalare npm poate necesita internet și compilatoare pentru modulele native. Cu cache complet poți folosi `npm ci --offline --no-audit --no-fund`. Testele nu cer `.env`, baza de date a aplicației, porturi deschise, acces la internet, root, Docker, runsc sau nftables.
+Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, GNU tar, GnuPG 2.4 cu OCB, `dpkg-deb` și `apt-get`. Folosește un pachet local și simularea APT, fără instalare. Ai nevoie de un director temporar în care se pot executa scripturi. Prima instalare npm poate necesita internet și compilatoare pentru modulele native. Cu cache complet poți folosi `npm ci --offline --no-audit --no-fund`. Testele nu cer `.env`, baza de date a aplicației, porturi deschise, acces la internet, root, Docker, runsc sau nftables.
 
 | Comandă | Ce verifică |
 |---|---|
-| `npm test` | Indexul Git și 302 de cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
+| `npm test` | Indexul Git și 336 de cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
 | `npm run test:frontend` | Cele 3 regresii statice din `frontend/qa`, fără browser sau istoric Git |
 | `npm run test:sandbox` | 186 de cazuri, inclusiv managerul, cu gazda și Docker simulate |
 | `npm run test:loopback` | Separat, 38 de cazuri HTTP și WebSocket. Cere porturi efemere pe 127.0.0.1. SQLite este în memorie, iar e-mailul, OAuth și Docker sunt simulate |
@@ -22,7 +22,7 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, `dpkg-deb` și `apt-
 
 `npm run test:lab` fără confirmare refuză cu codul 2 și afișează cerințele. Folosește o gazdă Linux dedicată, fără elevi sau date reale, și o copie verificată a codului. Urmează [pregătirea infrastructurii](../infra/README.md) și [cerințele de izolare](SANDBOX-01.md). Sunt necesare Docker local cu overlay2, imaginea `eccc-student-env` cu `/educode-init`, runsc configurat pentru EduCode, cgroup v2, XFS inscriptibil pe LUKS cu cote de proiect active, systemd și filtrul nftables EduCode cu DNS, APT și pip permise.
 
-**Dacă verificarea LUKS refuză pornirea**, verifică unde se află datele. Pentru configurația implicită de laptop, `findmnt -M /srv/educode` arată montarea XFS, iar `findmnt -T /srv/educode.xfs` arată sistemul de fișiere care păstrează imaginea loop. Cotele XFS și criptarea sunt verificări independente. Dacă imaginea se află direct pe o partiție fără mapare LUKS, folosește un laborator pregătit cu stocare criptată. Refuzul are loc înainte de crearea conturilor temporare și lasă intact raportul precedent.
+**Stocare 07.** Cele 34 de cazuri din test_storage.py, test_volume.py și test_backup.py folosesc topologii simulate și directoare sintetice. GnuPG și GNU tar rulează efectiv fără privilegii. Folosește [instalarea 07](DEPLOY-07.md) înainte de probele cu Docker. XFS trebuie să se afle direct pe maparea LUKS2. Pe laptop, imaginea nouă conține LUKS2 și poate sta pe ext4 simplu. Probele cu privilegii storage-lab și restore-test rămân separate de npm test și t01–t11.
 
 Operatorul rulează **`./infra/verify/lab.sh --apply`** din rădăcina proiectului într-o sesiune root pe gazda pregătită. Echivalentul npm este `npm run test:lab -- --apply`. Probele consumă resurse până la limite și folosesc rețeaua. La eșec verifică raportul și eventualele resurse `zz-test-*` rămase.
 

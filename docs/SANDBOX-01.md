@@ -104,6 +104,6 @@ La refuz, păstrează doar liniile `FAIL t11`. Ele indică ciclul (`0/2` pentru 
 
 ## Instalarea verificatorului pentru testul integrat
 
-Urmează [instalarea serviciilor din sarcina 03](DEPLOY-03.md). Socketul verificatorului este rezervat grupului privat educode-manager. Procesul web nu aparține acestui grup. Înlocuiește configurațiile anterioare și repornește și socketul. Testul integrat cere LUKS inclusiv pentru suportul fișierului loop, indiferent de rezultatul t11. Nu migra implicit containerele vechi.
+Urmează [instalarea serviciilor din sarcina 03](DEPLOY-03.md). Socketul verificatorului este rezervat grupului privat educode-manager. Procesul web nu aparține acestui grup. Înlocuiește configurațiile anterioare și repornește și socketul. Testul integrat cere [XFS direct pe LUKS2](DEPLOY-07.md), inclusiv în cazul unui fișier loop, indiferent de rezultatul t11. Nu migra implicit containerele vechi.
 
 Pe Kubuntu și Ubuntu Server verifică deschiderea cu un cont sintetic, oprirea și repornirea, editarea, compilarea, Run, clangd și reatașarea terminalului. Verifică refuzul fără socketul de verificare, filtre sau cote și repetă probele de izolare după restartul gazdei. Măsoară durata pe hardware-ul țintă. Păstrează accesul comun blocat până la închiderea riscurilor P0.
