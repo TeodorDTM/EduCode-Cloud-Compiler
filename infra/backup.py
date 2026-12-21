@@ -35,9 +35,12 @@ def secret(*, confirm_new=False):
     # Refuse non-tty fallback, including plain echo when terminal control fails.
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
-        key = getpass.getpass("Parola copiilor, separată de parola LUKS (32–256 octeți): ").encode()
+        key = getpass.getpass("Parola de backup GPG, separată de LUKS și sudo (32–256 octeți): ").encode()
         with s.stage("backup_passphrase_length"):
-            require(32 <= len(key) <= 256 and not any(c in key for c in (0,10,13)))
+            if not (32 <= len(key) <= 256) or any(c in key for c in (0, 10, 13)):
+                print("Parola de backup trebuie să aibă 32–256 de octeți pe o singură linie, fără NUL. "
+                      "Verifică dacă ai introdus integral parola GPG salvată.", file=sys.stderr)
+                raise ValueError()
         if confirm_new:
             with s.stage("backup_passphrase_confirmation"):
                 require(hmac.compare_digest(key, getpass.getpass("Repetă parola copiilor: ").encode()))

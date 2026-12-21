@@ -105,6 +105,25 @@ class Backups(unittest.TestCase):
             self.assertTrue(b.secret() == self.key)
             self.assertEqual(prompt.call_count, 3)
 
+    def test_bad_input_explains_backup_requirement_without_echo(self):
+        value = self.key.decode()
+        for entered in ("", value[:31], value * 6, value + "\r", value + "\n", value + "\0"):
+            buf = StringIO()
+            with patch.object(b.getpass, "getpass", return_value=entered) as prompt, redirect_stderr(buf), \
+                    self.assertRaisesRegex(b.s.Failure, "^backup_passphrase_length$"):
+                b.secret(confirm_new=True)
+            self.assertEqual(prompt.call_count, 1)
+            self.assertIn("32–256", buf.getvalue())
+            self.assertIn("backup", buf.getvalue())
+            if entered:
+                self.assertTrue(entered not in buf.getvalue())
+
+    def test_accepts_exact_backup_input_limits_in_bytes(self):
+        for length in (32, 256):
+            value = secrets.token_hex(length // 2)
+            with patch.object(b.getpass, "getpass", return_value=value):
+                self.assertTrue(b.secret(confirm_new=True) == value.encode())
+
     def test_corrupt_manifest_or_untrusted_archive_path_rejected(self):
         for name in ("../escape", "/etc/passwd", "a/../b"):
             with self.assertRaises(ValueError):
