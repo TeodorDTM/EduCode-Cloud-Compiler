@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
@@ -223,13 +224,57 @@ def restore(root,name,key,student=None,*,test=False,platform=False):
             for scope,item in entries.items():
                 with tempfile.TemporaryDirectory(dir=temp) as scratch:
                     unpack(directory,Path(scratch),key,item,scope=="platform")
-            return
+            return entries
         require((platform and student is None) or (not platform and student and STUDENT.fullmatch(student)))
         scope = "platform" if platform else "home-"+student
         dest = recovery/(name+"-"+scope)
         require(scope in entries and not os.path.lexists(dest))
         unpack(directory,Path(temp),key,entries[scope],scope=="platform").rename(dest)
         return dest
+
+
+def export_set(root, outside, key):
+    """Re-test the published set on XFS. Only authenticated ciphertext crosses the mount."""
+    vault = root / "backups"
+    with s.stage("export_inventory"):
+        stamp = vault / "last-success"
+        require(s.private_file(stamp).st_size < 60)
+        name = stamp.read_text().strip()
+        require(SET.fullmatch(name))
+        directory = vault / name
+        dest = outside / ("export-" + name)
+        require(not os.path.lexists(dest) and stat.S_ISDIR(directory.lstat().st_mode))
+        headers = sorted(p for p in vault.iterdir() if re.fullmatch(r"header-[0-9]{8}T[0-9]{12}Z\.gpg", p.name))
+        require(headers)
+        header_file = headers[-1]
+        files = list(directory.iterdir())
+        for path in [header_file, *files]:
+            s.private_file(path)
+        require(all(re.fullmatch(r"(index|[0-9a-f]{32})\.gpg", f.name) for f in files))
+    with s.stage("export_restore"):
+        entries = restore(root, name, key, test=True)
+        require({f.name for f in files} == {"index.gpg", *(e["file"] for e in entries.values())})
+    with s.stage("export_header"), tempfile.TemporaryDirectory(dir=root / "recovery") as scratch:
+        work = Path(scratch)
+        crypt(work, key, header_file, work / "test", True)
+    with s.stage("export_copy"), tempfile.TemporaryDirectory(dir=outside) as temp:
+        staging = Path(temp) / "sealed"
+        staging.mkdir(mode=0o700)
+        (staging / name).mkdir(mode=0o700)
+        for source in [header_file, *files]:
+            target = staging / source.relative_to(vault)
+            with source.open("rb") as src, target.open("xb") as out:
+                os.fchmod(out.fileno(), 0o600)
+                shutil.copyfileobj(src, out, length=1 << 20)
+                out.flush()
+                os.fsync(out.fileno())
+            require(checksum(source) == checksum(target))
+        sync_directory(staging / name)
+        sync_directory(staging)
+        require(not os.path.lexists(dest))
+        staging.rename(dest)
+        sync_directory(outside)
+    return dest
 
 
 def tamper_test(root,key):

@@ -110,6 +110,41 @@ class Backups(unittest.TestCase):
             with self.assertRaises(ValueError):
                 b.safe_member(name)
 
+    def test_lab_export_only_verified_ciphertext_without_overwriting(self):
+        name = b.snapshot(self.root, self.key)
+        vault = self.root / "backups"
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (vault / "do-not-export").write_bytes(b"synthetic")
+        header = vault / ("header-" + b.now() + ".gpg")
+        b.crypt(self.root, self.key, vault / "do-not-export", header)
+        with patch.object(b.s, "private_file", side_effect=lambda path: path.lstat()):
+            result = b.export_set(self.root, outside, self.key)
+            self.assertEqual(result, outside / ("export-" + name))
+            self.assertEqual({p.name for p in result.iterdir()}, {name, header.name})
+            self.assertEqual(b.checksum(result / header.name), b.checksum(header))
+            self.assertEqual({p.name for p in (result/name).iterdir()}, {p.name for p in (vault/name).iterdir()})
+            for file in (result/name).iterdir():
+                self.assertEqual(file.suffix, ".gpg")
+                self.assertEqual(b.checksum(file), b.checksum(vault / name / file.name))
+            with self.assertRaises(ValueError):
+                b.export_set(self.root, outside, self.key)
+        self.assertEqual(list(outside.iterdir()), [result])
+
+    def test_lab_export_rejects_bad_key_and_unauthenticated_files(self):
+        name = b.snapshot(self.root, self.key)
+        vault = self.root / "backups"
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        header = vault / ("header-" + b.now() + ".gpg")
+        header.write_bytes(b"synthetic")
+        with patch.object(b.s, "private_file", side_effect=lambda path: path.lstat()):
+            for key in (self.key, secrets.token_urlsafe(32).encode()):
+                with self.assertRaises(ValueError):
+                    b.export_set(self.root, outside, key)
+            (vault / name / "extra.gpg").write_bytes(b"synthetic")
+            with self.assertRaises(ValueError):
+                b.export_set(self.root, outside, self.key)
+        self.assertEqual(list(outside.iterdir()), [])
+
     def test_no_key_files_in_index(self):
         result=subprocess.check_output(["git","ls-files","-z"],cwd=Path(__file__).resolve().parents[2])
         for path in result.split(b"\0"):

@@ -246,15 +246,31 @@ def backups():
         backup.main([verb,"--apply"])
 
 
+def export_backup():
+    # Emergency copy for the lab. Only ciphertext goes beside the loop image.
+    with v.locked(), s.stage("export_preflight"):
+        s.verify()
+        v.stopped()
+        require(s.pin()["kind"] == "loop")
+        outside = s.LOOP.parent
+        require(outside.stat().st_dev != s.ROOT.stat().st_dev)
+        for directory in (outside, s.ROOT / "backups", s.ROOT / "recovery"):
+            v.trusted(directory)
+            require(stat.S_IMODE(directory.stat().st_mode) == 0o700)
+        dest = backup.export_set(s.ROOT, outside, backup.secret())
+    s.audit("export", "ok")
+    print("PASS · export GPG verificat la", dest)
+
+
 if __name__ == "__main__":
     try:
         require(os.geteuid() == 0 and len(sys.argv) == 2)
         os.umask(0o077)
         {"plain":plain,"retire":retire,"provision":provision,"web":web,"grow":grow,"egress":egress,
          "lock":lock,"backup":backups,"diagnose-egress":diagnose_egress,
-         "check-unlock":check_unlock}[sys.argv[1]]()
+         "check-unlock":check_unlock,"export":export_backup}[sys.argv[1]]()
     except s.Failure as error:
-        s.audit("lab", "deny", error)
+        s.audit("export" if sys.argv[1:] == ["export"] else "lab", "deny", error)
         sys.exit("FAIL · proba de stocare")
     except Exception as error:
         sys.exit(f"FAIL · proba de stocare ({type(error).__name__})")

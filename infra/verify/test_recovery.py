@@ -217,6 +217,20 @@ class OnlineGrowth(unittest.TestCase):
         self.assertIn("--test-passphrase", self.run.call_args.args)
         self.main.assert_not_called()
 
+    def test_lab_export_requires_verified_mount_and_quiet_services(self):
+        with patch.object(self.lab.backup, "secret") as secret, \
+                patch.object(self.lab.backup, "export_set") as export, \
+                patch.object(v, "stopped") as stopped, redirect_stderr(StringIO()):
+            self.verify.side_effect = ValueError()
+            with self.assertRaises(ValueError):
+                self.lab.export_backup()
+            self.verify.side_effect = None
+            stopped.side_effect = ValueError()
+            with self.assertRaises(ValueError):
+                self.lab.export_backup()
+            secret.assert_not_called()
+            export.assert_not_called()
+
 
 class EgressCutover(unittest.TestCase):
     def setUp(self):

@@ -163,7 +163,7 @@ class Volume(unittest.TestCase):
     def test_legacy_probes_and_install_dry_run_only(self):
         for name,options in (("storage-install.sh",[""]),("restore-test.sh",[""]),
                             ("storage-lab.sh",["plain","retire","provision","web","egress","check-unlock",
-                                               "grow","backup","lock"])):
+                                               "grow","backup","export","lock"])):
             for action in options:
                 cmd=[INFRA/"verify"/name]+([action] if action else [])
                 p=subprocess.run(cmd,capture_output=True,timeout=4)

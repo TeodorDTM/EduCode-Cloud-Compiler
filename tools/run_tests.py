@@ -18,7 +18,7 @@ LEGACY = {f"tests/{name}.test.js" for name in (
 SUITES = {
     "infra": {"infra/verify/test_offline.py": 56},
     "storage": {"infra/verify/test_storage.py": 12, "infra/verify/test_volume.py": 15,
-                "infra/verify/test_backup.py": 10, "infra/verify/test_recovery.py": 23},
+                "infra/verify/test_backup.py": 12, "infra/verify/test_recovery.py": 24},
     "sandbox-host": {"infra/verify/test_sandbox_host.py": 33},
     "sandbox-node": {"tests/sandbox-verification.test.js": 106, "tests/sandbox-policy.test.js": 20},
     "manager": {"tests/manager.test.js": 15, "tests/manager-boundary.test.js": 3, "infra/verify/test_manager.py": 9},
