@@ -86,10 +86,19 @@ def members(ids):
     return ", ".join(f'"{name}"' for name in names)
 
 
+def protected_networks(policy):
+    # The old Docker store is offline. Keep its bridges subject to every
+    # restriction, but only current networks may pass active(..., ref).
+    current = policy["networks"]
+    legacy = policy.get("legacy_networks", [])
+    require(isinstance(current, list) and isinstance(legacy, list), "Liste de rețele invalide.")
+    return current + legacy
+
+
 def validate(policy):
     require(re.fullmatch("[0-9a-f]{32}", policy["token"]), "Identitate egress invalidă.")
     checked_dns(policy["dns"])
-    members(policy["networks"])
+    members(protected_networks(policy))
     mirrors = policy["sources"]
     require(mirrors == sources("\n".join(f"{key} {host}" for key in mirrors for host in mirrors[key])),
             "Surse instalate invalide.")
@@ -97,7 +106,7 @@ def validate(policy):
 
 def rules(policy):
     validate(policy)
-    bridges = members(policy["networks"])
+    bridges = members(protected_networks(policy))
     elements = "elements = { " + bridges + " }; " if bridges else ""
     blocked = ", ".join(map(str, BLOCKED))
     # No global default drop, source-IP selector or early established-flow exemption.
@@ -261,14 +270,15 @@ def verify(policy, *, sync=False):
     require(peer.get("hook") == "prerouting" and peer.get("prio") == PEER_PRIORITY,
             "Lipsește filtrul timpuriu între elevi. Reinstalează politica egress cu elevii opriți.")
     require(set(values(rows, "resolvers")) <= set(policy["dns"]), "Resolver neaprobat în nft.")
-    expected = sorted(map(bridge_name, policy["networks"]))
+    protected = protected_networks(policy)
+    expected = sorted(map(bridge_name, protected))
     if sorted(values(rows, "students")) != expected:
         # A crash can separate durable intent from the kernel transaction.
         # Only the service and lifecycle updates reconcile it. Start is read-only.
         require(sync, "Lista bridge-urilor nft s-a modificat.")
         batch = f"flush set {TABLE} students\n"
         if expected:
-            batch += f"add element {TABLE} students {{ {members(policy['networks'])} }}\n"
+            batch += f"add element {TABLE} students {{ {members(protected)} }}\n"
         nft(batch)
         return verify(policy)
     return rows

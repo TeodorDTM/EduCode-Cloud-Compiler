@@ -19,6 +19,9 @@ import storage as s
 import volume as v
 from storage import require
 
+INTERFACES = Path("/sys/class/net")
+INSTALLED_EGRESS = Path("/opt/educode/infra/egress.py")
+
 
 def plain():
     device = s.block(s.ROOT)
@@ -56,29 +59,85 @@ def retire():
     print("PASS · imaginea veche păstrată, intrarea fstab dezactivată")
 
 
-def egress():
-    # Relocate the already verified empty Task 05 installation. No rule deletion.
-    with v.locked():
+def egress_source():
+    with s.stage("egress_services"):
         v.stopped()
-        s.verify()
-        old = Path("/etc/educode-egress")
-        if not os.path.lexists(fw.BASE):
+    s.verify()
+    old = Path("/etc/educode-egress")
+    moved = os.path.lexists(fw.BASE)
+    if moved:
+        with s.stage("egress_new_links"):
+            setup.check_links()
+        with s.stage("egress_new_policy"):
+            policy = setup.current()
+    else:
+        with s.stage("egress_links"):
             require(setup.SERVICE.readlink() == old/fw.UNIT and setup.WANTED.readlink() == setup.SERVICE)
+        with s.stage("egress_active"):
             require(s.query("systemctl","show",fw.UNIT,"-p","ActiveState","--value") == "inactive")
+        with s.stage("egress_policy"):
             policy = fw.load(old)
-            require(not policy["networks"])
+    with s.stage("egress_networks"):
+        require(moved or "legacy_networks" not in policy)
+        fw.members(fw.protected_networks(policy))
+        require(not moved or policy["networks"] == [])
+    with s.stage("egress_table_missing"):
+        require(fw.table_exists())
+    with s.stage("egress_rules"):
+        fw.verify(policy)
+    if not moved and policy["networks"]:
+        # A retired Docker store may still own stopped networks. Preserve
+        # the kernel set exactly without authorizing any legacy endpoint.
+        with s.stage("egress_new_root"):
+            s.service_paths()
+            for name in ("students", "docker", "containerd"):
+                require(not any((s.ROOT / name).iterdir()))
+        with s.stage("egress_bridge"):
+            present = {path.name for path in INTERFACES.iterdir()}
+            for ref in policy["networks"]:
+                name = fw.bridge_name(ref)
+                if name in present:
+                    bridge = INTERFACES / name
+                    require((bridge / "bridge").is_dir() and not any((bridge / "brif").iterdir()))
+        with s.stage("egress_protection"):
+            policy = dict(policy, legacy_networks=policy["networks"], networks=[])
             fw.verify(policy)
-            v.confirm("MOVE EGRESS")
+    return policy, moved
+
+
+def diagnose_egress():
+    policy, moved = egress_source()
+    if policy.get("legacy_networks"):
+        print("DIAG · bridge-uri vechi protejate separat:", len(policy["legacy_networks"]))
+    print("PASS · egress verificat pe LUKS2" if moved else "PASS · politica veche poate fi transferată")
+
+
+def egress():
+    # Move the verified policy without deleting rules or clearing any bridge.
+    with v.locked():
+        policy, moved = egress_source()
+        with s.stage("egress_version"):
+            expected = (HERE.parent / "egress.py").read_bytes()
+            require(stat.S_ISREG(INSTALLED_EGRESS.lstat().st_mode) and INSTALLED_EGRESS.read_bytes() == expected)
+        if not moved:
+            count = len(policy.get("legacy_networks", []))
+            v.confirm(f"MOVE EGRESS KEEP {count}" if count else "MOVE EGRESS")
+            with s.stage("egress_recheck"):
+                require(egress_source() == (policy, False))
             setup.stage(policy)
             with tempfile.TemporaryDirectory(dir=setup.SYSTEM) as temp:
                 link = Path(temp)/fw.UNIT
                 link.symlink_to(fw.BASE/fw.UNIT)
                 link.replace(setup.SERVICE)
-        setup.check_links()
-        policy = setup.current()
-        v.run("systemctl","daemon-reload")
-        v.run("systemctl","start",fw.UNIT)
-        fw.verify(policy)
+        with s.stage("egress_install"):
+            setup.check_links()
+            require(policy == setup.current() and (fw.BASE / "egress.py").read_bytes() == expected)
+        with s.stage("egress_start"):
+            v.run("systemctl","daemon-reload")
+            v.run("systemctl","start",fw.UNIT)
+            v.run("systemctl","is-active","--quiet",fw.UNIT)
+        with s.stage("egress_verify"):
+            fw.verify(policy)
     print("PASS · politică egress pe LUKS2, reguli active")
 
 
@@ -160,6 +219,9 @@ if __name__ == "__main__":
         require(os.geteuid() == 0 and len(sys.argv) == 2)
         os.umask(0o077)
         {"plain":plain,"retire":retire,"provision":provision,"web":web,"grow":grow,"egress":egress,
-         "lock":lock,"backup":backups}[sys.argv[1]]()
+         "lock":lock,"backup":backups,"diagnose-egress":diagnose_egress}[sys.argv[1]]()
+    except s.Failure as error:
+        s.audit("lab", "deny", error)
+        sys.exit("FAIL · proba de stocare")
     except Exception as error:
         sys.exit(f"FAIL · proba de stocare ({type(error).__name__})")

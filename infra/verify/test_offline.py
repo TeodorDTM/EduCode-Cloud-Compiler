@@ -767,6 +767,43 @@ class EgressPolicy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fw.verify(policy)
 
+    def test_quarantined_bridges_protected_but_never_authorized(self):
+        previous = fake_policy()
+        rows = fake_table(previous)
+        previous["signature"] = fw.signature(rows)
+        policy = dict(previous, networks=[], legacy_networks=previous["networks"])
+        ref, = previous["networks"]
+        self.assertEqual(fw.rules(previous), fw.rules(policy))
+        with patch.object(fw, "inspect_table", return_value=rows), \
+                patch.object(fw, "locked", return_value=nullcontext(policy)), \
+                patch.object(fw.os.path, "lexists", return_value=True), patch.object(fw, "run") as run:
+            fw.verify(policy)
+            with self.assertRaises(ValueError):
+                fw.active(policy["dns"], ref)
+            run.assert_not_called()
+            rows[2]["set"]["elem"] = []
+            with self.assertRaises(ValueError):
+                fw.verify(policy)
+        for legacy in (ref, [ref, ref], ["invalid"], [ref[:12] + "a" * 52]):
+            with self.assertRaises(ValueError):
+                fw.validate(dict(previous, legacy_networks=legacy))
+
+    def test_sync_includes_old_bridges_after_add_and_remove(self):
+        policy = dict(fake_policy(), legacy_networks=["a" * 64])
+        rows = fake_table(policy)
+        policy["signature"] = fw.signature(rows)
+        def apply(batch):
+            rows[2]["set"]["elem"] = list(map(fw.bridge_name, policy["networks"] + policy["legacy_networks"]))
+        with patch.object(fw, "locked", side_effect=lambda: nullcontext(policy)), \
+                patch.object(fw, "table_exists", return_value=True), patch.object(fw, "inspect_table", return_value=rows), \
+                patch.object(fw, "save", side_effect=policy.update), patch.object(fw, "nft", side_effect=apply) as nft:
+            for add in (True, False):
+                fw.membership("c" * 64, add)
+                self.assertIn("br-aaaaaaaaaaaa", nft.call_args.args[0])
+                self.assertIn("br-bbbbbbbbbbbb", nft.call_args.args[0])
+                self.assertEqual("br-cccccccccccc" in nft.call_args.args[0], add)
+                fw.verify(policy)
+
     def test_membership_and_interrupted_update(self):
         policy = fake_policy()
         ref = "c" * 64
