@@ -3,6 +3,7 @@ import argparse
 import datetime
 import getpass
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -29,12 +30,16 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
 
-def secret():
+def secret(*, confirm_new=False):
     # Refuse non-tty fallback, including plain echo when terminal control fails.
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
-        key = getpass.getpass("Cheia independentă a copiilor: ").encode()
-    require(32 <= len(key) <= 256 and not any(c in key for c in (0,10,13)))
+        key = getpass.getpass("Parola copiilor, separată de parola LUKS (32–256 octeți): ").encode()
+        with s.stage("backup_passphrase_length"):
+            require(32 <= len(key) <= 256 and not any(c in key for c in (0,10,13)))
+        if confirm_new:
+            with s.stage("backup_passphrase_confirmation"):
+                require(hmac.compare_digest(key, getpass.getpass("Repetă parola copiilor: ").encode()))
     return key
 
 
@@ -309,17 +314,17 @@ def main(argv):
             elif action == "tamper":
                 tamper_test(root,secrets.token_urlsafe(32).encode())
             elif action == "header":
-                header(root,raw,secret())
+                header(root,raw,secret(confirm_new=True))
             elif action == "backup":
                 stopped()
                 require(not any(root in p.parents for p,*_ in s.mounts("1")))
-                snapshot(root,secret())
+                snapshot(root,secret(confirm_new=True))
             else:
                 name = args.set or (root/"backups/last-success").read_text().strip()
                 require(action == "restore" or not (args.student or args.platform))
                 restore(root,name,secret(),args.student,test=action=="restore-test",platform=args.platform)
-    except Exception:
-        s.audit(action,"deny")
+    except Exception as error:
+        s.audit(action,"deny",error)
         sys.exit("Copie sau restaurare neconfirmată.")
     s.audit(action,"ok")
     print("PASS ·", action)

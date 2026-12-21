@@ -88,6 +88,23 @@ class Backups(unittest.TestCase):
             for op in ("backup","header","prune","restore-test","tamper"):
                 b.main([op])
 
+    def test_backup_creation_rejects_mistyped_confirmation_without_echo(self):
+        first = self.key.decode()
+        second = secrets.token_urlsafe(32)
+        buf = StringIO()
+        with patch.object(b.getpass, "getpass", side_effect=[first, second]), redirect_stderr(buf), \
+                self.assertRaises(ValueError) as failure:
+            b.secret(confirm_new=True)
+        for value in (first, second):
+            self.assertTrue(value not in str(failure.exception) + buf.getvalue())
+
+    def test_confirm_only_for_creation(self):
+        with patch.object(b.getpass, "getpass", return_value=self.key.decode()) as prompt:
+            self.assertTrue(b.secret(confirm_new=True) == self.key)
+            self.assertEqual(prompt.call_count, 2)
+            self.assertTrue(b.secret() == self.key)
+            self.assertEqual(prompt.call_count, 3)
+
     def test_corrupt_manifest_or_untrusted_archive_path_rejected(self):
         for name in ("../escape", "/etc/passwd", "a/../b"):
             with self.assertRaises(ValueError):
