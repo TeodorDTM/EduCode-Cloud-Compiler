@@ -6,8 +6,8 @@ unset EDUCODE_DATA_ROOT EDUCODE_LOOP_FILE
 source "$verify/../educode.env"
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 case ${1:-} in
-    plain|retire|provision|egress|grow|backup|lock) ;;
-    *) echo "Utilizare: $0 plain|retire|provision|egress|grow|backup|lock [--dry-run|--apply]" >&2; exit 2 ;;
+    plain|retire|provision|web|egress|grow|backup|lock) ;;
+    *) echo "Utilizare: $0 plain|retire|provision|web|egress|grow|backup|lock [--dry-run|--apply]" >&2; exit 2 ;;
 esac
 if [[ $# == 1 || ( $# == 2 && $2 == --dry-run ) ]]; then
     echo "Simulare · $1 · numai pe gazda dedicată de laborator."

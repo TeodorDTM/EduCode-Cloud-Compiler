@@ -14,7 +14,7 @@ User=educode-web
 Group=educode-web
 WorkingDirectory=/opt/educode
 Environment=NODE_ENV=production
-EnvironmentFile=/etc/educode/web.env
+EnvironmentFile=/srv/educode/private/web.env
 UnsetEnvironment=NODE_OPTIONS NODE_PATH DOCKER_HOST DOCKER_CONFIG DOCKER_CONTEXT DOCKER_CERT_PATH DOCKER_TLS_VERIFY SSH_AUTH_SOCK
 ExecStart=/usr/bin/node /opt/educode/backend/server.js
 UMask=0077

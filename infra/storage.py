@@ -204,7 +204,7 @@ def service_paths():
     require(config.get("data-root") == str(ROOT/"docker") and config.get("storage-driver") == "overlay2"
             and config["features"].get("containerd-snapshotter") is False
             and not config.get("live-restore", False))
-    for name in ("students", "web", "containerd", "docker", "runtime-tmp", "backups", "recovery"):
+    for name in ("students", "private", "web", "containerd", "docker", "runtime-tmp", "backups", "recovery"):
         path = ROOT / name
         info = path.lstat()
         owner = pwd.getpwnam("educode-web").pw_uid if name == "web" else 0

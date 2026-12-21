@@ -88,7 +88,9 @@ class Volume(unittest.TestCase):
             for item in ("Requisite=srv-educode.mount","After=srv-educode.mount",
                          "AssertPathIsMountPoint=/srv/educode","ExecStartPre=+","storage.py","LimitCORE=0"):
                 self.assertIn(item,unit)
-        self.assertNotIn("ReadWritePaths=/opt/educode/data",(INFRA/"educode-web.service").read_text())
+        web = (INFRA/"educode-web.service").read_text()
+        self.assertNotIn("ReadWritePaths=/opt/educode/data", web)
+        self.assertIn("EnvironmentFile=/srv/educode/private/web.env", web)
 
     def test_loop_grows_before_mapping_and_filesystem(self):
         self.path.write_bytes(b"synthetic")
@@ -142,7 +144,7 @@ class Volume(unittest.TestCase):
 
     def test_legacy_probes_and_install_dry_run_only(self):
         for name,options in (("storage-install.sh",[""]),("restore-test.sh",[""]),
-                            ("storage-lab.sh",["plain","retire","provision","egress","grow","backup","lock"])):
+                            ("storage-lab.sh",["plain","retire","provision","web","egress","grow","backup","lock"])):
             for action in options:
                 cmd=[INFRA/"verify"/name]+([action] if action else [])
                 p=subprocess.run(cmd,capture_output=True,timeout=4)

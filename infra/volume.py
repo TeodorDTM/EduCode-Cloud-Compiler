@@ -136,7 +136,7 @@ def layout():
     root = s.ROOT
     trusted(root)
     root.chmod(0o711)
-    for name in ("students", "docker", "containerd", "backups", "recovery", "runtime-tmp", "web"):
+    for name in ("students", "private", "docker", "containerd", "backups", "recovery", "runtime-tmp", "web"):
         path = root / name
         if not os.path.lexists(path):
             path.mkdir(mode=0o700)

@@ -2,6 +2,7 @@
 import datetime
 import os
 from pathlib import Path
+import secrets
 import shutil
 import stat
 import subprocess
@@ -88,6 +89,19 @@ def provision():
     print("PASS · loop EduCode, LUKS2 activ, aes-xts-plain64, XFS prjquota")
 
 
+def web():
+    with v.locked():
+        v.stopped()
+        s.verify()
+        dest = s.ROOT/"private/web.env"
+        v.trusted(dest.parent)
+        if not os.path.lexists(dest):
+            with dest.open("x") as f:
+                f.write("APP_URL=https://localhost\nJWT_SECRET=" + secrets.token_hex(32) + "\n")
+        s.private_file(dest)
+    print("PASS · configurație privată pe volumul criptat")
+
+
 def grow():
     s.verify()
     require(s.pin()["kind"] == "loop")
@@ -145,7 +159,7 @@ if __name__ == "__main__":
     try:
         require(os.geteuid() == 0 and len(sys.argv) == 2)
         os.umask(0o077)
-        {"plain":plain,"retire":retire,"provision":provision,"grow":grow,"egress":egress,
+        {"plain":plain,"retire":retire,"provision":provision,"web":web,"grow":grow,"egress":egress,
          "lock":lock,"backup":backups}[sys.argv[1]]()
     except Exception as error:
         sys.exit(f"FAIL · proba de stocare ({type(error).__name__})")
