@@ -80,14 +80,22 @@ def blank(node, kind):
     require(not any((s.SYS / number / "holders").iterdir()))
 
 
-def attach():
-    s.loop_identity()
-    current = s.query("losetup", "-ln", "-O", "NAME", "-j", s.LOOP)
-    path = current or s.query("losetup", "--find", "--show", "--nooverlap", "--direct-io=on", s.LOOP)
+def attach(loop_file=None):
+    backing = s.LOOP if loop_file is None else loop_file
+    s.loop_identity(backing)
+    current = s.query("losetup", "-ln", "-O", "NAME", "-j", backing)
+    path = current or s.query("losetup", "--find", "--show", "--nooverlap", "--direct-io=on", backing)
     require(re.fullmatch(r"/dev/loop[0-9]+", path))
     node = Path(path)
-    s.check_loop(node)
+    s.check_loop(node, backing)
     return node
+
+
+def format_luks(raw, record):
+    run("cryptsetup", "luksFormat", "--type", "luks2", "--uuid", record["uuid"],
+        "--cipher", s.CIPHER, "--key-size", "512", "--sector-size", "512", "--offset", "32768",
+        "--pbkdf", "argon2id", "--pbkdf-memory", "262144", "--pbkdf-parallel", "2",
+        "--iter-time", "2000", "--verify-passphrase", raw, prompt=True)
 
 
 def create(kind, size):
@@ -111,10 +119,7 @@ def create(kind, size):
         raw = attach()
     blank(raw, "lvm" if kind == "lv" else "loop")
     record = dict(kind=kind, uuid=str(uuid.uuid4()))
-    run("cryptsetup", "luksFormat", "--type", "luks2", "--uuid", record["uuid"],
-        "--cipher", s.CIPHER, "--key-size", "512", "--sector-size", "512", "--offset", "32768",
-        "--pbkdf", "argon2id", "--pbkdf-memory", "262144", "--pbkdf-parallel", "2",
-        "--iter-time", "2000", "--verify-passphrase", raw, prompt=True)
+    format_luks(raw, record)
     unlock(raw, record)
     with s.stage("xfs_blank"):
         blank(s.MAPPER, "crypt")

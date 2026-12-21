@@ -80,8 +80,8 @@ def private_file(path):
     return meta
 
 
-def loop_identity():
-    meta = private_file(LOOP)
+def loop_identity(loop_file=None):
+    meta = private_file(LOOP if loop_file is None else loop_file)
     return meta.st_ino, devnum(meta.st_dev)
 
 
@@ -128,8 +128,8 @@ def no_spill():
     require((PROC / "sys/kernel/core_pattern").read_text().strip() == "|/bin/false")
 
 
-def check_loop(raw):
-    inode, dev = loop_identity()
+def check_loop(raw, loop_file=None):
+    inode, dev = loop_identity(loop_file)
     require(query("losetup", "-ln", "-O", "BACK-INO,BACK-MAJ:MIN", raw).split() == [str(inode), dev])
 
 
@@ -138,11 +138,12 @@ def check_header(raw, expected):
     require(query("cryptsetup", "luksUUID", raw) == expected)
 
 
-def status(raw, kind, size, mounted):
+def status(raw, kind, size, mounted, *, name=NAME, loop_file=None):
     # C locale. Reject extra lines, missing fields, duplicates and extra flags.
-    lines = query("cryptsetup", "status", NAME).splitlines()
-    heading = f"{MAPPER} is active" + (" and is in use." if mounted else ".")
-    if not mounted and lines and lines[0] == f"{MAPPER} is active and is in use.":
+    mapper = MAPPER if name == NAME else Path("/dev/mapper") / name
+    lines = query("cryptsetup", "status", name).splitlines()
+    heading = f"{mapper} is active" + (" and is in use." if mounted else ".")
+    if not mounted and lines and lines[0] == f"{mapper} is active and is in use.":
         raise Failure("mapper_busy")
     require(lines and lines[0] == heading)
     values = {}
@@ -159,7 +160,7 @@ def status(raw, kind, size, mounted):
             require(values.pop(name) in (f"{count} sectors", f"{count} [512-byte units] ({count*512} [bytes])"))
     with stage("status_loop"):
         if kind == "loop":
-            require(values.pop("loop") == str(LOOP))
+            require(values.pop("loop") == str(LOOP if loop_file is None else loop_file))
     with stage("status_device"):
         device = Path(values.pop("device"))
         require((device == raw or (kind == "lv" and device in (LV, Path("/dev/mapper/educode_vg-educode_data"))))
@@ -168,12 +169,14 @@ def status(raw, kind, size, mounted):
         require(values == {"type": "LUKS2", "cipher": CIPHER, "mode": "read/write"})
 
 
-def mapping(device, record, *, mounted=True):
+def mapping(device, record, *, mounted=True, name=NAME, loop_file=None):
+    mapper = MAPPER if name == NAME else Path("/dev/mapper") / name
+    backing = LOOP if loop_file is None else loop_file
     with stage("mapper_identity"):
-        require(device == SYS / node_id(MAPPER))
+        require(device == SYS / node_id(mapper))
         dm = device / "dm"
-        expected = "CRYPT-LUKS2-" + record["uuid"].replace("-", "") + "-" + NAME
-        require((dm / "suspended").read_text().strip() == "0" and (dm / "name").read_text().strip() == NAME
+        expected = "CRYPT-LUKS2-" + record["uuid"].replace("-", "") + "-" + name
+        require((dm / "suspended").read_text().strip() == "0" and (dm / "name").read_text().strip() == name
                 and (dm / "uuid").read_text().strip() == expected)
     with stage("mapper_slave"):
         slave, = (device / "slaves").iterdir()
@@ -183,9 +186,9 @@ def mapping(device, record, *, mounted=True):
         if record["kind"] == "loop":
             loop = slave / "loop"
             require(re.fullmatch(r"loop[0-9]+", slave.name)
-                    and (loop / "backing_file").read_text().rstrip("\n") == str(LOOP)
+                    and (loop / "backing_file").read_text().rstrip("\n") == str(backing)
                     and all((loop / attr).read_text().strip() == "0" for attr in ("offset", "sizelimit")))
-            check_loop(raw)
+            check_loop(raw, backing)
         else:
             require(record["kind"] == "lv" and re.fullmatch(r"dm-[0-9]+", slave.name)
                     and node_id(raw) == node_id(LV)
@@ -194,9 +197,9 @@ def mapping(device, record, *, mounted=True):
     with stage("dm_target"):
         count = (device / "size").read_text().strip()
         require(re.fullmatch("[1-9][0-9]{0,18}", count)
-                and query("dmsetup", "status", "--noflush", NAME).split() == ["0", count, "crypt"])
+                and query("dmsetup", "status", "--noflush", name).split() == ["0", count, "crypt"])
     with stage("cryptsetup_status"):
-        status(raw, record["kind"], int(count), mounted)
+        status(raw, record["kind"], int(count), mounted, name=name, loop_file=backing)
     with stage("luks_header"):
         check_header(raw, record["uuid"])
     with stage("mapper_recheck"):
@@ -204,11 +207,13 @@ def mapping(device, record, *, mounted=True):
     return raw
 
 
-def project_quotas(number):
-    lines = query("xfs_quota", "-x", "-c", "state -p", ROOT).split("\n")
+def project_quotas(number, *, root=None, mapper=None):
+    root = ROOT if root is None else root
+    mapper = MAPPER if mapper is None else mapper
+    lines = query("xfs_quota", "-x", "-c", "state -p", root).split("\n")
     require(len(lines) in (3, 4, 10))
-    proof = re.fullmatch(r"Project quota state on " + re.escape(str(ROOT)) +
-                         r" \((/dev/mapper/educode-data|/dev/dm-[0-9]+)\)", lines[0])
+    proof = re.fullmatch(r"Project quota state on " + re.escape(str(root)) +
+                         r" \((" + re.escape(str(mapper)) + r"|/dev/dm-[0-9]+)\)", lines[0])
     require(proof and node_id(Path(proof.group(1))) == number)
     require(re.fullmatch(r"[ \t]*Accounting:[ \t]+ON", lines[1])
             and re.fullmatch(r"[ \t]*Enforcement:[ \t]+ON", lines[2]))
