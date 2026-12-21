@@ -6,9 +6,9 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, GNU tar, GnuPG 2.4 c
 
 | Comandă | Ce verifică |
 |---|---|
-| `npm test` | Indexul Git și 385 de cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
+| `npm test` | Indexul Git și 417 cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
 | `npm run test:frontend` | Cele 3 regresii statice din `frontend/qa`, fără browser sau istoric Git |
-| `npm run test:sandbox` | 186 de cazuri, inclusiv managerul, cu gazda și Docker simulate |
+| `npm run test:sandbox` | 200 de cazuri, inclusiv managerul, cu gazda și Docker simulate |
 | `npm run test:loopback` | Separat, 38 de cazuri HTTP și WebSocket. Cere porturi efemere pe 127.0.0.1. SQLite este în memorie, iar e-mailul, OAuth și Docker sunt simulate |
 | `npm run check:repo` | Verifică numele căilor și tipare de chei sau tokenuri în conținutul din index, inclusiv după `git add -f`. Afișează doar căile |
 
@@ -17,6 +17,10 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, GNU tar, GnuPG 2.4 c
 ## Manager · sarcina 03
 
 `npm run build:manager` compilează extensia Linux SO_PEERCRED cu cc și antetele Node. Testele offline nu o încarcă. Cele 28 de cazuri noi sunt în `tests/manager.test.js` (15), `tests/manager-boundary.test.js` (3), `infra/verify/test_manager.py` (9) și `infra/verify/test_sandbox_host.py` (+1). Simulează inclusiv conexiunile via fluxuri în memorie, API-ul Engine și acreditările procesului. [Probele separate de instalare](DEPLOY-03.md) folosesc systemd și Docker reale și cer operatorului o gazdă izolată. Nu fac parte din `test:lab`.
+
+## Izolarea UID 0 · sarcina 04
+
+Cele 32 de regresii noi acoperă conținutul și recuperarea (18), administrarea (7) și simularea probelor de laborator (7). Testele folosesc directoare temporare pe Linux cu suport pentru atribute user, FIFO și hardlinkuri. Tipurile de dispozitive și socketul sunt simulate offline. [Validarea 04](VALIDATION-04.md) folosește un socket Unix real într-un cont sintetic oprit. Nu pornește din npm test.
 
 ## Laborator · numai operatorul
 
