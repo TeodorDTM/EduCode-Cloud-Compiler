@@ -161,18 +161,37 @@ def web():
     print("PASS · configurație privată pe volumul criptat")
 
 
+def growth_state():
+    # The lab always provisions 32 GiB. Never turn a retry into a larger
+    # request. LUKS2 uses the 32768-sector offset verified by storage.status.
+    raw = s.verify()
+    with s.stage("grow_geometry"):
+        require(s.pin()["kind"] == "loop")
+        initial, target = 32 << 30, 33 << 30
+        header = 32768 * 512
+        size = s.private_file(s.LOOP).st_size
+        loop = s.query("blockdev", "--getsize64", raw)
+        mapped = s.query("blockdev", "--getsize64", s.MAPPER)
+        require(size in (initial, target) and loop in (str(initial), str(target))
+                and mapped in (str(initial - header), str(target - header)))
+        total = shutil.disk_usage(s.ROOT).total
+        require(0 < total <= int(mapped) <= int(loop) - header <= size - header)
+        return total, total > initial
+
+
 def grow():
-    s.verify()
-    require(s.pin()["kind"] == "loop")
+    total, complete = growth_state()
     lab = checks.Lab()
     try:
         row = lab.create()
         sid, cid = row["id"],row["container_id"]
         before = checks.inspect(cid)["State"]["StartedAt"]
-        total = shutil.disk_usage(s.ROOT).total
-        target = s.LOOP.stat().st_size // (1 << 30) + 1
-        v.main(["grow","--size-gib",str(target),"--apply"])
-        require(shutil.disk_usage(s.ROOT).total > total)
+        if not complete:
+            print("Țintă fixă 33 GiB · la cererea cryptsetup introdu parola volumului LUKS.", flush=True)
+            v.main(["grow", "--size-gib", "33", "--apply"])
+        current, ready = growth_state()
+        with s.stage("grow_xfs_size"):
+            require(ready and (current == total if complete else current > total))
         after = checks.student("set-plan",sid,"plus")
         for field in ("limit_bytes","limit_inodes"):
             require(after["home"][field] > row["home"][field] and after["sys"][field] == row["sys"][field])
@@ -180,10 +199,23 @@ def grow():
         checks.healthy(cid)
     finally:
         require(lab.clean())
-    print("PASS · XFS extins online, cote mărite fără repornire, sys păstrat")
+    result = "XFS deja extins" if complete else "XFS extins online"
+    print(f"PASS · {result}, cote mărite fără repornire, sys păstrat")
+
+
+def check_unlock():
+    with v.locked():
+        raw = s.verify()
+        print("Verificare fără închidere · introdu parola volumului LUKS.", flush=True)
+        with s.stage("luks_passphrase"):
+            v.run("cryptsetup", "open", "--type", "luks2", "--test-passphrase", "--tries", "1",
+                  raw, prompt=True)
+        require(s.verify() == raw)
+    print("PASS · parola LUKS verificată, volumul rămâne deschis")
 
 
 def lock():
+    check_unlock()
     # A missing drop-in could let a root daemon populate the unmounted directory.
     for daemon in ("docker","containerd"):
         dropin = setup.SYSTEM / f"{daemon}.service.d/educode.conf"
@@ -219,7 +251,8 @@ if __name__ == "__main__":
         require(os.geteuid() == 0 and len(sys.argv) == 2)
         os.umask(0o077)
         {"plain":plain,"retire":retire,"provision":provision,"web":web,"grow":grow,"egress":egress,
-         "lock":lock,"backup":backups,"diagnose-egress":diagnose_egress}[sys.argv[1]]()
+         "lock":lock,"backup":backups,"diagnose-egress":diagnose_egress,
+         "check-unlock":check_unlock}[sys.argv[1]]()
     except s.Failure as error:
         s.audit("lab", "deny", error)
         sys.exit("FAIL · proba de stocare")

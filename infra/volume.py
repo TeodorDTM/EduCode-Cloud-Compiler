@@ -208,11 +208,14 @@ def grow(raw, size):
             with target.open("r+b") as file:
                 file.truncate(requested)
                 os.fsync(file.fileno())
-    if not lv:
-        run("losetup", "--set-capacity", raw)
-    require(int(s.query("blockdev", "--getsize64", raw)) == requested)
-    run("cryptsetup", "resize", s.NAME, prompt=True)
-    run("xfs_growfs", s.ROOT)
+    with s.stage("grow_capacity"):
+        if not lv:
+            run("losetup", "--set-capacity", raw)
+        require(s.query("blockdev", "--getsize64", raw) == str(requested))
+    with s.stage("grow_luks"):
+        run("cryptsetup", "resize", s.NAME, prompt=True)
+    with s.stage("grow_xfs"):
+        run("xfs_growfs", s.ROOT)
     s.verify()
 
 

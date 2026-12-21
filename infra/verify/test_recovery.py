@@ -1,4 +1,4 @@
-"""Offline regression for a Kubuntu first mount interrupted before layout()."""
+"""Offline regressions for interrupted Kubuntu storage transitions."""
 from contextlib import ExitStack, nullcontext, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
@@ -118,6 +118,104 @@ class InterruptedSetup(unittest.TestCase):
             recovery.main(["diagnose"])
         self.assertEqual(json.loads(out.getvalue())["stage"], "xfs_quotas")
         self.assertNotIn("private", out.getvalue())
+
+
+class OnlineGrowth(unittest.TestCase):
+    def setUp(self):
+        with patch.dict(os.environ, EDUCODE_DATA_ROOT="/srv/educode", EDUCODE_IMAGE="eccc-student-env",
+                        EDUCODE_HOME="/home/student", EDUCODE_UID="1000", EDUCODE_RUNTIME="runsc",
+                        EDUCODE_LOOP_FILE="/srv/educode-vault/data.luks"):
+            import storage_lab as lab
+        self.lab = lab
+        self.raw = Path("/dev/loop9")
+        dummy = Mock(spec=Path)
+        self.enterContext(patch.object(s, "LOOP", dummy))
+        self.enterContext(patch.object(v, "locked", return_value=nullcontext()))
+        self.verify = self.enterContext(patch.object(s, "verify", return_value=self.raw))
+        self.enterContext(patch.object(s, "pin", return_value={"kind": "loop"}))
+        self.file = self.enterContext(patch.object(s, "private_file", return_value=Mock(st_size=33 << 30)))
+        dummy.stat.return_value = self.file.return_value
+        self.loop = 33
+        self.dm = self.xfs = 32
+        self.query = self.enterContext(patch.object(s, "query", side_effect=self.size))
+        self.enterContext(patch.object(lab.shutil, "disk_usage",
+            side_effect=lambda _: Mock(total=(self.xfs << 30) - (100 << 20))))
+        self.run = self.enterContext(patch.object(v, "run"))
+        self.main = self.enterContext(patch.object(v, "main", side_effect=self.extend))
+        self.student = self.enterContext(patch.object(lab.checks, "Lab")).return_value
+        self.student.create.return_value = self.row(1)
+        self.student.clean.return_value = True
+        self.enterContext(patch.object(lab.checks, "inspect", return_value={"State": {"StartedAt": "same"}}))
+        self.plan = self.enterContext(patch.object(lab.checks, "student", return_value=self.row(2)))
+        self.healthy = self.enterContext(patch.object(lab.checks, "healthy"))
+        self.out = self.enterContext(redirect_stdout(StringIO()))
+
+    @staticmethod
+    def row(limit):
+        return dict(id="synthetic", container_id="cid", home=dict(limit_bytes=limit, limit_inodes=limit),
+                    sys=dict(limit_bytes=1, limit_inodes=1))
+
+    def size(self, tool, option, device):
+        self.assertEqual((tool, option), ("blockdev", "--getsize64"))
+        return {self.raw: str(self.loop << 30), s.MAPPER: str((self.dm << 30) - (16 << 20))}[device]
+
+    def extend(self, args):
+        self.assertEqual(args, ["grow", "--size-gib", "33", "--apply"])
+        self.file.return_value.st_size = 33 << 30
+        self.loop = self.dm = self.xfs = 33
+
+    def test_interrupted_resize_keeps_target_and_checks_live_quota_upgrade(self):
+        self.lab.grow()
+        self.main.assert_called_once()
+        self.plan.assert_called_once_with("set-plan", "synthetic", "plus")
+        self.healthy.assert_called_once_with("cid")
+        self.student.clean.assert_called_once()
+
+    def test_all_partial_states_finish_same_size(self):
+        for file, loop, mapper in [(32, 32, 32), (33, 32, 32), (33, 33, 33)]:
+            self.file.return_value.st_size, self.loop, self.dm, self.xfs = file << 30, loop, mapper, 32
+            self.lab.grow()
+        self.assertEqual(self.main.call_count, 3)
+
+    def test_completed_lab_never_grows_again_or_claims_new_growth(self):
+        self.dm = self.xfs = 33
+        self.lab.grow()
+        self.main.assert_not_called()
+        self.assertIn("deja", self.out.getvalue())
+        self.plan.assert_called_once()
+
+    def test_bad_geometry_refused_before_guest(self):
+        for file, loop, mapper in [(34, 33, 33), (32, 33, 32), (33, 32, 33), (33, 33, 31)]:
+            self.file.return_value.st_size, self.loop, self.dm = file << 30, loop, mapper
+            with self.assertRaises(ValueError):
+                self.lab.grow()
+        self.student.create.assert_not_called()
+        self.main.assert_not_called()
+
+    def test_no_pass_on_incomplete_growth_or_failed_authentication(self):
+        self.main.side_effect = None
+        with self.assertRaises(ValueError):
+            self.lab.grow()
+        self.main.side_effect = SystemExit(1)
+        with self.assertRaises(SystemExit):
+            self.lab.grow()
+        self.assertEqual(self.student.clean.call_count, 2)
+        self.plan.assert_not_called()
+        self.assertNotIn("PASS", self.out.getvalue())
+
+    def test_passphrase_probe_only_tests_the_verified_raw_device(self):
+        self.lab.check_unlock()
+        self.run.assert_called_once_with("cryptsetup", "open", "--type", "luks2", "--test-passphrase",
+                                         "--tries", "1", self.raw, prompt=True)
+        self.main.assert_not_called()
+
+    def test_failed_passphrase_check_never_locks(self):
+        self.run.side_effect = subprocess.CalledProcessError(2, ["cryptsetup"])
+        with self.assertRaisesRegex(s.Failure, "luks_passphrase_exit"):
+            self.lab.lock()
+        self.assertEqual(self.run.call_count, 1)
+        self.assertIn("--test-passphrase", self.run.call_args.args)
+        self.main.assert_not_called()
 
 
 class EgressCutover(unittest.TestCase):

@@ -13,8 +13,8 @@ case ${1:-} in
             exec /usr/bin/python3 -IB "$verify/storage_lab.py" diagnose-egress
         fi
         exec /usr/bin/python3 -IB "$verify/recover_loop.py" diagnose ;;
-    plain|retire|provision|web|egress|grow|backup|lock) ;;
-    *) echo "Utilizare: $0 diagnose|diagnose-egress | plain|retire|provision|web|egress|grow|backup|lock [--dry-run|--apply]" >&2; exit 2 ;;
+    plain|retire|provision|web|egress|check-unlock|grow|backup|lock) ;;
+    *) echo "Utilizare: $0 diagnose|diagnose-egress | plain|retire|provision|web|egress|check-unlock|grow|backup|lock [--dry-run|--apply]" >&2; exit 2 ;;
 esac
 if [[ $# == 1 || ( $# == 2 && $2 == --dry-run ) ]]; then
     echo "Simulare · $1 · numai pe gazda dedicată de laborator."

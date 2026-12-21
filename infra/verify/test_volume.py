@@ -103,6 +103,24 @@ class Volume(unittest.TestCase):
             self.assertEqual(file.read(9), b"synthetic")
         self.assertEqual([x.args[0] for x in self.command.call_args_list],["losetup","cryptsetup","xfs_growfs"])
 
+    def test_denied_luks_resize_stops_before_xfs_and_retries_same_target(self):
+        from unittest.mock import Mock
+        self.query.return_value = str(33 << 30)
+        self.command.side_effect = [None, subprocess.CalledProcessError(2, ["cryptsetup"])]
+        raw = Path("/dev/loop9")
+        with patch.object(v.s, "private_file", return_value=Mock(st_size=33 << 30)), \
+                patch.object(v, "confirm") as confirm, patch.object(v.s, "verify") as verify:
+            with self.assertRaisesRegex(v.s.Failure, "^grow_luks_exit$"):
+                v.grow(raw, 33)
+            self.assertEqual([c.args[0] for c in self.command.call_args_list], ["losetup", "cryptsetup"])
+            self.command.assert_called_with("cryptsetup", "resize", v.s.NAME, prompt=True)
+            verify.assert_not_called()
+            self.command.side_effect = None
+            v.grow(raw, 33)
+            self.command.assert_called_with("xfs_growfs", v.s.ROOT)
+            confirm.assert_not_called()
+            verify.assert_called_once_with()
+
     def test_mount_or_holder_blocks_format_even_if_lsblk_has_no_signature(self):
         from unittest.mock import Mock
         self.query.side_effect = ["loop","","loop",""]
@@ -144,7 +162,8 @@ class Volume(unittest.TestCase):
 
     def test_legacy_probes_and_install_dry_run_only(self):
         for name,options in (("storage-install.sh",[""]),("restore-test.sh",[""]),
-                            ("storage-lab.sh",["plain","retire","provision","web","egress","grow","backup","lock"])):
+                            ("storage-lab.sh",["plain","retire","provision","web","egress","check-unlock",
+                                               "grow","backup","lock"])):
             for action in options:
                 cmd=[INFRA/"verify"/name]+([action] if action else [])
                 p=subprocess.run(cmd,capture_output=True,timeout=4)
