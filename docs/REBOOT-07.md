@@ -2,7 +2,7 @@
 
 Acest traseu se aplică exclusiv laboratorului de 32 GiB din [instalarea 07](DEPLOY-07.md). Dacă parola LUKS funcționează deja la `sudo ./infra/verify/storage-lab.sh check-unlock --apply`, folosește [deblocarea obișnuită](STORAGE-07.md#operare-și-chei). Pentru o mapare închisă fără parolă sau slot de recuperare funcțional, folosește copia GPG verificată pe un volum nou. Scriptul nu poate recupera parola inițială.
 
-**Starea laboratorului după repornire.** Pe Kubuntu au trecut pregătirea, activarea și health. Noua parolă a deblocat volumul principal, iar imaginea anterioară a fost păstrată. Nu mai rula `prepare` sau `activate` pentru această înlocuire. Continuă cu [salvarea noului antet](#după-activare). La repornirile viitoare urmează [pornirea obișnuită](STORAGE-07.md#pornirea-obișnuită-pe-kubuntu).
+**Starea laboratorului după repornire.** Pe Kubuntu au trecut pregătirea, activarea și health. Noua parolă a deblocat volumul principal, iar imaginea anterioară a fost păstrată. Nu mai rula `prepare` sau `activate` pentru această înlocuire. [Salvarea antetului, restaurarea și exportul local](#după-activare) au trecut pentru noul volum. La repornirile viitoare urmează [pornirea obișnuită](STORAGE-07.md#pornirea-obișnuită-pe-kubuntu).
 
 ## Înainte de reboot
 
