@@ -7,6 +7,7 @@ from pathlib import Path
 import stat
 import tarfile
 import time
+from typing import NamedTuple
 
 from storage import require
 
@@ -25,21 +26,41 @@ DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW
 PIN = os.O_PATH | os.O_NOFOLLOW
 
 
+class HomeLimits(NamedTuple):
+    size: int = 8 << 30
+    entries: int = 2_100_000
+    depth: int = 96
+    seconds: int = 1800
+
+
+class HomeLimit(ValueError):
+    """Fixed reason codes for a refused home."""
+
+
 class Budget:
-    def __init__(self):
-        self.deadline = time.monotonic() + 7200
+    def __init__(self, limits=None):
+        self.limits = limits
+        self.deadline = time.monotonic() + (limits.seconds if limits else 7200)
         self.entries = self.total = self.holes = self.pending = self.duplicated = 0
 
     def check(self):
-        require(time.monotonic() < self.deadline)
+        if time.monotonic() >= self.deadline:
+            raise HomeLimit("time")
 
     def visit(self, path):
         self.check()
         self.entries += 1
+        if self.limits:
+            if self.entries > self.limits.entries:
+                raise HomeLimit("entries")
+            if len(path.parts) > self.limits.depth:
+                raise HomeLimit("depth")
         require(self.entries <= MAX_ENTRIES and len(path.parts) <= MAX_DEPTH
                 and len(os.fsencode(path)) <= 4095)
 
     def charge(self, size, allocated):
+        if self.limits and self.total + size > self.limits.size:
+            raise HomeLimit("size")
         require(0 <= size <= MAX_FILE)
         self.total += size
         self.holes += max(0, size - allocated)
@@ -172,12 +193,12 @@ def transfer(src, size, budget, target=None):
     return digest.hexdigest()
 
 
-def tree(base, platform, *, archive=None, copy_to=None, omitted=None):
+def tree(base, platform, *, archive=None, copy_to=None, omitted=None, limits=None):
     """Inventory before data I/O. Preserve the Task 07 digest for data and symlinks."""
     links = {}
     digest = hashlib.sha256()
-    scan = Budget()
-    data = Budget()
+    scan = Budget(limits)
+    data = Budget(limits)
 
     def inventory(fd, meta, rel):
         if stat.S_ISREG(meta.st_mode):

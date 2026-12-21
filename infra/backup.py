@@ -1,5 +1,8 @@
 """Offline recovery sets. Only verified ciphertext may leave ROOT/backups."""
 import argparse
+from contextlib import contextmanager
+import signal
+import time
 import datetime
 import getpass
 import hashlib
@@ -22,12 +25,14 @@ import storage as s
 from storage import require
 from volume import confirm, locked, run, stopped, trusted
 
-from recovery_tree import PLATFORM, directory as open_directory, extract, input_file, safe_member, tree
+from recovery_tree import (PLATFORM, HomeLimit, HomeLimits, directory as open_directory,
+                           extract, input_file, safe_member, tree)
 
 SET = re.compile(r"[0-9]{8}T[0-9]{12}Z")
 STUDENT = re.compile("[a-z0-9][a-z0-9_-]{0,31}")
 
 
+HOME_LIMITS = HomeLimits()
 MAX_ITEMS = 10_000
 MAX_INDEX = 4 << 20
 MAX_ARCHIVE = 80 << 30
@@ -119,8 +124,9 @@ def sources(root):
         if path.name == ".next":
             require(stat.S_ISREG(path.lstat().st_mode))
             continue
-        require(STUDENT.fullmatch(path.name) and stat.S_ISDIR(path.lstat().st_mode)
-                and stat.S_ISDIR((path/"home").lstat().st_mode))
+        # Owner directories are trusted platform state. Check home itself
+        # only within the individual fault boundary.
+        require(STUDENT.fullmatch(path.name) and stat.S_ISDIR(path.lstat().st_mode))
         result["home-"+path.name] = path/"home"
     require(len(result) <= MAX_ITEMS)
     return result
@@ -131,15 +137,28 @@ def read_index(directory, work, key):
     crypt(work,key,directory/"index.gpg",index,True,limit=MAX_INDEX)
     require(index.stat().st_size <= MAX_INDEX)
     data = json.loads(index.read_bytes())
-    require(data["set"] == directory.name and "platform" in data["entries"])
+    validate_index(data, directory.name)
+    return data
+
+
+def validate_index(data, name):
+    require(type(data) is dict and data["set"] == name)
+    if "version" in data:
+        require(set(data) == {"version", "set", "entries", "failed_homes"}
+                and type(data["version"]) is int and data["version"] == 2)
+    else:
+        require(set(data) == {"set", "entries"})
+    failed = data.get("failed_homes", {})
+    s.validate_failures(failed)
+    require("platform" in data["entries"])
     entries = data["entries"]
-    require(isinstance(entries, dict) and len(entries) <= MAX_ITEMS)
+    require(isinstance(entries, dict) and len(entries) + len(failed) <= MAX_ITEMS
+            and all("home-" + sid not in entries for sid in failed))
     for scope, item in entries.items():
         require(scope == "platform" or (scope.startswith("home-") and STUDENT.fullmatch(scope[5:])))
         require(re.fullmatch(r"[0-9a-f]{32}\.gpg", item["file"])
                 and all(re.fullmatch("[0-9a-f]{64}", item[field]) for field in ("tree", "sha256")))
     require(len({item["file"] for item in entries.values()}) == len(entries))
-    return entries
 
 
 def unpack(directory, work, key, item, platform):
@@ -161,58 +180,117 @@ def sync_directory(path):
         os.close(fd)
 
 
-def snapshot(root,key):
+@contextmanager
+def home_timer(seconds):
+    """One elapsed-time budget including encryption, comparison and verification."""
+    def expired(*_):
+        raise HomeLimit("time")
+
+    start = time.monotonic()
+    prior, interval = signal.getitimer(signal.ITIMER_REAL)
+    # Respect the tighter outer lab watchdog, if present.
+    own_timer = not prior or seconds < prior
+    if own_timer:
+        old = signal.signal(signal.SIGALRM, expired)
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+        if time.monotonic() - start >= seconds:
+            expired()
+    finally:
+        if own_timer:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, old)
+            if prior:
+                signal.setitimer(signal.ITIMER_REAL, max(.001, prior - (time.monotonic()-start)), interval)
+
+
+def prepare_scope(base, platform, work, key):
+    original = work / "source.tar"
+    omitted = {"endpoints": 0}
+    with tarfile.open(original, "x:", format=tarfile.GNU_FORMAT) as archive:
+        before = tree(base, platform, archive=archive, omitted=omitted,
+                      limits=None if platform else HOME_LIMITS)
+    if omitted["endpoints"]:
+        print("Noduri speciale omise:", omitted["endpoints"], file=sys.stderr)
+    item = dict(file=secrets.token_hex(16)+".gpg", sha256=checksum(original), tree=before)
+    crypt(work, key, original, work/item["file"])
+    original.unlink()
+    unpack(work, work, key, item, platform)
+    return item
+
+
+def snapshot(root, key):
     paths = sources(root)
     name = now()
     vault = root/"backups"
     with tempfile.TemporaryDirectory(dir=vault) as temp:
         staging = Path(temp)/name
         staging.mkdir(mode=0o700)
-        entries = {}
+        entries, failed = {}, {}
         for scope, base in paths.items():
-            with tempfile.TemporaryDirectory(dir=temp) as work:
-                work = Path(work)
-                original = work/"source.tar"
-                platform = scope == "platform"
-                omitted = {"endpoints": 0}
-                with tarfile.open(original, "x:", format=tarfile.GNU_FORMAT) as archive:
-                    before = tree(base, platform, archive=archive, omitted=omitted)
-                if omitted["endpoints"]:
-                    print("Noduri speciale omise:", omitted["endpoints"], file=sys.stderr)
-                filename = secrets.token_hex(16)+".gpg"
-                entries[scope] = dict(file=filename,sha256=checksum(original),tree=before)
-                crypt(work,key,original,staging/filename)
-                original.unlink()
-                unpack(staging,work,key,entries[scope],platform)
+            with tempfile.TemporaryDirectory(dir=temp) as scratch:
+                work = Path(scratch)
+                if scope == "platform":
+                    item = prepare_scope(base, True, work, key)
+                else:
+                    try:
+                        with home_timer(HOME_LIMITS.seconds):
+                            item = prepare_scope(base, False, work, key)
+                    except (HomeLimit, TimeoutError, subprocess.TimeoutExpired) as error:
+                        failed[scope[5:]] = str(error) if isinstance(error, HomeLimit) else "time"
+                        continue
+                    except (ValueError, OSError, tarfile.TarError):
+                        failed[scope[5:]] = "unverified"
+                        continue
+                # Only move a verified ciphertext after the timer is disarmed.
+                target = staging / item["file"]
+                require(not os.path.lexists(target))
+                (work/item["file"]).rename(target)
+                entries[scope] = item
+        data = dict(version=2, set=name, entries=entries, failed_homes=failed)
         index = Path(temp)/"manifest"
-        index.write_text(json.dumps(dict(set=name,entries=entries)))
-        crypt(Path(temp),key,index,staging/"index.gpg")
-        require(read_index(staging,Path(temp),key) == entries)
+        index.write_text(json.dumps(data))
+        crypt(Path(temp), key, index, staging/"index.gpg")
+        require(read_index(staging, Path(temp), key) == data)
         sync_directory(staging)
         require(not os.path.lexists(vault/name))
         staging.rename(vault/name)
         sync_directory(vault)
-        stamp = Path(temp)/"success"
-        with stamp.open("x") as f:
-            f.write(name+"\n")
-            f.flush()
-            os.fsync(f.fileno())
-        stamp.replace(vault/"last-success")
-        sync_directory(vault)
+        # Root-only health mirror on encrypted XFS. The encrypted manifest
+        # remains the sole authority for restoration and export.
+        for filename, body in (("last-coverage", json.dumps(dict(set=name, failed_homes=failed))),
+                               ("last-success", name+"\n")):
+            stamp = Path(temp)/filename
+            with stamp.open("x") as f:
+                os.fchmod(f.fileno(), 0o600)
+                f.write(body)
+                f.flush()
+                os.fsync(f.fileno())
+            stamp.replace(vault/filename)
+            sync_directory(vault)
     return name
 
 
-def restore(root,name,key,student=None,*,test=False,platform=False):
+def restore(root,name,key,student=None,*,test=False,platform=False,export=False):
     require(SET.fullmatch(name))
     directory = root/"backups"/name
     require(stat.S_ISDIR(directory.lstat().st_mode))
     recovery = root/"recovery"
     with tempfile.TemporaryDirectory(dir=recovery) as temp:
-        entries = read_index(directory,Path(temp),key)
+        data = read_index(directory,Path(temp),key)
+        entries = data["entries"]
+        failed = data.get("failed_homes", {})
+        if student in failed:
+            raise s.Failure("home_unavailable")
         if test:
             for scope,item in entries.items():
                 with tempfile.TemporaryDirectory(dir=temp) as scratch:
                     unpack(directory,Path(scratch),key,item,scope=="platform")
+            if failed:
+                if not export:
+                    raise s.Failure("backup_incomplete")
+                print("Export incomplet · home omise", len(failed), file=sys.stderr)
             return entries
         require((platform and student is None) or (not platform and student and STUDENT.fullmatch(student)))
         scope = "platform" if platform else "home-"+student
@@ -238,7 +316,7 @@ def export_set(root, outside, key):
             s.private_file(path)
         require(all(re.fullmatch(r"(index|[0-9a-f]{32})\.gpg", f.name) for f in files))
     with s.stage("export_restore"):
-        entries = restore(root, name, key, test=True)
+        entries = restore(root, name, key, test=True, export=True)
         require({f.name for f in files} == {"index.gpg", *(e["file"] for e in entries.values())})
     with s.stage("export_header"), tempfile.TemporaryDirectory(dir=root / "recovery") as scratch:
         work = Path(scratch)
@@ -305,6 +383,7 @@ def prune(root,keep):
     if len(sets) <= keep:
         return
     require(s.last_success(vault) == sets[-1].name)
+    require(s.coverage(vault, sets[-1].name)["backup_status"] == "complete")
     confirm(f"PRUNE {len(sets)-keep} KEEP {keep}")
     for directory in sets[:-keep]:
         trusted(directory)
@@ -349,11 +428,17 @@ def main(argv):
             elif action == "backup":
                 stopped()
                 require(not any(root in p.parents for p,*_ in s.mounts("1")))
-                snapshot(root,secret(confirm_new=True))
+                name = snapshot(root,secret(confirm_new=True))
+                if s.coverage(root/"backups", name)["backup_status"] != "complete":
+                    s.audit(action, "partial")
+                    sys.exit("Set publicat incomplet. Verifică health și păstrează copiile anterioare.")
             else:
                 name = args.set or s.last_success(root/"backups")
                 require(action == "restore" or not (args.student or args.platform))
                 restore(root,name,secret(),args.student,test=action=="restore-test",platform=args.platform)
+    except s.Failure as error:
+        s.audit(action,"deny",error)
+        sys.exit("Operație refuzată · " + str(error))
     except Exception as error:
         s.audit(action,"deny",error)
         sys.exit("Copie sau restaurare neconfirmată.")

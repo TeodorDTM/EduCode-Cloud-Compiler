@@ -98,6 +98,34 @@ def last_success(vault):
         os.close(fd)
 
 
+def validate_failures(failed):
+    require(type(failed) is dict and len(failed) < 10_000)
+    for sid, reason in failed.items():
+        require(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", sid)
+                and reason in ("size", "entries", "depth", "time", "unverified"))
+
+
+def coverage(vault, name):
+    path = vault / "last-coverage"
+    if not os.path.lexists(path):
+        return dict(backup_status="unknown", failed_homes=None)
+    meta = private_file(path)
+    require(meta.st_size <= 1 << 20)
+    fd = os.open(path, os.O_PATH | os.O_NOFOLLOW)
+    try:
+        require(os.path.samestat(meta, os.fstat(fd)) and stat.S_ISREG(meta.st_mode))
+        with open(f"/proc/self/fd/{fd}", "rb") as source:
+            raw = source.read((1 << 20) + 1)
+        require(len(raw) == meta.st_size)
+    finally:
+        os.close(fd)
+    data = json.loads(raw)
+    require(set(data) == {"set", "failed_homes"} and data["set"] == name)
+    failed = data["failed_homes"]
+    validate_failures(failed)
+    return dict(backup_status="partial" if failed else "complete", failed_homes=failed)
+
+
 def loop_identity(loop_file=None):
     meta = private_file(LOOP if loop_file is None else loop_file)
     return meta.st_ino, devnum(meta.st_dev)

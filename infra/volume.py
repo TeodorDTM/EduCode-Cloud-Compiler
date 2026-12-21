@@ -270,8 +270,10 @@ def health():
         result.update(encrypted=True, cipher=s.CIPHER, mapping="active", free_bytes=shutil.disk_usage(s.ROOT).free)
         vault = s.ROOT / "backups"
         trusted(vault)
+        result.update(backup_status="missing", failed_homes=None)
         if os.path.lexists(vault / "last-success"):
-            result.update(last_backup=s.last_success(vault))
+            name = s.last_success(vault)
+            result.update(last_backup=name, **s.coverage(vault, name))
         if s.pin()["kind"] == "loop":
             result.update(backing_free_bytes=shutil.disk_usage(s.LOOP.parent).free)
     finally:
