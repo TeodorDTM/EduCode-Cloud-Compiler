@@ -111,6 +111,14 @@ def grow():
 
 
 def lock():
+    # A missing drop-in could let a root daemon populate the unmounted directory.
+    for daemon in ("docker","containerd"):
+        dropin = setup.SYSTEM / f"{daemon}.service.d/educode.conf"
+        require(dropin.read_bytes() == (HERE.parent/f"{daemon}-storage.conf").read_bytes())
+    for name in v.SERVICES:
+        if name.startswith("educode-"):
+            require((setup.SYSTEM/name).read_bytes() == (HERE.parent/name).read_bytes())
+    v.run("systemctl","daemon-reload")
     v.main(["close","--apply"])
     require(not os.path.lexists(s.MAPPER) and not s.encrypted(s.block(s.ROOT)))
     for unit in v.SERVICES:
@@ -119,6 +127,7 @@ def lock():
         result = subprocess.run(["systemctl","start",unit], capture_output=True, timeout=20)
         require(result.returncode != 0 and
                 s.query("systemctl","show",unit,"-p","ActiveState","--value") in ("inactive","failed"))
+    v.run("systemctl","stop","docker.socket")
     require(not any(s.ROOT.iterdir()) and stat.S_IMODE(s.ROOT.stat().st_mode) == 0)
     print("PASS · servicii refuzate la blocare, directorul gol")
     v.main(["open","--apply"])

@@ -85,6 +85,7 @@ class Storage(unittest.TestCase):
         self.f = Fixture(self.enterContext(ExitStack()))
 
     def test_loop_on_plain_ext4_and_lv(self):
+        self.f.outputs["xfs_quota"] += "\n  Inode: #131 (4 blocks, 1 extents)"
         self.assertTrue(s.encrypted(self.f.dm))
         with ExitStack() as stack:
             self.assertTrue(s.encrypted(Fixture(stack, lv=True).dm))

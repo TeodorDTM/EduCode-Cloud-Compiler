@@ -120,6 +120,35 @@ class Volume(unittest.TestCase):
             v.migrate()
         self.command.assert_not_called()
 
+    def test_locked_proxy_error_matches_manager_and_no_sqlite_fallback(self):
+        proxy=(INFRA/"educode-unavailable.nginx.conf").read_text()
+        self.assertIn("=503 @educode_locked",proxy)
+        self.assertIn('"code":"MANAGER_UNAVAILABLE"',proxy)
+        self.assertIn("proxy_next_upstream off",proxy)
+        db=(INFRA.parent/"backend/models/db.js").read_text()
+        self.assertIn("/srv/educode/web/database.sqlite",db)
+        self.assertNotIn("../../data/",db)
+
+    def test_locked_or_foreign_mount_cannot_reach_layout_or_provision(self):
+        with patch.object(v.s,"no_spill"),patch.object(v,"trusted"),patch.object(v.s,"pin",return_value={"kind":"loop"}), \
+                patch.object(v.os.path,"lexists",return_value=True),patch.object(v.s,"mounts",return_value=[(v.s.ROOT,)]), \
+                patch.object(v.s,"verify",side_effect=ValueError),patch.object(v,"layout") as layout, \
+                patch.object(v,"create") as create:
+            with self.assertRaises(ValueError):
+                v.mount_volume("create","loop",32)
+            layout.assert_not_called()
+            create.assert_not_called()
+        self.command.assert_not_called()
+
+    def test_legacy_probes_and_install_dry_run_only(self):
+        for name,options in (("storage-install.sh",[""]),("restore-test.sh",[""]),
+                            ("storage-lab.sh",["plain","retire","provision","egress","grow","backup","lock"])):
+            for action in options:
+                cmd=[INFRA/"verify"/name]+([action] if action else [])
+                p=subprocess.run(cmd,capture_output=True,timeout=4)
+                self.assertEqual(p.returncode,0)
+                self.assertIn(b"Simulare",p.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

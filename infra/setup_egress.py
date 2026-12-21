@@ -28,6 +28,7 @@ Before=docker.service
 
 [Service]
 Type=simple
+ExecStartPre=+/usr/bin/python3 -IB /opt/educode/infra/storage.py
 ExecStartPre=/usr/bin/python3 -ISB {fw.BASE}/egress.py --restore
 ExecStart=/usr/bin/python3 -ISB {fw.BASE}/egress.py
 Restart=on-failure
