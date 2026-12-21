@@ -92,6 +92,21 @@ class Volume(unittest.TestCase):
         self.assertNotIn("ReadWritePaths=/opt/educode/data", web)
         self.assertIn("EnvironmentFile=/srv/educode/private/web.env", web)
 
+    def test_device_isolated_services_wait_for_full_host_check(self):
+        for role in ("web", "manager"):
+            lines = (INFRA / f"educode-{role}.service").read_text().splitlines()
+            self.assertIn("PrivateDevices=true", lines)
+            self.assertIn("CapabilityBoundingSet=", lines)
+            self.assertIn("NoNewPrivileges=true", lines)
+            self.assertIn(f"User=educode-{role}", lines)
+            self.assertFalse(any(line.startswith(("DeviceAllow=", "SuccessExitStatus=")) for line in lines))
+            pre, = (line for line in lines if line.startswith("ExecStartPre="))
+            self.assertEqual(pre.split(), [
+                "ExecStartPre=+/usr/bin/systemd-run", "--system", "--wait", "--collect", "--quiet",
+                "--service-type=exec", "--property=RuntimeMaxSec=20s", "--property=LimitCORE=0",
+                "--property=SyslogIdentifier=educode-storage-check",
+                "/usr/bin/python3", "-IB", "/opt/educode/infra/storage.py"])
+
     def test_loop_grows_before_mapping_and_filesystem(self):
         self.path.write_bytes(b"synthetic")
         self.query.return_value = str(4 << 30)

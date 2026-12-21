@@ -8,7 +8,9 @@ Requires=educode-manager.socket educode-verify.socket
 After=educode-verify.socket docker.service educode-egress.service
 
 [Service]
-ExecStartPre=+/usr/bin/python3 -IB /opt/educode/infra/storage.py
+# PrivateDevices restricts the whole service cgroup, including '+' commands.
+# Wait for a fresh host check outside it and propagate any failure.
+ExecStartPre=+/usr/bin/systemd-run --system --wait --collect --quiet --service-type=exec --property=RuntimeMaxSec=20s --property=LimitCORE=0 --property=SyslogIdentifier=educode-storage-check /usr/bin/python3 -IB /opt/educode/infra/storage.py
 Type=simple
 User=educode-manager
 Group=educode-manager
