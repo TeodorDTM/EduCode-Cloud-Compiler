@@ -22,7 +22,7 @@ import storage as s
 from storage import require
 from volume import confirm, locked, run, stopped, trusted
 
-from recovery_tree import PLATFORM, PIN, directory as open_directory, opened, extract, safe_member, tree
+from recovery_tree import PLATFORM, directory as open_directory, extract, input_file, safe_member, tree
 
 SET = re.compile(r"[0-9]{8}T[0-9]{12}Z")
 STUDENT = re.compile("[a-z0-9][a-z0-9_-]{0,31}")
@@ -83,14 +83,15 @@ def crypt(work, key, source, target, decrypt=False, *, limit=MAX_ARCHIVE):
                                       env={"LC_ALL":"C","PATH":"/usr/bin:/bin"})
 
             if decrypt:
-                with open_directory(source.parent) as parent, opened(source.name, PIN, parent) as fd:
-                    meta = os.fstat(fd)
-                    require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1
-                            and meta.st_size <= limit + (1 << 20))
+                with input_file(source) as src:
+                    fd = src.fileno()
+                    require(os.fstat(fd).st_size <= limit + (1 << 20))
                     result = invoke(f"/proc/self/fd/{fd}", (fd,))
             else:
-                # The plaintext lives in a fresh private staging directory.
-                require(not source.is_symlink())
+                # Encryption accepts only newly generated, private plaintext.
+                if os.path.lexists(source):
+                    meta = source.lstat()
+                    require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_size <= limit)
                 result = invoke(source)
             require(status.tell() <= 65536)
             status.seek(0)
@@ -106,7 +107,7 @@ def crypt(work, key, source, target, decrypt=False, *, limit=MAX_ARCHIVE):
 
 
 def checksum(path):
-    with path.open("rb") as f:
+    with input_file(path) as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
@@ -248,7 +249,7 @@ def export_set(root, outside, key):
         (staging / name).mkdir(mode=0o700)
         for source in [header_file, *files]:
             target = staging / source.relative_to(vault)
-            with source.open("rb") as src, target.open("xb") as out:
+            with input_file(source) as src, target.open("xb") as out:
                 os.fchmod(out.fileno(), 0o600)
                 shutil.copyfileobj(src, out, length=1 << 20)
                 out.flush()

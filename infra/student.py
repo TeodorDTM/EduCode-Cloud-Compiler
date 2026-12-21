@@ -500,17 +500,19 @@ class Student:
         if d["phase"] == "ready":
             return self.measure()
         if d["phase"] == "creating":
-            self.home.mkdir(mode=0o700, exist_ok=True)
+            if not os.path.lexists(self.home):
+                self.home.mkdir(mode=0o700)
             safe_dir(self.home)
             # Only initialize an unexposed directory. Never recurse into an active home.
             quota(f"project -s -d 0 -p {self.home} {d['project']}")
             self.set_quota(d["home"], d["home_inodes"])
             for folder in ("workspace", "cloud"):
                 path = self.home / folder
-                path.mkdir(exist_ok=True)
+                if not os.path.lexists(path):
+                    path.mkdir(mode=0o700)
                 safe_dir(path)
-                os.chown(path, UID, UID)
-            os.chown(self.home, UID, UID)
+                os.chown(path, UID, UID, follow_symlinks=False)
+            os.chown(self.home, UID, UID, follow_symlinks=False)
             self.save(phase="provisioned")
         require(d["phase"] == "provisioned", "Stare de creare incorectă.")
         safe_dir(self.home)

@@ -18,6 +18,7 @@ MAX_PENDING = 100_000
 MAX_LINKS = 100_000
 MAX_DEPTH = 128
 MAX_HOLES = 64 << 20
+MAX_DUPLICATED = 64 << 20
 MAX_HEADER = 128 << 10
 CHUNK = 1 << 20
 DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW
@@ -27,7 +28,7 @@ PIN = os.O_PATH | os.O_NOFOLLOW
 class Budget:
     def __init__(self):
         self.deadline = time.monotonic() + 7200
-        self.entries = self.total = self.holes = self.pending = 0
+        self.entries = self.total = self.holes = self.pending = self.duplicated = 0
 
     def check(self):
         require(time.monotonic() < self.deadline)
@@ -44,6 +45,10 @@ class Budget:
         self.holes += max(0, size - allocated)
         require(self.total <= MAX_TOTAL and self.holes <= MAX_HOLES)
 
+    def duplicate(self, size):
+        self.duplicated += size
+        require(self.duplicated <= MAX_DUPLICATED)
+
     def children(self, directory):
         names = []
         with os.scandir(directory) as entries:
@@ -52,7 +57,8 @@ class Budget:
                 self.pending += 1
                 require(self.pending <= MAX_PENDING)
                 names.append(entry.name)
-        return sorted(names)
+        names.sort(reverse=True)
+        return names
 
 
 @contextmanager
@@ -103,7 +109,9 @@ def walk(root, platform, budget, visit):
             visit(fd, meta, rel)
             if stat.S_ISDIR(meta.st_mode):
                 with opened(".", DIRECTORY, fd) as folder:
-                    for child in budget.children(folder):
+                    names = budget.children(folder)
+                    while names:
+                        child = names.pop()
                         budget.pending -= 1
                         step(folder, child, rel/child)
 
@@ -116,6 +124,26 @@ def regular(fd, meta):
     # collects type information without opening a device, pipe or endpoint for I/O.
     require(stat.S_ISREG(meta.st_mode))
     return open(f"/proc/self/fd/{fd}", "rb")
+
+
+@contextmanager
+def input_file(path):
+    with directory(path.parent) as parent, opened(path.name, PIN, parent) as fd:
+        meta = os.fstat(fd)
+        require(meta.st_nlink == 1)
+        with regular(fd, meta) as source:
+            yield source
+
+
+def link_scope(rel):
+    # The legacy migration sees the whole XFS tree. Never count an alias
+    # in a different student's home or another writable layer as local.
+    parts = rel.parts
+    if excluded(rel):
+        return parts[:3]
+    if parts[:2] == ("docker", "overlay2") and parts[3:4] == ("diff",):
+        return parts[:4]
+    return ()
 
 
 class HashingReader:
@@ -155,8 +183,10 @@ def tree(base, platform, *, archive=None, copy_to=None, omitted=None):
         if stat.S_ISREG(meta.st_mode):
             scan.charge(meta.st_size, meta.st_blocks * 512)
             if meta.st_nlink > 1:
-                group = links.setdefault(meta.st_ino, [meta.st_nlink, 0])
+                group = links.setdefault((meta.st_ino, link_scope(rel)), [meta.st_nlink, 0])
                 require(len(links) <= MAX_LINKS and group[0] == meta.st_nlink)
+                if group[1]:
+                    scan.duplicate(meta.st_size)
                 group[1] += 1
 
     def save(fd, meta, rel):
@@ -173,7 +203,7 @@ def tree(base, platform, *, archive=None, copy_to=None, omitted=None):
                 (copy_to/rel).symlink_to(value)
         elif stat.S_ISREG(meta.st_mode):
             if meta.st_nlink > 1:
-                require(links.get(meta.st_ino) == [meta.st_nlink, meta.st_nlink])
+                require(links.get((meta.st_ino, link_scope(rel))) == [meta.st_nlink, meta.st_nlink])
             info.size, info.mode = meta.st_size, 0o600
             data.charge(info.size, meta.st_blocks * 512)
             with regular(fd, meta) as source:
@@ -242,7 +272,7 @@ def extract(archive, dest, platform=False):
     budget = Budget()
     dest.mkdir(mode=0o700)
     seen_root = False
-    with directory(dest) as root, archive.open("rb") as source:
+    with directory(dest) as root, input_file(archive) as source:
         reader = ArchiveReader(source)
         with tarfile.open(fileobj=reader, mode="r:") as entries:
             while (entry := entries.next()) is not None:
@@ -275,11 +305,12 @@ def restore_member(root, parent, name, entry, entries, budget):
             if entry.islnk():
                 # Legacy GNU tar. Only copy an already materialized regular file.
                 target = safe_member(entry.linkname)
-                require(target.parts)
+                require(target.parts and link_scope(target) == link_scope(safe_member(entry.name)))
                 with descend(root, target.parts[:-1]) as directory_fd, opened(target.name, PIN, directory_fd) as fd:
                     meta = os.fstat(fd)
                     require(meta.st_ino != os.fstat(out.fileno()).st_ino)
                     budget.charge(meta.st_size, meta.st_blocks * 512)
+                    budget.duplicate(meta.st_size)
                     with regular(fd, meta) as src:
                         transfer(src, meta.st_size, budget, out)
             else:

@@ -33,6 +33,35 @@ class Content(unittest.TestCase):
                 entry.pax_headers = {"SCHILY.xattr.user.demo": "untrusted"}
                 archive.addfile(entry)
 
+    def test_cross_student_legacy_link_and_amplification_refused(self):
+        import recovery_tree as rt
+        for sid in ("7", "8"):
+            (self.home / "students" / sid / "home").mkdir(parents=True)
+        file = self.home / "students/7/home/data"
+        file.write_bytes(b"synthetic")
+        alias = self.home / "students/8/home/alias"
+        os.link(file, alias)
+        with self.assertRaises(ValueError):
+            b.tree(self.home, False, copy_to=self.out)
+        self.assertFalse(self.out.exists())
+        alias.unlink()
+        os.link(file, file.parent/"alias")
+        with patch.object(rt, "MAX_DUPLICATED", 3), self.assertRaises(ValueError):
+            b.tree(self.home, False)
+
+    def test_archive_file_and_checksum_never_read_aliases(self):
+        self.file.symlink_to(self.guard)
+        with self.assertRaises(ValueError):
+            b.extract(self.file, self.out)
+        with self.assertRaises(ValueError):
+            b.checksum(self.file)
+        self.file.unlink()
+        os.mkfifo(self.file)
+        with self.assertRaises(ValueError):
+            b.checksum(self.file)
+        with patch.object(b.subprocess, "run", side_effect=AssertionError), self.assertRaises(ValueError):
+            b.crypt(self.base, b"fixture", self.file, self.base/"output")
+
     def test_external_hardlink_refused_before_hashing(self):
         os.link(self.guard, self.home / "alias")
         with self.assertRaises(ValueError):
