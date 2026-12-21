@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from typing import NamedTuple
 
 ROOT = Path(os.environ["EDUCODE_DATA_ROOT"])
@@ -139,6 +140,7 @@ def apply_quota(pid, size, inodes):
 
 
 def project(path):
+    safe_dir(path)
     data = run("xfs_io", "-r", "-c", "stat", str(path))
     flags = re.search(r"^fsxattr\.xflags = (0x[\da-fA-F]+)", data, re.M)
     pid = re.search(r"^fsxattr\.projid = (\d+)$", data, re.M)
@@ -159,10 +161,27 @@ def atomic(path, value):
         os.close(fd)
 
 
+def read_metadata(path):
+    # The containing directory is private and locked. Pin even a dangling
+    # symlink or FIFO without opening it for I/O.
+    fd = os.open(path, os.O_PATH | os.O_NOFOLLOW)
+    try:
+        meta = os.fstat(fd)
+        require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_uid == os.getuid()
+                and stat.S_IMODE(meta.st_mode) == 0o600 and meta.st_size <= 16384,
+                "Metadate nesigure.")
+        with open(f"/proc/self/fd/{fd}", "rb") as source:
+            raw = source.read(16385)
+        require(len(raw) == meta.st_size, "Metadate modificate.")
+        return json.loads(raw)
+    finally:
+        os.close(fd)
+
+
 def allocate():
     # The root-only directory lock serializes the cursor and all quota changes.
     cursor = STUDENTS / ".next"
-    pid = json.loads(cursor.read_text()) if cursor.exists() else MIN_HOME
+    pid = read_metadata(cursor) if os.path.lexists(cursor) else MIN_HOME
     require(type(pid) is int and MIN_HOME <= pid < 2**31, "Contor de proiecte invalid.")
     occupied = parse_report(quota("report -p -b -n -N"))
     files = parse_report(quota("report -p -i -n -N"), inodes=True)
@@ -176,12 +195,56 @@ def allocate():
 
 
 def safe_dir(path, private=False):
-    require(path.is_dir() and path.resolve() == path and
-            path.stat().st_dev == ROOT.stat().st_dev, "Director invalid sau redirecționat.")
+    require(path.is_absolute() and ".." not in path.parts, "Cale invalidă.")
+    for part in reversed((path, *path.parents)):
+        s = part.lstat()
+        require(stat.S_ISDIR(s.st_mode), "Director invalid sau redirecționat.")
+    require(s.st_dev == ROOT.stat().st_dev, "Dispozitiv neașteptat.")
     if private:
-        s = path.stat()
         require(s.st_uid == 0 and not stat.S_IMODE(s.st_mode) & 0o077,
                 "Directorul de administrare trebuie să fie privat, deținut de root.")
+
+
+MAX_DELETE_ENTRIES = 2_100_000
+
+
+def remove_home(home):
+    # Only after container removal, under the exclusive administration lock.
+    require(home.name == "home" and home.parent.parent == STUDENTS and ID.fullmatch(home.parent.name),
+            "Cale de ștergere invalidă.")
+    safe_dir(home)
+    mounts = run("findmnt", "-rn", "-o", "TARGET").splitlines()
+    require(not any(m == str(home) or m.startswith(str(home) + "/") for m in mounts),
+            "Montare în home.")
+    deadline = time.monotonic() + 60
+    remaining = MAX_DELETE_ENTRIES
+    device = home.lstat().st_dev
+
+    def erase(parent, name, depth):
+        nonlocal remaining
+        require(depth <= 256, "Arbore prea adânc pentru ștergerea automată.")
+        fd = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        try:
+            require(os.fstat(fd).st_dev == device, "Dispozitiv neașteptat.")
+            with os.scandir(fd) as entries:
+                for entry in entries:
+                    remaining -= 1
+                    require(remaining >= 0 and time.monotonic() < deadline, "Buget de ștergere depășit.")
+                    if entry.is_dir(follow_symlinks=False):
+                        erase(fd, entry.name, depth + 1)
+                    else:
+                        os.unlink(entry.name, dir_fd=fd)
+            require(os.path.samestat(os.fstat(fd), os.stat(name, dir_fd=parent, follow_symlinks=False)),
+                    "Director schimbat în timpul ștergerii.")
+            os.rmdir(name, dir_fd=parent)
+        finally:
+            os.close(fd)
+
+    base = os.open(home.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        erase(base, home.name, 0)
+    finally:
+        os.close(base)
 
 
 def check_runtime(info, config):
@@ -359,10 +422,9 @@ class Student:
         self.home = self.base / "home"
         self.path = self.base / "state.json"
         self.data = None
-        if self.base.exists() or self.base.is_symlink():
+        if os.path.lexists(self.base):
             safe_dir(self.base, private=True)
-            require(self.path.is_file() and not self.path.is_symlink(), "Lipsesc metadatele sigure.")
-            self.data = json.loads(self.path.read_text())
+            self.data = read_metadata(self.path)
             require(self.data["id"] == sid and type(self.data["project"]) is int
                     and MIN_HOME <= self.data["project"] < 2**31, "Metadate incompatibile.")
 
@@ -524,7 +586,7 @@ class Student:
             if net:
                 require(set(net.get("Containers") or {}) <= {c["Id"] if c else None},
                         "Rețeaua este folosită de alt container.")
-            if self.home.exists() or self.home.is_symlink():
+            if os.path.lexists(self.home):
                 safe_dir(self.home)
                 if self.data["phase"] != "creating":
                     require(project(self.home) == self.data["project"], "Proiect home străin.")
@@ -543,12 +605,8 @@ class Student:
                 docker("rm", c["Id"])
             if net:
                 docker("network", "rm", net["Id"])
-            if self.home.exists():
-                mounts = run("findmnt", "-rn", "-o", "TARGET").splitlines()
-                require(not any(m == str(self.home) or m.startswith(str(self.home) + "/") for m in mounts)
-                        and self.home.parent.parent == STUDENTS and shutil.rmtree.avoids_symlink_attacks,
-                        "Ștergere nesigură.")
-                shutil.rmtree(self.home)
+            if os.path.lexists(self.home):
+                remove_home(self.home)
             pid = self.data["project"]
             quota(f"limit -p bsoft=0 bhard=0 isoft=0 ihard=0 {pid}")
             blocks, files = report(pid), report(pid, inodes=True)
@@ -562,7 +620,29 @@ class Student:
                     "Resurse fără metadate. Ștergerea este blocată.")
         return dict(id=self.sid, status="deleted")
 
-    def operate(self, op, plan, limits, *, servers=None):
+    def check_boot(self, *, live=False):
+        # The CLI does not run through the Node manager. Check the same fixed
+        # entrypoint before start, then the live Sentry before the DNS helper.
+        import sandbox_host as host
+        host.runtime_binary()
+        c, _ = self.container_project()
+        h, cfg = c["HostConfig"], c["Config"]
+        restart = h["RestartPolicy"]
+        require(c["Path"] == "/educode-init" and c.get("Args") in (None, [])
+                and cfg["Cmd"] == ["/educode-init"] and not cfg.get("Entrypoint")
+                and not cfg.get("Healthcheck") and not h.get("Init")
+                and restart["Name"] == "no" and restart["MaximumRetryCount"] == 0
+                and h["LogConfig"]["Type"] == "none" and not h.get("Annotations")
+                and not h.get("CapDrop") and not h.get("Sysctls") and not h.get("OomKillDisable")
+                and c.get("AppArmorProfile") != "unconfined", "Profil de pornire neconfirmat.")
+        host.check_init(Path(c["GraphDriver"]["Data"]["UpperDir"]))
+        state = c["State"]
+        require(type(state["Running"]) is bool and (not live or state["Running"]), "Stare incertă.")
+        if state["Running"]:
+            host.cgroups(c["Id"], state["Pid"])
+            host.probe(c["Id"], state["Pid"])
+
+    def operate(self, op, plan, limits, *, servers=None, before_dns=None):
         if op == "delete":
             return self.delete()
         if op == "create":
@@ -587,6 +667,8 @@ class Student:
             try:
                 result = self.measure()
                 require(result["status"] == "running", "Pornire eșuată.")
+                if before_dns:
+                    before_dns(live=True)
                 result["dns"] = configure_dns(result["container_id"], servers)
             except Exception:
                 docker("stop", result["container_id"])
@@ -608,7 +690,8 @@ def managed(student, op, plan, limits):
         ref = net["Id"]
         servers = dns_servers()
         egress.active(servers, ref)
-        result = student.operate(op, plan, limits, servers=servers)
+        student.check_boot()
+        result = student.operate(op, plan, limits, servers=servers, before_dns=student.check_boot)
         try:
             egress.active(servers, ref)
         except Exception:
