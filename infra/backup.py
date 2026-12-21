@@ -26,7 +26,7 @@ from storage import require
 from volume import confirm, locked, run, stopped, trusted
 
 from recovery_tree import (PLATFORM, HomeLimit, HomeLimits, directory as open_directory,
-                           extract, input_file, safe_member, tree)
+                           discard_placeholders, extract, input_file, safe_member, tree)
 
 SET = re.compile(r"[0-9]{8}T[0-9]{12}Z")
 STUDENT = re.compile("[a-z0-9][a-z0-9_-]{0,31}")
@@ -161,14 +161,24 @@ def validate_index(data, name):
     require(len({item["file"] for item in entries.values()}) == len(entries))
 
 
-def unpack(directory, work, key, item, platform):
+def unpack(directory, work, key, item, platform, *, original=False, legacy=False):
     require(re.fullmatch(r"[0-9a-f]{32}\.gpg",item["file"]))
     archive = work/"payload.tar"
     crypt(work,key,directory/item["file"],archive,True)
     require(checksum(archive) == item["sha256"])
     dest = work/"tree"
-    extract(archive,dest,platform)
-    require(tree(dest,platform) == item["tree"])
+    require(not legacy or original)
+    nodes = {} if legacy else None
+    try:
+        extract(archive, dest, platform, legacy_nodes=nodes, strict_links=original)
+        require(tree(dest, platform, legacy_nodes=nodes) == item["tree"])
+        if nodes:
+            discard_placeholders(dest, nodes)
+            print("Intrări vechi omise în carantină:", len(nodes), file=sys.stderr)
+    except (ValueError, OSError, tarfile.TarError, OverflowError):
+        if original:
+            raise s.Failure("legacy_tree_unverified" if legacy else "legacy_unsupported") from None
+        raise
     return dest
 
 
@@ -272,13 +282,16 @@ def snapshot(root, key):
     return name
 
 
-def restore(root,name,key,student=None,*,test=False,platform=False,export=False):
+def restore(root,name,key,student=None,*,test=False,platform=False,export=False,legacy=False):
     require(SET.fullmatch(name))
     directory = root/"backups"/name
     require(stat.S_ISDIR(directory.lstat().st_mode))
     recovery = root/"recovery"
     with tempfile.TemporaryDirectory(dir=recovery) as temp:
         data = read_index(directory,Path(temp),key)
+        original = "version" not in data
+        if legacy and not original:
+            raise s.Failure("legacy_format_required")
         entries = data["entries"]
         failed = data.get("failed_homes", {})
         if student in failed:
@@ -286,7 +299,8 @@ def restore(root,name,key,student=None,*,test=False,platform=False,export=False)
         if test:
             for scope,item in entries.items():
                 with tempfile.TemporaryDirectory(dir=temp) as scratch:
-                    unpack(directory,Path(scratch),key,item,scope=="platform")
+                    unpack(directory, Path(scratch), key, item, scope=="platform",
+                           original=original, legacy=legacy)
             if failed:
                 if not export:
                     raise s.Failure("backup_incomplete")
@@ -294,9 +308,10 @@ def restore(root,name,key,student=None,*,test=False,platform=False,export=False)
             return entries
         require((platform and student is None) or (not platform and student and STUDENT.fullmatch(student)))
         scope = "platform" if platform else "home-"+student
-        dest = recovery/(name+"-"+scope)
+        dest = recovery/(name+("-legacy-" if legacy else "-")+scope)
         require(scope in entries and not os.path.lexists(dest))
-        unpack(directory,Path(temp),key,entries[scope],scope=="platform").rename(dest)
+        unpack(directory, Path(temp), key, entries[scope], scope=="platform",
+               original=original, legacy=legacy).rename(dest)
         return dest
 
 
@@ -400,6 +415,7 @@ def main(argv):
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("verb",choices=("backup","restore-test","restore","tamper","header","prune"))
     parser.add_argument("--set")
+    parser.add_argument("--legacy", action="store_true")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--student")
     scope.add_argument("--platform",action="store_true")
@@ -409,6 +425,8 @@ def main(argv):
     mode.add_argument("--dry-run",action="store_true")
     args = parser.parse_args(argv)
     action = args.verb
+    if args.legacy and (action not in ("restore", "restore-test") or not SET.fullmatch(args.set or "")):
+        parser.error("--legacy cere restore sau restore-test și un --set explicit.")
     if not args.apply:
         print("Simulare",action,"· seturi păstrate",args.keep)
         return
@@ -435,7 +453,7 @@ def main(argv):
             else:
                 name = args.set or s.last_success(root/"backups")
                 require(action == "restore" or not (args.student or args.platform))
-                restore(root,name,secret(),args.student,test=action=="restore-test",platform=args.platform)
+                restore(root,name,secret(),args.student,test=action=="restore-test",platform=args.platform,legacy=args.legacy)
     except s.Failure as error:
         s.audit(action,"deny",error)
         sys.exit("Operație refuzată · " + str(error))

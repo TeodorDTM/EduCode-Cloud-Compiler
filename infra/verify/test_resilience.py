@@ -85,11 +85,11 @@ class Sets(unittest.TestCase):
 
     def test_failed_ciphertext_verification_is_never_published(self):
         unpack = b.unpack
-        def damaged(directory, work, key, item, platform):
+        def damaged(directory, work, key, item, platform, **options):
             if not platform and not getattr(damaged, "once", False):
                 damaged.once = True
                 (directory / item["file"]).write_bytes(b"broken")
-            return unpack(directory, work, key, item, platform)
+            return unpack(directory, work, key, item, platform, **options)
         with patch.object(b, "unpack", damaged):
             self.publish("unverified")
 

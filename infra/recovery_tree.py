@@ -84,7 +84,7 @@ class Budget:
 
 @contextmanager
 def opened(name, flags, parent=None):
-    fd = os.open(name, flags, dir_fd=parent)
+    fd = os.open(name, flags, 0o600, dir_fd=parent)
     try:
         yield fd
     finally:
@@ -193,7 +193,7 @@ def transfer(src, size, budget, target=None):
     return digest.hexdigest()
 
 
-def tree(base, platform, *, archive=None, copy_to=None, omitted=None, limits=None):
+def tree(base, platform, *, archive=None, copy_to=None, omitted=None, limits=None, legacy_nodes=None):
     """Inventory before data I/O. Preserve the Task 07 digest for data and symlinks."""
     links = {}
     digest = hashlib.sha256()
@@ -213,7 +213,12 @@ def tree(base, platform, *, archive=None, copy_to=None, omitted=None, limits=Non
     def save(fd, meta, rel):
         info = tarfile.TarInfo(str(rel))
         value = None
-        if stat.S_ISDIR(meta.st_mode):
+        kind = stat.S_IFMT(meta.st_mode)
+        if legacy_nodes and rel in legacy_nodes:
+            require(not archive and not copy_to and stat.S_ISREG(meta.st_mode)
+                    and meta.st_nlink == 1 and meta.st_size == 0)
+            kind, value = legacy_nodes[rel]
+        elif stat.S_ISDIR(meta.st_mode):
             info.type, info.mode = tarfile.DIRTYPE, 0o700
             if copy_to and rel.parts:
                 (copy_to/rel).mkdir(mode=0o700)
@@ -247,7 +252,7 @@ def tree(base, platform, *, archive=None, copy_to=None, omitted=None, limits=Non
             if not info.isreg():
                 archive.addfile(info)
             archive.members.clear()
-        digest.update(json.dumps([str(rel),stat.S_IFMT(meta.st_mode),value]).encode()+b"\n")
+        digest.update(json.dumps([str(rel),kind,value]).encode()+b"\n")
 
     require(not (copy_to and archive))
     with directory(base.parent) as parent:
@@ -288,7 +293,7 @@ class ArchiveReader:
         return self.source.read(size)
 
 
-def extract(archive, dest, platform=False):
+def extract(archive, dest, platform=False, *, legacy_nodes=None, strict_links=False):
     """Use one parser. Create only data, private directories and inert link text."""
     budget = Budget()
     dest.mkdir(mode=0o700)
@@ -309,8 +314,36 @@ def extract(archive, dest, platform=False):
                     seen_root = True
                 else:
                     with descend(root, rel.parts[:-1]) as parent:
-                        restore_member(root, parent, rel.name, entry, entries, budget)
+                        if legacy_nodes is not None and (entry.issym() or entry.isdev()):
+                            # Preserve old digest inputs without ever materializing a
+                            # link, FIFO or device. Exclusive empty files reserve names.
+                            require(len(legacy_nodes) < 4096)
+                            if entry.issym():
+                                require(0 < len(os.fsencode(entry.linkname)) <= 4095)
+                                node = stat.S_IFLNK, entry.linkname
+                            elif entry.isfifo():
+                                node = stat.S_IFIFO, None
+                            else:
+                                require(entry.ischr() or entry.isblk())
+                                node = (stat.S_IFCHR if entry.ischr() else stat.S_IFBLK,
+                                        os.makedev(entry.devmajor, entry.devminor))
+                            with opened(rel.name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, parent) as fd:
+                                os.fchmod(fd, 0o600)
+                            legacy_nodes[rel] = node
+                        else:
+                            if strict_links and entry.issym():
+                                safe_member(entry.linkname)
+                            if legacy_nodes is not None and entry.islnk():
+                                require(safe_member(entry.linkname) not in legacy_nodes)
+                            restore_member(root, parent, rel.name, entry, entries, budget)
                 reader.read_left = MAX_HEADER
+
+
+def discard_placeholders(dest, nodes):
+    with directory(dest) as root:
+        for path in nodes:
+            with descend(root, path.parts[:-1]) as parent:
+                os.unlink(path.name, dir_fd=parent)
 
 
 def restore_member(root, parent, name, entry, entries, budget):
