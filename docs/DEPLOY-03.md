@@ -2,7 +2,7 @@
 
 **Stare la 18 decembrie 2026.** Instalarea npm din cache, compilarea extensiei Node-API și probele cu procese simulate au trecut. Pe Kubuntu, operatorul a confirmat toate cele trei verificări de acces. Fluxul integrat s-a oprit la verificarea stocării. [Contractul și limitele](MANAGER-03.md) și [riscurile reziduale](THREAT-03.md) descriu exact ce poate face un web compromis.
 
-**Actualizare 07, 21 decembrie 2026.** Pe Kubuntu verificatorul instalat a confirmat LUKS2, XFS și cotele active după [corectarea interpretării raportului XFS](DEPLOY-07.md#reluarea-după-prima-montare). Fluxul prin manager necesită încă o probă separată. Pentru laboratorul Kubuntu deja instalat urmează [trecerea la LUKS2](DEPLOY-07.md), inclusiv schimbarea stocării pentru web, containerd și egress. Nu repeta crearea utilizatorilor. Pentru server nou instalează întâi codul, apoi revino la pașii 07 înainte de orice pornire cu date.
+**Actualizare 07, 21 decembrie 2026.** Pe Kubuntu verificatorul instalat a confirmat LUKS2, XFS și cotele active după [corectarea interpretării raportului XFS](DEPLOY-07.md#reluarea-după-prima-montare). [Accesul și fluxul integrat](#fluxul-pe-luks2) au trecut pe volumul deschis. Pentru laboratorul Kubuntu deja instalat urmează [trecerea la LUKS2](DEPLOY-07.md), inclusiv schimbarea stocării pentru web, containerd și egress. Nu repeta crearea utilizatorilor. Pentru server nou instalează întâi codul, apoi revino la pașii 07 înainte de orice pornire cu date.
 
 ## Pregătire
 
@@ -72,6 +72,15 @@ sudo ./infra/verify/manager-flow.sh --diagnose ID_SINTETIC
 ```
 
 Comanda este doar de citire. Afișează ultimul refuz recunoscut din jurnal pentru ID-ul indicat și verifică starea **actuală** a criptării din configurația checkout-ului. Nu contactează Docker, nu creează medii și nu schimbă stocarea. Dacă jurnalul a expirat, verificarea LUKS funcționează în continuare. Aceste modificări de diagnostic se folosesc din checkout fără reinstalarea serviciilor.
+
+## Fluxul pe LUKS2
+
+La 21 decembrie 2026 operatorul a repetat cele două probe pe Kubuntu, cu Docker Engine 29.10.2, overlay2, runsc release-20261207.4 și XFS prjquota pe LUKS2. După [separarea verificării de pornire](DEPLOY-07.md#verificarea-serviciilor-cu-dispozitive-izolate), ambele probe au trecut.
+
+- `manager-access.sh` a confirmat proprietarii și modul 0660 al socketurilor, refuzul accesului direct din web la Docker și verificator, accesul la manager și respingerea identităților UID/GID greșite.
+- `manager-flow.sh` a confirmat verificarea LUKS, pornirea runsc prin manager, crearea, editarea și citirea unui fișier în Workspace, terminalul interactiv cu revalidare, Run Python cu intrare, ieșire și cod final și curățarea resurselor.
+
+Proba folosește un cont sintetic prin clientul backendului. Nu acoperă interfața din browser ori redeschiderea după reboot. În timpul testului volumul era deschis. Autentificarea la creșterea sa rămâne [neconfirmată](STORAGE-07.md#salvare-cu-volumul-deschis).
 
 ## Probe manuale pe Kubuntu
 

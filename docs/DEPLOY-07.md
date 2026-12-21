@@ -80,7 +80,7 @@ sudo /usr/bin/python3 -IB infra/backup.py header --apply
 - **web** creează exclusiv o configurație sintetică root 0600 pe XFS, cu secret JWT nou și origine HTTPS localhost. **egress** transferă politica 05 verificată fără să șteargă tabelul nft sau fișierele anterioare. Păstrează semnătura și toate bridge-urile protejate. Pentru rețele vechi vezi [transferul filtrului](#transferul-filtrului). Un tabel absent, modificat sau cu o listă diferită oprește transferul.
 - **header** publică numai antetul criptat după o comparație SHA-256. Exportă-l acum pe suport separat conform [procedurii de backup](STORAGE-07.md). Păstrează registrul UUID separat pentru recuperare.
 
-Construiește imaginile în depozitul nou. Verifică profilul runsc cu DirectFS dezactivat și filtrul înaintea probei care creează un elev temporar. `grow` adaugă 1 GiB la dimensiunea logică la fiecare execuție a probei. Comanda administrativă grow cu țintă fixă este idempotentă.
+Construiește imaginile în depozitul nou. Verifică profilul runsc cu DirectFS dezactivat și filtrul înaintea probei care creează un elev temporar. Proba grow folosește ținta fixă de 33 GiB pentru imaginea de laborator de 32 GiB. La întrerupere între fișier, loop, LUKS2 și XFS, reia aceeași țintă. Alte dimensiuni folosesc comanda administrativă cu țintă explicită. Pentru ambele, cryptsetup cere parola LUKS de la provision.
 
 ```bash
 sudo systemctl start containerd.service docker.service &&
@@ -90,16 +90,17 @@ sudo docker --context default build -f docker/Dockerfile -t eccc-student-env . &
 sudo ./infra/preflight.sh
 ```
 
-Oprește-te la orice avertisment de stocare, egress, Docker sau runsc. Preflight este informativ. După verificarea rezultatelor, rulează
+Oprește-te la orice avertisment de stocare, egress, Docker sau runsc. Preflight este informativ. După verificarea rezultatelor, confirmă parola LUKS fără demontare. Dacă verificarea sau resize refuză parola, lasă volumul deschis și urmează [procedura de salvare](STORAGE-07.md#salvare-cu-volumul-deschis).
 
 ```bash
+sudo ./infra/verify/storage-lab.sh check-unlock --apply &&
 sudo ./infra/verify/storage-lab.sh grow --apply &&
 sudo systemctl stop docker.socket docker.service containerd.service educode-egress.service &&
 sudo ./infra/verify/storage-lab.sh backup --apply &&
 sudo ./infra/setup-storage.sh health
 ```
 
-Exportă setul publicat și testează și copia externă înainte de utilizare reală. Proba lock verifică fișierele de unitate instalate, închide volumul, încearcă să pornească serviciile și cere refuz. Introdu parola pentru redeschidere. Așteaptă ca webul să fie activ înainte de proba de acces.
+Exportă setul publicat și testează și copia externă înainte de utilizare reală. Proba lock cere mai întâi parola volumului prin test-passphrase. La refuz se oprește înainte de demontare. La succes verifică unitățile instalate, închide volumul, încearcă să pornească serviciile și cere refuz. Introdu din nou parola LUKS pentru redeschidere. Așteaptă ca webul să fie activ înainte de proba de acces.
 
 ```bash
 sudo ./infra/verify/storage-lab.sh lock --apply &&
@@ -142,6 +143,28 @@ sudo ./infra/verify/storage-lab.sh egress --apply
 
 Dacă există rețele vechi, confirmarea `MOVE EGRESS KEEP N` trebuie să corespundă numărului raportat. După confirmare scriptul repetă verificările. În configurația criptată, legacy_networks păstrează vechile ID-uri în setul nft filtrat la restaurare și la fiecare actualizare. Numai lista networks din inventarul Docker nou permite verificarea unei rețele pentru pornirea unui elev. O coliziune de nume de bridge blochează operația. Lista istorică rămâne protejată până la retragerea controlată a vechiului depozit. Nu publica policy.json sau ieșirea brută din nft. După succes continuă cu antetul.
 
+### Probe de creștere și recuperare pe Kubuntu
+
+La 21 decembrie 2026 operatorul a confirmat antetul criptat, pornirea Docker cu overlay2 în /srv/educode/docker și construirea ambelor imagini. Preflight a raportat maparea activă, aes-xts-plain64, XFS cu prjquota, runsc cu DirectFS dezactivat și filtrul activ.
+
+Proba de creștere s-a oprit la autentificarea pentru resize după ce fișierul și dispozitivul loop ajunseseră la 33 GiB. XFS nu fusese încă extins. Verificarea separată a parolei a refuzat deblocarea de probă. Cu volumul încă montat și serviciile oprite, operatorul a confirmat `PASS · backup`, `PASS · tamper`, `PASS · restore-test` și prezența mărcii last_backup. Exportul GPG verificat lângă imaginea loop a trecut și el. Această probă verifică restaurarea în carantină pe volumul deschis. Exportul este pe același disc și nu înlocuiește proba pe suport separat. Rămân de validat creșterea online, închiderea și redeschiderea, recuperarea pe o gazdă separată și rebootul.
+
+### Verificarea serviciilor cu dispozitive izolate
+
+Pe Kubuntu verificarea din /opt/educode a trecut după pornirea Docker, dar vechiul ExecStartPre pentru web s-a oprit cu status 1. Pentru o instalare anterioară cu această problemă, păstrează volumul montat, webul și managerul oprite și ambele protecții PrivateDevices active. Instalează noile unități în mentenanță. Acestea rulează [verificarea de gazdă](STORAGE-07.md#dovada-folosită-la-fiecare-operație) separat și așteaptă succesul. La prima instalare aceste fișiere sunt incluse în storage-install.
+
+```bash
+sudo /usr/bin/python3 -IB /opt/educode/infra/storage.py &&
+sudo systemctl stop educode-web.service educode-manager.socket educode-manager.service &&
+sudo install -o root -g root -m 0644 infra/educode-{web,manager}.service /etc/systemd/system/ &&
+sudo systemctl daemon-reload &&
+sudo systemctl start educode-verify.socket educode-manager.socket educode-web.service &&
+sudo ./infra/verify/manager-access.sh --apply &&
+sudo ./infra/verify/manager-flow.sh --apply
+```
+
+Operatorul a confirmat pe Kubuntu pornirea și [toate probele de acces și de flux](DEPLOY-03.md#fluxul-pe-luks2) pe volumul deschis, inclusiv ștergerea resurselor sintetice. Dacă ExecStartPre refuză din nou pornirea, verifică local `sudo journalctl -b -t educode-storage-check -n 5 -o cat --no-pager` și comunică doar codul stage. Nu publica unitatea cu variabile de mediu, fișierul de configurare sau jurnalele brute.
+
 ### Rezultate așteptate pentru o instalare completă
 
 ```text
@@ -152,6 +175,7 @@ PASS · loop EduCode, LUKS2 activ, aes-xts-plain64, XFS prjquota
 PASS · configurație privată pe volumul criptat
 PASS · politică egress pe LUKS2, reguli active
 PASS · header
+PASS · parola LUKS verificată, volumul rămâne deschis
 PASS · XFS extins online, cote mărite fără repornire, sys păstrat
 PASS · backup
 PASS · tamper

@@ -2,7 +2,7 @@
 
 [Model de amenințări](THREAT-07.md) · [Pași Kubuntu și Ubuntu Server](DEPLOY-07.md) · [Poarta 01](SANDBOX-01.md) · [Managerul 03](MANAGER-03.md)
 
-**Stare la 21 decembrie 2026.** Verificări offline cu dispozitive simulate și recuperare reală GnuPG în directoare temporare sintetice. Pe Kubuntu operatorul a confirmat refuzul vechiului loop simplu, verificarea LUKS2 cu XFS, redeschiderea volumului montat și controlul instalat pentru servicii. Vezi [raportul și pașii de reluare](DEPLOY-07.md#reluarea-după-prima-montare). Rămân probele integrate și validarea pe Ubuntu Server. Niciun rezultat anterior pentru XFS simplu nu dovedește funcționarea pe volumul nou.
+**Stare la 21 decembrie 2026.** Verificări offline cu dispozitive simulate și recuperare reală GnuPG în directoare temporare sintetice. Pe Kubuntu operatorul a confirmat refuzul vechiului loop simplu, verificarea LUKS2 cu XFS, redeschiderea volumului montat și controlul instalat pentru servicii. Vezi [raportul și pașii de reluare](DEPLOY-07.md#reluarea-după-prima-montare). Au trecut și antetul GPG, backupul, refuzul alterării, restaurarea, exportul local și [fluxul integrat 03](DEPLOY-03.md#fluxul-pe-luks2). Autentificarea LUKS pentru creștere a fost refuzată. Rămân redeschiderea, creșterea cu schimbarea planului, blocarea serviciilor, restaurarea independentă și validarea pe Ubuntu Server. Niciun rezultat anterior pentru XFS simplu nu dovedește funcționarea pe volumul nou.
 
 ## Un singur volum pentru date
 
@@ -29,6 +29,8 @@ Temporarele web, manager și verificator sunt tmpfs private cu limite. Compilare
 Cere stare [nesuspendată](https://docs.kernel.org/6.15/admin-guide/abi-testing.html), o singură țintă crypt pe toată maparea, tipul și parametrii activi și un antet LUKS2. Pentru loop verifică fișierul, proprietarul, modul, numărul de legături, dispozitivul și inode-ul suportului, offsetul și lipsa unei limite de lungime. Pentru LV corelează numele și dispozitivul. Fără chei ori tabel DM brut în diagnostic. Formatul C necunoscut, un utilitar absent, stderr neașteptat, timeout peste două secunde per utilitar sau rezultate contradictorii refuză operația.
 
 Verificarea este înaintea accesului la metadatele elevului în [evidence](../infra/sandbox_host.py). Managerul cere o dovadă nouă la open, live, exec, Run și reluare. Durata cache-ului pozitiv între cereri este zero. Blocarea comună ține până la lansare. Rămân reinspecția, proprietarul, DirectFS dezactivat, mapările UID/GID, cgroup, Sentry, DNS și nft. CLI-ul și probele de laborator reutilizează dovada. La eroare se aplică refuzul 503 și oprirea din 01. Modificările root în afara blocărilor și procesele deja pornite rămân limite ale modelului.
+
+Webul și managerul păstrează `PrivateDevices=true`. Protecția aplică [DevicePolicy=closed](https://man7.org/linux/man-pages/man5/systemd.exec.5.html) întregului cgroup și [prefixul +](https://man7.org/linux/man-pages/man5/systemd.service.5.html) nu anulează această limită. La fiecare pornire ExecStartPre lansează prin [systemd-run --wait](https://man7.org/linux/man-pages/man1/systemd-run.1.html) o verificare separată pe gazdă, într-o unitate temporară cu o comandă fixă instalată de root. Procesul nu primește configurația web. Verificarea durează cel mult 20 de secunde de execuție. Un eșec de lansare, timeout sau cod nenul blochează pornirea. Diagnosticul folosește identificatorul educode-storage-check. Nici webul, nici managerul nu au nevoie de drept de citire pe dispozitivele bloc. Verificatorul 01 repetă dovada independent înainte de fiecare operație.
 
 ## Operare și chei
 
@@ -79,6 +81,44 @@ Se extinde fișierul și se actualizează capacitatea loop sau se extinde LV-ul,
 3. Elimină exclusiv slotul vechi cu `cryptsetup luksKillSlot DISPOZITIV_CONFIRMAT NUMĂR_VECHI` după reconfirmare. Nu elimina ultimul slot. Verifică deblocarea la rece. Creează antet nou, verifică exportul și retrage controlat toate antetele vechi. Un antet vechi poate reactiva o parolă retrasă. La compromiterea cheii de volum reconstruiește pe volum nou și transferă controlat datele.
 4. Pentru copie rulează `sudo python3 -IB infra/backup.py header --apply`. Unealta salvează antetul pe XFS în privat, îl criptează și compară SHA-256 după decriptare. Exportă imediat numai `header-*.gpg` conform secțiunii următoare. Înregistrează asocierea cu UUID-ul într-un inventar separat, fără secrete.
 5. La avarie lucrează pe o clonă izolată, fără montări și fără servicii. Recuperează antetul din copia externă, decriptează-l cu GnuPG într-un tmpfs privat fără swap, verifică succesul autentificării, UUID-ul și slotul cu antet detașat înainte de [luksHeaderRestore](https://www.man7.org/linux/man-pages/man8/cryptsetup-luksHeaderRestore.8.html). Operația înlocuiește toate sloturile. Cere revizie independentă și confirmare manuală, fără automatizare pe original. Dacă toate parolele sunt pierdute, antetul singur este insuficient. Recuperează din setul GPG pe un volum nou. Pierderea și a cheii copiilor poate însemna pierdere definitivă.
+
+### Salvare cu volumul deschis
+
+Dacă parola LUKS este incertă și maparea încă funcționează, nu reporni calculatorul, nu demonta volumul, nu executa close, lock, provision sau formatarea. Nici antetul salvat, nici parola copiilor GPG nu deblochează singure volumul. Folosește o parolă sau un slot de recuperare deja păstrat separat. Proba următoare verifică parola la terminal cu [cryptsetup --test-passphrase](https://man7.org/linux/man-pages/man8/cryptsetup-open.8.html), pe dispozitivul brut identificat de verificator. Nu creează o mapare nouă.
+
+```bash
+sudo ./infra/verify/storage-lab.sh check-unlock --apply
+```
+
+Dacă proba a eșuat, prioritatea este copia datelor. Cu toate containerele și serviciile oprite controlat, păstrează XFS montat și urmează pașii 1–3 de mai jos. Dacă backup, tamper și restore-test au trecut deja, continuă direct cu exportul. Pe Kubuntu există o destinație de urgență lângă imaginea loop. Nu se acceptă un argument pentru destinație.
+
+```bash
+./infra/verify/storage-lab.sh export --dry-run &&
+sudo ./infra/verify/storage-lab.sh export --apply
+```
+
+Introdu parola copiilor. Exportul cere ca ultimul set publicat și ultimul antet să folosească această parolă. Reface restaurarea și verifică antetul pe XFS, copiază doar fișiere GPG autentificate și compară SHA-256 înaintea publicării. Rezultatul este `/srv/educode-vault/export-ID_SET/` root 0700, cu antetul protejat și subdirectorul ID_SET. O destinație existentă blochează suprascrierea. Nu copia fișierul loop sau temporarele odată cu exportul. Arhivele nu includ web.env sau carantina recovery. Păstrează separat sursa legacy și regenerează configurația web la recuperare.
+
+Această copie permite recuperarea după închiderea accidentală a mapării. Este pe același disc. Copiază setul și antetul criptat pe un suport independent, verifică sumele și testează restaurarea pe o gazdă separată înainte de a retrage originalul. Dacă nicio parolă sau metodă de recuperare înregistrată nu mai funcționează, pregătește un volum nou pe o altă gazdă conform procedurii de instalare. Păstrează imaginea și registrul vechi intacte. Restaurează în carantină și reverifică proprietarii și cotele. Nu considera finalizate testele de extindere sau reboot până la proba pe un volum care se poate redeschide.
+
+Pentru al doilea exemplar, folosește un suport dedicat de încredere, deja montat la `/mnt/educode-offline`, cu proprietari și permisiuni Unix. Verifică local identitatea lui și faptul că este fizic separat. Alege ID_SET din rezultatul PASS al exportului și înlocuiește doar textul ID_SET din prima linie. Nu crea un director la locul montării dacă lipsește suportul. Copierea cere o destinație nouă, fără suprascriere. A doua trecere rsync compară conținutul fără scrieri. Orice diferență sau eroare oprește confirmarea.
+
+```bash
+set_id=ID_SET
+source_dir="/srv/educode-vault/export-$set_id"
+copy_dir="/mnt/educode-offline/export-$set_id"
+[[ $set_id =~ ^[0-9]{8}T[0-9]{12}Z$ ]] &&
+sudo mountpoint -q /mnt/educode-offline &&
+sudo test -d "$source_dir" &&
+sudo mkdir -m 0700 -- "$copy_dir" &&
+sudo rsync -rt --ignore-existing -- "$source_dir/" "$copy_dir/" &&
+sudo sync -f "$copy_dir" &&
+differences=$(sudo rsync -rcni -- "$source_dir/" "$copy_dir/") &&
+[ -z "$differences" ] &&
+echo 'PASS · fișierele exportului corespund pe suportul separat'
+```
+
+Reimportă apoi subdirectorul ID_SET pe gazda de recuperare conform pasului 4 de mai jos. Compararea fișierelor nu certifică restaurarea operațională.
 
 ## Copii autentificate și restaurare
 
