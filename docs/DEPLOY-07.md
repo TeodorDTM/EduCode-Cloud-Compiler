@@ -6,7 +6,7 @@
 
 Gazdă dedicată, nativă, systemd și Docker Engine rootful cu serviciul containerd standard din Ubuntu. Sunt necesare /run tmpfs, comenzi din pachete de încredere, Node 22, Python 3.11+, GNU tar și GnuPG 2.4 cu OCB. Verifică local unitățile, inclusiv suprascrierile, și proprietarii directoarelor părinte. Nu aplica peste daemonul altei persoane sau un containerd cu argumente personalizate. Serviciile depind toate de acest volum. Docker și celelalte proiecte ale gazdei vor fi indisponibile cât timp volumul este închis. Pune deoparte separat configurația instalată și orice date vechi. Verifică spațiul fizic și memoria liberă.
 
-Pe Kubuntu presupunem starea descrisă în [03](DEPLOY-03.md), fără conturi reale, XFS din /srv/educode.xfs încă montat, t11 trecut, egress 05 activ cu lista de elevi goală și unitățile instalate în /opt/educode. Docker trebuie să nu mai aibă containere pornite. Serverul nou urmează secțiunea separată de mai jos.
+Pe Kubuntu presupunem starea descrisă în [03](DEPLOY-03.md), fără conturi reale, XFS din /srv/educode.xfs încă montat, t11 trecut, egress 05 activ fără elevi în execuție și unitățile instalate în /opt/educode. Docker trebuie să nu mai aibă containere pornite. Serverul nou urmează secțiunea separată de mai jos.
 
 ```bash
 cd /home/teodor/EduCode
@@ -26,7 +26,7 @@ free -h
 df -h /srv /srv/educode
 ```
 
-Dacă există containere active, oprește-le controlat înainte de continuare. Nu porni scripturile de migrare pe un sistem care scrie în fișierele sursă. Dacă vechiul laborator are alt fstab, alt proprietar sau alte rețele, conservă sursa și investighează local.
+Dacă există containere active, oprește-le controlat înainte de continuare. Nu porni scripturile de migrare pe un sistem care scrie în fișierele sursă. Dacă vechiul laborator are alt fstab, alt proprietar sau dispozitive conectate la bridge-urile elevilor, conservă sursa și investighează local.
 
 ### Profilul gazdei dedicate
 
@@ -48,52 +48,101 @@ Sunt așteptate doar antetul listei de swap și `|/bin/false`. Verifică politic
 
 ## Kubuntu · trecerea de pe vechiul loop
 
-Introdu confirmările tastate exact cum apar, doar după ce verifici ținta. Cryptsetup cere parola la formatare și la deblocare. Pentru antet și seturi folosește alt secret aleatoriu. Nu folosi sudo -S, pipe-uri cu parole sau înregistrări ale terminalului.
+Introdu confirmările tastate exact cum apar, doar după ce verifici ținta. Cryptsetup cere parola la formatare și la deblocare. Pentru antet și seturile de backup folosește o parolă separată de cea LUKS. Generează în managerul tău de parole 48 de caractere aleatorii din litere și cifre, salvează parola înainte de prima copie și păstrează o copie de recuperare offline, separată de server și de arhive. Introdu parola numai la promptul ascuns. La header și backup o introduci de două ori, la restore-test o singură dată. Nu folosi sudo -S, pipe-uri cu parole sau înregistrări ale terminalului.
 
 ```bash
-sudo ./infra/verify/storage-lab.sh retire --apply
-sudo ./infra/verify/storage-install.sh --apply
-sudo ./infra/verify/storage-lab.sh provision --apply
-sudo ./infra/setup-storage.sh health
-sudo ./infra/setup-storage.sh migrate --apply
-sudo ./infra/verify/storage-lab.sh web --apply
+sudo ./infra/verify/storage-lab.sh retire --apply &&
+sudo ./infra/verify/storage-install.sh --apply &&
+sudo ./infra/verify/storage-lab.sh provision --apply &&
+sudo ./infra/setup-storage.sh health &&
+sudo /usr/bin/python3 -IB /opt/educode/infra/storage.py
+```
+
+Dacă provision a fost întrerupt, urmează [reluarea după prima montare](#reluarea-după-prima-montare). Continuă de aici numai după verificarea instalării și dacă migrarea nu a creat deja directorul legacy.
+
+```bash
+sudo ./infra/setup-storage.sh migrate --apply &&
+sudo ./infra/verify/storage-lab.sh web --apply &&
+sudo ./infra/verify/storage-lab.sh diagnose-egress &&
 sudo ./infra/verify/storage-lab.sh egress --apply
-sudo python3 -IB infra/backup.py header --apply
+```
+
+După transferul verificat, salvează antetul protejat.
+
+```bash
+sudo /usr/bin/python3 -IB infra/backup.py header --apply
 ```
 
 - **retire** acceptă exact vechea intrare de laborator, verifică refuzul XFS simplu, face copie timestamped a fstab, demontează, comentează intrarea și închide accesul la directorul gol prin mod 000. Nu șterge imaginea. Pentru o imagine legacy lipsă nu simula această probă ca trecută.
 - **storage-install** instalează diferențele peste codul 03 oprit. Combină configurarea Docker prin jq, validează cu dockerd și păstrează copii datate ale fișierelor de configurare Docker și containerd modificate. Înlocuiește vechiul drop-in educode.conf. Nu repornește daemonii. Nu acorda drepturi de scriere serviciilor asupra instalării.
 - **provision** creează exclusiv fișierul nou, verifică lipsa semnăturilor, montărilor și dependențelor înainte de fiecare formatare și montează. Numele de dispozitiv, registrul, antetul și suportul trebuie să corespundă la refolosire. Nu folosi fstab sau crypttab pentru această cale. Dacă apare o întrerupere înainte de salvarea registrului, un fișier sau LV deja creat blochează o nouă formatare. Păstrează-l și verifică manual identitatea, antetul și XFS înainte de recuperare.
 - **migrate** montează vechea imagine numai pentru citire cu norecovery, nosuid, nodev și noexec. Copiază arborele vechi, inclusiv Docker, și /opt/educode/data dacă există, în `recovery/legacy/{xfs,web}`. Verifică printr-o a doua trecere rsync cu checksum. Refuză suprapunerea. Nu activează automat datele copiate, nu reface ID-urile de proiect XFS și nu șterge sursa. Vechiul XFS trebuie demontat curat. Pentru date utile, înainte de activare, urmează [recuperarea în carantină](STORAGE-07.md), verifică proprietarii, integritatea SQLite, legăturile, imaginile, proiectele și cotele. Laboratorul pornește cu o bază nouă. Nu reutiliza cheile aplicației vechi. Datele istorice rămân expuse în vechile imagini, jurnale și copii de pe ext4 până la retragerea controlată a suportului.
-- **web** creează exclusiv o configurație sintetică root 0600 pe XFS, cu secret JWT nou și origine HTTPS localhost. **egress** transferă politica 05 goală verificată fără să șteargă tabelul nft sau fișierele anterioare. Păstrează semnătura și restricțiile. Dacă filtrul lipsește, proba nu îl consideră valid.
+- **web** creează exclusiv o configurație sintetică root 0600 pe XFS, cu secret JWT nou și origine HTTPS localhost. **egress** transferă politica 05 verificată fără să șteargă tabelul nft sau fișierele anterioare. Păstrează semnătura și toate bridge-urile protejate. Pentru rețele vechi vezi [transferul filtrului](#transferul-filtrului). Un tabel absent, modificat sau cu o listă diferită oprește transferul.
 - **header** publică numai antetul criptat după o comparație SHA-256. Exportă-l acum pe suport separat conform [procedurii de backup](STORAGE-07.md). Păstrează registrul UUID separat pentru recuperare.
 
 Construiește imaginile în depozitul nou. Verifică profilul runsc cu DirectFS dezactivat și filtrul înaintea probei care creează un elev temporar. `grow` adaugă 1 GiB la dimensiunea logică la fiecare execuție a probei. Comanda administrativă grow cu țintă fixă este idempotentă.
 
 ```bash
-sudo systemctl start containerd.service docker.service
-sudo ./infra/setup-egress.sh --apply
-sudo docker --context default build -f docker/Dockerfile.base -t eccc-student-base:24.04 .
-sudo docker --context default build -f docker/Dockerfile -t eccc-student-env .
+sudo systemctl start containerd.service docker.service &&
+sudo ./infra/setup-egress.sh --apply &&
+sudo docker --context default build -f docker/Dockerfile.base -t eccc-student-base:24.04 . &&
+sudo docker --context default build -f docker/Dockerfile -t eccc-student-env . &&
 sudo ./infra/preflight.sh
-sudo ./infra/verify/storage-lab.sh grow --apply
-sudo systemctl stop docker.socket docker.service containerd.service educode-egress.service
-sudo ./infra/verify/storage-lab.sh backup --apply
+```
+
+Oprește-te la orice avertisment de stocare, egress, Docker sau runsc. Preflight este informativ. După verificarea rezultatelor, rulează
+
+```bash
+sudo ./infra/verify/storage-lab.sh grow --apply &&
+sudo systemctl stop docker.socket docker.service containerd.service educode-egress.service &&
+sudo ./infra/verify/storage-lab.sh backup --apply &&
 sudo ./infra/setup-storage.sh health
 ```
 
 Exportă setul publicat și testează și copia externă înainte de utilizare reală. Proba lock verifică fișierele de unitate instalate, închide volumul, încearcă să pornească serviciile și cere refuz. Introdu parola pentru redeschidere. Așteaptă ca webul să fie activ înainte de proba de acces.
 
 ```bash
-sudo ./infra/verify/storage-lab.sh lock --apply
-sudo systemctl start educode-egress.service containerd.service docker.service
-sudo ./infra/setup-egress.sh --apply
-sudo systemctl start educode-verify.socket educode-manager.socket educode-web.service
-sudo ./infra/verify/manager-access.sh --apply
+sudo ./infra/verify/storage-lab.sh lock --apply &&
+sudo systemctl start educode-egress.service containerd.service docker.service &&
+sudo ./infra/setup-egress.sh --apply &&
+sudo systemctl start educode-verify.socket educode-manager.socket educode-web.service &&
+sudo ./infra/verify/manager-access.sh --apply &&
 sudo ./infra/verify/manager-flow.sh --apply
 ```
 
-### Rezultat așteptat, încă neconfirmat
+### Reluarea după prima montare
+
+Pe Kubuntu la 21 decembrie 2026, operatorul a confirmat refuzul XFS simplu, păstrarea imaginii vechi și instalarea protecțiilor. Prima rulare de provision s-a oprit după înregistrarea UUID-ului și montarea XFS, înainte de crearea directoarelor. Raportul `xfs_quota -x -c 'state -p'` din xfsprogs 6.18 avea contabilizarea și aplicarea active, urmate de șase rânduri despre grație și avertismente. Parserul inițial a refuzat acel format. Cu verificatorul corectat, operatorul a confirmat diagnosticul, open, health cu LUKS2 activ, aes-xts-plain64 și AES-NI și controlul din /opt/educode. La această etapă last_backup era null.
+
+Dacă întâlnești acest caz cu imaginea deja înregistrată și montată, păstrează ambele imagini și serviciile oprite. Nu repeta retire, instalarea completă sau provision. Din checkout-ul verificat rulează mai întâi diagnosticul fără scrieri. La refuz păstrează doar codul stage. Fără registru sau cu o altă eroare oprește-te pentru investigație. Nu recrea antetul sau sistemul de fișiere.
+
+```bash
+sudo ./infra/verify/storage-lab.sh diagnose &&
+sudo ./infra/setup-storage.sh open --apply &&
+sudo ./infra/setup-storage.sh health &&
+sudo /usr/bin/python3 -IB infra/storage.py &&
+sudo install -o root -g root -m 0644 infra/storage.py /opt/educode/infra/storage.py &&
+sudo /usr/bin/python3 -IB /opt/educode/infra/storage.py &&
+echo 'PASS · verificator instalat'
+```
+
+Open validează întâi montarea existentă și apoi completează directoarele. Verificarea pentru servicii include căile private și configurația daemonului. La succes revino la pasul migrate de mai sus. Nu relua o migrare întreruptă peste o destinație deja creată.
+
+### Transferul filtrului
+
+Pe Kubuntu migrarea în carantină și configurarea web au trecut. Prima probă egress a refuzat lista veche cu o rețea. Un `docker ps` gol confirmă doar că nu rulează containere. Diagnosticul a verificat că regulile și lista din kernel corespundeau, depozitul nou era gol și nu existau interfețe conectate la bridge-ul vechi. Operatorul a instalat verificatorul actualizat și a confirmat `PASS · politică egress pe LUKS2, reguli active`.
+
+La o instalare întreruptă **după web și înainte de transfer**, folosește blocul următor cu Docker și serviciile aplicației oprite, din checkout-ul verificat. La o instalare nouă, storage-install a copiat deja codul potrivit. Nu repeta migrarea, nu șterge rețelele vechi și nu goli tabelul nft.
+
+```bash
+sudo ./infra/verify/storage-lab.sh diagnose-egress &&
+sudo install -o root -g root -m 0644 infra/egress.py /opt/educode/infra/egress.py &&
+sudo ./infra/verify/storage-lab.sh egress --apply
+```
+
+Dacă există rețele vechi, confirmarea `MOVE EGRESS KEEP N` trebuie să corespundă numărului raportat. După confirmare scriptul repetă verificările. În configurația criptată, legacy_networks păstrează vechile ID-uri în setul nft filtrat la restaurare și la fiecare actualizare. Numai lista networks din inventarul Docker nou permite verificarea unei rețele pentru pornirea unui elev. O coliziune de nume de bridge blochează operația. Lista istorică rămâne protejată până la retragerea controlată a vechiului depozit. Nu publica policy.json sau ieșirea brută din nft. După succes continuă cu antetul.
+
+### Rezultate așteptate pentru o instalare completă
 
 ```text
 PASS · XFS pe loop simplu refuzat

@@ -28,7 +28,7 @@ Stiva obligatorie este loop nou sau LV dedicat → LUKS2 → XFS prjquota. Vechi
 
 Oprește elevii prin `student-stop.sh` înainte de aplicare. Alte containere pot rămâne active. Verifică sursele din [egress.conf](egress.conf) și adresele DNS înainte de a continua. Prima comandă de simulare este și comportamentul fără argumente. Fără privilegii afișează șablonul, serviciul și căile. Cu sudo inventariază rețelele, citește rutele, interoghează DNS, afișează tranzacția concretă și rulează `nft --check`. În simulare, tokenul unei noi instalări e reprezentat prin zerouri. La aplicare se recitesc datele și se generează un token aleatoriu. DNS și rutele se pot schimba între comenzi.
 
-**Trecerea la 07.** Pentru vechea politică din /etc/educode-egress folosește [proba egress din procedura de transfer](../docs/DEPLOY-07.md). Politica activă este acum pe volumul criptat. Nu elimina manual tabelul sau legăturile.
+**Trecerea la 07.** Pentru vechea politică din /etc/educode-egress folosește [proba egress din procedura de transfer](../docs/DEPLOY-07.md). Politica activă este acum pe volumul criptat. [Transferul filtrului](../docs/DEPLOY-07.md#transferul-filtrului) păstrează bridge-urile vechi sub aceleași reguli, fără a le considera rețele ale instalării noi. Nu elimina manual tabelul sau legăturile.
 
 Rulează pe rând. Oprește-te la prima eroare și păstrează diagnosticul. Nu sunt necesare reconstrucția imaginii sau repornirea Docker. t05 și t10 necesită internet. t10 adaugă o secțiune la raport, iar suita completă îl înlocuiește. Salvează secțiunea înainte de a rula suita.
 

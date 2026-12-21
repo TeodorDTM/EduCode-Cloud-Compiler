@@ -2,7 +2,7 @@
 
 **Stare la 18 decembrie 2026.** Instalarea npm din cache, compilarea extensiei Node-API și probele cu procese simulate au trecut. Pe Kubuntu, operatorul a confirmat toate cele trei verificări de acces. Fluxul integrat s-a oprit la verificarea stocării. [Contractul și limitele](MANAGER-03.md) și [riscurile reziduale](THREAT-03.md) descriu exact ce poate face un web compromis.
 
-**Actualizare 07.** Pentru laboratorul Kubuntu deja instalat urmează [trecerea la LUKS2](DEPLOY-07.md), inclusiv schimbarea stocării pentru web, containerd și egress. Nu repeta crearea utilizatorilor. Pentru server nou instalează întâi codul, apoi revino la pașii 07 înainte de orice pornire cu date.
+**Actualizare 07, 21 decembrie 2026.** Pe Kubuntu verificatorul instalat a confirmat LUKS2, XFS și cotele active după [corectarea interpretării raportului XFS](DEPLOY-07.md#reluarea-după-prima-montare). Fluxul prin manager necesită încă o probă separată. Pentru laboratorul Kubuntu deja instalat urmează [trecerea la LUKS2](DEPLOY-07.md), inclusiv schimbarea stocării pentru web, containerd și egress. Nu repeta crearea utilizatorilor. Pentru server nou instalează întâi codul, apoi revino la pașii 07 înainte de orice pornire cu date.
 
 ## Pregătire
 
