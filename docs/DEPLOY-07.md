@@ -147,7 +147,9 @@ Dacă există rețele vechi, confirmarea `MOVE EGRESS KEEP N` trebuie să coresp
 
 La 21 decembrie 2026 operatorul a confirmat antetul criptat, pornirea Docker cu overlay2 în /srv/educode/docker și construirea ambelor imagini. Preflight a raportat maparea activă, aes-xts-plain64, XFS cu prjquota, runsc cu DirectFS dezactivat și filtrul activ.
 
-Proba de creștere s-a oprit la autentificarea pentru resize după ce fișierul și dispozitivul loop ajunseseră la 33 GiB. XFS nu fusese încă extins. Verificarea separată a parolei a refuzat deblocarea de probă. Cu volumul încă montat și serviciile oprite, operatorul a confirmat `PASS · backup`, `PASS · tamper`, `PASS · restore-test` și prezența mărcii last_backup. Exportul GPG verificat lângă imaginea loop a trecut și el. Această probă verifică restaurarea în carantină pe volumul deschis. Exportul este pe același disc și nu înlocuiește proba pe suport separat. Rămân de validat creșterea online, închiderea și redeschiderea, recuperarea pe o gazdă separată și rebootul.
+Proba de creștere s-a oprit la autentificarea pentru resize după ce fișierul și dispozitivul loop ajunseseră la 33 GiB. XFS nu fusese încă extins. Verificarea separată a parolei a refuzat deblocarea de probă. Cu volumul încă montat și serviciile oprite, operatorul a confirmat `PASS · backup`, `PASS · tamper`, `PASS · restore-test` și prezența mărcii last_backup. Exportul GPG verificat lângă imaginea loop a trecut și el. Această probă verifică restaurarea în carantină pe volumul deschis. Exportul este pe același disc și nu înlocuiește proba pe suport separat. Rămân de validat creșterea online, blocarea și redeschiderea volumului principal, recuperarea pe o gazdă separată și rebootul.
+
+Pe 21 decembrie 2026 operatorul a confirmat și rezultatul `prepare` cu `ok` pentru imaginea de înlocuire de 32 GiB. Parola nouă a permis redeschiderea copiei. Verificarea cotelor și comparația în ambele sensuri au trecut cu serviciile oprite. Parola originală rămâne neconfirmată. La prima repornire continuă cu [activarea copiei verificate](REBOOT-07.md#după-reboot).
 
 ### Verificarea serviciilor cu dispozitive izolate
 

@@ -2,6 +2,8 @@
 
 Acest traseu se aplică exclusiv laboratorului de 32 GiB din [instalarea 07](DEPLOY-07.md). Dacă parola LUKS funcționează deja la `sudo ./infra/verify/storage-lab.sh check-unlock --apply`, folosește [deblocarea obișnuită](STORAGE-07.md#operare-și-chei). Pentru o mapare închisă fără parolă sau slot de recuperare funcțional, folosește copia GPG verificată pe un volum nou. Scriptul nu poate recupera parola inițială.
 
+**Starea laboratorului la 21 decembrie 2026.** Operatorul a confirmat `PASS` și evenimentul `prepare` cu rezultat `ok`. Păstrează serviciile oprite până la repornire. Pentru acest laborator continuă direct cu [pașii de după reboot](#după-reboot). Activarea rămâne de verificat pe gazdă.
+
 ## Înainte de reboot
 
 Începe cu [salvarea datelor și exportul](STORAGE-07.md#salvare-cu-volumul-deschis). Păstrează și un exemplar pe un suport independent. Copia de înlocuire și exportul local sunt pe același disc. Defectarea discului le poate pierde pe ambele. Pe gazda deschisă pregătește în managerul de parole o parolă LUKS nouă și asigură-te că o vei putea accesa după repornire. Păstrează separat parola GPG.
@@ -51,10 +53,12 @@ sudo ./infra/setup-storage.sh health
 
 Introdu parola LUKS nouă pentru verificare. Confirmă `ACTIVATE VERIFIED COPY` numai pentru copia pregătită. Introdu aceeași parolă la deschiderea finală. Activarea refuză o mapare principală activă sau o semnătură de identitate diferită. Imaginea originală se păstrează la `/srv/educode-vault/reboot/previous.luks`, iar vechiul registru este în câmpul original al fișierului copy.json privat. Noua imagine ocupă calea standard. Dacă după schimbarea registrului eșuează deblocarea finală, folosește `sudo ./infra/setup-storage.sh open --apply` cu parola nouă și verifică health înainte să continui.
 
-După PASS și health cu encrypted true, creează un antet pentru noul UUID folosind parola GPG. Păstrează antetul vechi asociat exclusiv imaginii originale. Exportă noul antet conform [procedurii de backup](STORAGE-07.md#copii-autentificate-și-restaurare). Apoi pornește serviciile și reia controlul integrat.
+Continuă doar dacă vezi `PASS · copie activată, original păstrat, stocare reverificată` și health raportează `encrypted` true și `mapping` active. Salvează antetul noului UUID cu parola GPG. Păstrează antetul vechi asociat exclusiv imaginii originale. Creează un set nou înainte de export, deoarece ID-ul setului anterior are deja o destinație și exportul refuză suprascrierea. Păstrează și un [exemplar pe suport independent](STORAGE-07.md#salvare-cu-volumul-deschis). Apoi pornește serviciile și reia controlul integrat.
 
 ```bash
 sudo /usr/bin/python3 -IB infra/backup.py header --apply &&
+sudo ./infra/verify/storage-lab.sh backup --apply &&
+sudo ./infra/verify/storage-lab.sh export --apply &&
 sudo systemctl start educode-egress.service containerd.service docker.service &&
 sudo ./infra/setup-egress.sh --apply &&
 sudo systemctl start educode-verify.socket educode-manager.socket educode-web.service &&
