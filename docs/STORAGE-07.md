@@ -120,6 +120,8 @@ echo 'PASS · fișierele exportului corespund pe suportul separat'
 
 Reimportă apoi subdirectorul ID_SET pe gazda de recuperare conform pasului 4 de mai jos. Compararea fișierelor nu certifică restaurarea operațională.
 
+Pentru cazul concret al laboratorului Kubuntu de 32 GiB cu maparea încă activă există o [procedură de înlocuire înainte de reboot](REBOOT-07.md). Aceasta creează o copie LUKS2 cu parolă nouă și verifică redeschiderea și datele înainte de a permite trecerea la pasul de după reboot. Nu încerca procedura pe un volum de producție.
+
 ## Copii autentificate și restaurare
 
 Am ales GNU tar și GnuPG 2.4 cu [OCB forțat](https://www.gnupg.org/documentation/manuals/gnupg/OpenPGP-Options.html), disponibile prin distribuție, fără serviciu permanent sau compresie intensivă. Libgcrypt a avut [evaluări independente pe configurații specifice](https://csrc.nist.gov/projects/cryptographic-module-validation-program/Certificate/4793). Acestea nu certifică versiunea locală, modul OCB sau scripturile EduCode. Păstrează pachetele actualizate. Criptarea simetrică folosește AES-256-OCB și S2K SHA-256 cu parametrul 65011712. Parola intră prin descriptorul 0, cu agentul automat și cache-ul dezactivate. Nu se acceptă trecerea la CFB. Sunt validate codul procesului și mesajele de stare pentru AEAD înaintea extragerii.
