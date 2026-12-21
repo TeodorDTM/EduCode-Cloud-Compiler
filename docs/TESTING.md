@@ -6,7 +6,7 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, GNU tar, GnuPG 2.4 c
 
 | Comandă | Ce verifică |
 |---|---|
-| `npm test` | Indexul Git și 336 de cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
+| `npm test` | Indexul Git și 346 de cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
 | `npm run test:frontend` | Cele 3 regresii statice din `frontend/qa`, fără browser sau istoric Git |
 | `npm run test:sandbox` | 186 de cazuri, inclusiv managerul, cu gazda și Docker simulate |
 | `npm run test:loopback` | Separat, 38 de cazuri HTTP și WebSocket. Cere porturi efemere pe 127.0.0.1. SQLite este în memorie, iar e-mailul, OAuth și Docker sunt simulate |
@@ -22,7 +22,7 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, GNU tar, GnuPG 2.4 c
 
 `npm run test:lab` fără confirmare refuză cu codul 2 și afișează cerințele. Folosește o gazdă Linux dedicată, fără elevi sau date reale, și o copie verificată a codului. Urmează [pregătirea infrastructurii](../infra/README.md) și [cerințele de izolare](SANDBOX-01.md). Sunt necesare Docker local cu overlay2, imaginea `eccc-student-env` cu `/educode-init`, runsc configurat pentru EduCode, cgroup v2, XFS inscriptibil pe LUKS cu cote de proiect active, systemd și filtrul nftables EduCode cu DNS, APT și pip permise.
 
-**Stocare 07.** Cele 34 de cazuri din test_storage.py, test_volume.py și test_backup.py folosesc topologii simulate și directoare sintetice. GnuPG și GNU tar rulează efectiv fără privilegii. Folosește [instalarea 07](DEPLOY-07.md) înainte de probele cu Docker. XFS trebuie să se afle direct pe maparea LUKS2. Pe laptop, imaginea nouă conține LUKS2 și poate sta pe ext4 simplu. Probele cu privilegii storage-lab și restore-test rămân separate de npm test și t01–t11.
+**Stocare 07.** Cele 44 de cazuri din test_storage.py, test_volume.py, test_backup.py și test_recovery.py folosesc topologii simulate și directoare sintetice. Testele de reluare acoperă raportul complet XFS din Kubuntu, refuzul la cote dezactivate sau rezultate neclare și deschiderea unui volum deja montat fără reformatare. GnuPG și GNU tar rulează efectiv fără privilegii. Folosește [instalarea 07](DEPLOY-07.md) înainte de probele cu Docker. XFS trebuie să se afle direct pe maparea LUKS2. Pe laptop, imaginea nouă conține LUKS2 și poate sta pe ext4 simplu. Probele cu privilegii storage-lab și restore-test rămân separate de npm test și t01–t11.
 
 Operatorul rulează **`./infra/verify/lab.sh --apply`** din rădăcina proiectului într-o sesiune root pe gazda pregătită. Echivalentul npm este `npm run test:lab -- --apply`. Probele consumă resurse până la limite și folosesc rețeaua. La eșec verifică raportul și eventualele resurse `zz-test-*` rămase.
 

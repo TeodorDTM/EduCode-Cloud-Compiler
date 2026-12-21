@@ -116,9 +116,11 @@ def create(kind, size):
         "--pbkdf", "argon2id", "--pbkdf-memory", "262144", "--pbkdf-parallel", "2",
         "--iter-time", "2000", "--verify-passphrase", raw, prompt=True)
     unlock(raw, record)
-    blank(s.MAPPER, "crypt")
-    run("mkfs.xfs", "-K", "-L", "EDUCODE", s.MAPPER)
-    with s.PIN.open("x") as out:
+    with s.stage("xfs_blank"):
+        blank(s.MAPPER, "crypt")
+    with s.stage("xfs_create"):
+        run("mkfs.xfs", "-K", "-L", "EDUCODE", s.MAPPER)
+    with s.stage("volume_record_write"), s.PIN.open("x") as out:
         json.dump(record, out)
         out.flush()
         os.fsync(out.fileno())
@@ -157,7 +159,8 @@ def mount_volume(action, kind, size):
         require(action == "open" or record["kind"] == kind)
         if any(path == s.ROOT for path, *_ in s.mounts("1")):
             s.verify()
-            layout()
+            with s.stage("layout"):
+                layout()
             return
         bare()
         if os.path.lexists(s.MAPPER):
@@ -172,7 +175,8 @@ def mount_volume(action, kind, size):
             and s.query("blkid", "-p", "-s", "LABEL", "-o", "value", s.MAPPER) == "EDUCODE")
     run("mount", "-t", "xfs", "-o", "prjquota", s.MAPPER, s.ROOT)
     s.verify()
-    layout()
+    with s.stage("layout"):
+        layout()
 
 
 def close():
@@ -303,8 +307,8 @@ def main(argv):
                 health()
             else:
                 s.verify()
-    except Exception:
-        s.audit(action, "deny")
+    except Exception as error:
+        s.audit(action, "deny", error)
         sys.exit("Operație refuzată. Verifică docs/STORAGE-07.md.")
     s.audit(action, "ok")
 

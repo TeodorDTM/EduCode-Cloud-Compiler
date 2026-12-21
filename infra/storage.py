@@ -1,4 +1,5 @@
 """One fresh host proof per operation. Never read a DM table or volume key."""
+from contextlib import contextmanager
 import datetime
 import json
 import os
@@ -21,13 +22,32 @@ SYS = Path("/sys/dev/block")
 CIPHER = "aes-xts-plain64"
 
 
+class Failure(ValueError):
+    """Fixed diagnostic codes only, never raw command output."""
+
+
+@contextmanager
+def stage(code):
+    try:
+        yield
+    except Failure:
+        raise
+    except subprocess.TimeoutExpired:
+        raise Failure(code + "_timeout") from None
+    except subprocess.CalledProcessError:
+        raise Failure(code + "_exit") from None
+    except (OSError, KeyError, TypeError, ValueError):
+        raise Failure(code) from None
+
+
 def require(condition):
     if not condition:
         raise ValueError("Dovadă de stocare incompletă.")
 
 
-def audit(action, result):
+def audit(action, result, error=None):
     print(json.dumps(dict(event="educode_storage", operation=action, result=result,
+                          stage=str(error) if isinstance(error, Failure) else None,
                           time=datetime.datetime.now(datetime.timezone.utc).isoformat())),
           file=sys.stderr, flush=True)
 
@@ -122,70 +142,104 @@ def status(raw, kind, size, mounted):
     # C locale. Reject extra lines, missing fields, duplicates and extra flags.
     lines = query("cryptsetup", "status", NAME).splitlines()
     heading = f"{MAPPER} is active" + (" and is in use." if mounted else ".")
+    if not mounted and lines and lines[0] == f"{MAPPER} is active and is in use.":
+        raise Failure("mapper_busy")
     require(lines and lines[0] == heading)
     values = {}
     for line in lines[1:]:
         field, colon, value = line.strip().partition(":")
         require(colon and value.strip() and field not in values)
         values[field] = value.strip()
-    require(values.pop("keysize") in ("512 bits", "512 [bits]")
-            and values.pop("key location") in ("keyring", "dm-crypt")
-            and values.pop("sector size") in ("512", "512 [bytes]"))
-    for name, count in (("offset", 32768), ("size", size)):
-        require(values.pop(name) in (f"{count} sectors", f"{count} [512-byte units] ({count*512} [bytes])"))
-    if kind == "loop":
-        require(values.pop("loop") == str(LOOP))
-    device = Path(values.pop("device"))
-    require((device == raw or (kind == "lv" and device in (LV, Path("/dev/mapper/educode_vg-educode_data"))))
-            and node_id(device) == node_id(raw))
-    require(values == {"type": "LUKS2", "cipher": CIPHER, "mode": "read/write"})
+    with stage("status_parameters"):
+        require(values.pop("keysize") in ("512 bits", "512 [bits]")
+                and values.pop("key location") in ("keyring", "dm-crypt")
+                and values.pop("sector size") in ("512", "512 [bytes]"))
+    with stage("status_geometry"):
+        for name, count in (("offset", 32768), ("size", size)):
+            require(values.pop(name) in (f"{count} sectors", f"{count} [512-byte units] ({count*512} [bytes])"))
+    with stage("status_loop"):
+        if kind == "loop":
+            require(values.pop("loop") == str(LOOP))
+    with stage("status_device"):
+        device = Path(values.pop("device"))
+        require((device == raw or (kind == "lv" and device in (LV, Path("/dev/mapper/educode_vg-educode_data"))))
+                and node_id(device) == node_id(raw))
+    with stage("status_cipher_mode"):
+        require(values == {"type": "LUKS2", "cipher": CIPHER, "mode": "read/write"})
 
 
 def mapping(device, record, *, mounted=True):
-    require(device == SYS / node_id(MAPPER))
-    dm = device / "dm"
-    expected = "CRYPT-LUKS2-" + record["uuid"].replace("-", "") + "-" + NAME
-    require((dm / "suspended").read_text().strip() == "0" and (dm / "name").read_text().strip() == NAME
-            and (dm / "uuid").read_text().strip() == expected)
-    slave, = (device / "slaves").iterdir()
-    raw = Path("/dev") / slave.name
-    require((slave / "dev").read_text().strip() == node_id(raw))
-    if record["kind"] == "loop":
-        loop = slave / "loop"
-        require(re.fullmatch(r"loop[0-9]+", slave.name)
-                and (loop / "backing_file").read_text().rstrip("\n") == str(LOOP)
-                and all((loop / attr).read_text().strip() == "0" for attr in ("offset", "sizelimit")))
-        check_loop(raw)
-    else:
-        require(record["kind"] == "lv" and re.fullmatch(r"dm-[0-9]+", slave.name)
-                and node_id(raw) == node_id(LV)
-                and (slave / "dm/name").read_text().strip() == "educode_vg-educode_data"
-                and (slave / "dm/suspended").read_text().strip() == "0")
-    count = (device / "size").read_text().strip()
-    require(re.fullmatch("[1-9][0-9]{0,18}", count)
-            and query("dmsetup", "status", "--noflush", NAME).split() == ["0", count, "crypt"])
-    status(raw, record["kind"], int(count), mounted)
-    check_header(raw, record["uuid"])
-    require((dm / "suspended").read_text().strip() == "0")
+    with stage("mapper_identity"):
+        require(device == SYS / node_id(MAPPER))
+        dm = device / "dm"
+        expected = "CRYPT-LUKS2-" + record["uuid"].replace("-", "") + "-" + NAME
+        require((dm / "suspended").read_text().strip() == "0" and (dm / "name").read_text().strip() == NAME
+                and (dm / "uuid").read_text().strip() == expected)
+    with stage("mapper_slave"):
+        slave, = (device / "slaves").iterdir()
+        raw = Path("/dev") / slave.name
+        require((slave / "dev").read_text().strip() == node_id(raw))
+    with stage("backing_device"):
+        if record["kind"] == "loop":
+            loop = slave / "loop"
+            require(re.fullmatch(r"loop[0-9]+", slave.name)
+                    and (loop / "backing_file").read_text().rstrip("\n") == str(LOOP)
+                    and all((loop / attr).read_text().strip() == "0" for attr in ("offset", "sizelimit")))
+            check_loop(raw)
+        else:
+            require(record["kind"] == "lv" and re.fullmatch(r"dm-[0-9]+", slave.name)
+                    and node_id(raw) == node_id(LV)
+                    and (slave / "dm/name").read_text().strip() == "educode_vg-educode_data"
+                    and (slave / "dm/suspended").read_text().strip() == "0")
+    with stage("dm_target"):
+        count = (device / "size").read_text().strip()
+        require(re.fullmatch("[1-9][0-9]{0,18}", count)
+                and query("dmsetup", "status", "--noflush", NAME).split() == ["0", count, "crypt"])
+    with stage("cryptsetup_status"):
+        status(raw, record["kind"], int(count), mounted)
+    with stage("luks_header"):
+        check_header(raw, record["uuid"])
+    with stage("mapper_recheck"):
+        require((dm / "suspended").read_text().strip() == "0")
     return raw
 
 
-def verify(device=None):
-    no_spill()
-    actual = SYS / node_id(MAPPER)
-    require(device is None or device == actual)
-    record = pin()
-    raw = mapping(actual, record)
-    for ns in ("1", "self"):
-        mount_proof(ns, actual.name)
-    require(block(ROOT) == actual)
-    state = query("xfs_quota", "-x", "-c", "state -p", ROOT)
+def project_quotas(number):
+    lines = query("xfs_quota", "-x", "-c", "state -p", ROOT).split("\n")
+    require(len(lines) in (3, 4, 10))
     proof = re.fullmatch(r"Project quota state on " + re.escape(str(ROOT)) +
-                         r" \((/dev/mapper/educode-data|/dev/dm-[0-9]+)\)\n"
-                         r"[ \t]*Accounting:[ \t]+ON\n[ \t]*Enforcement:[ \t]+ON"
-                         r"(?:\n[ \t]*Inode: #[0-9]+ \([0-9]+ blocks, [0-9]+ extents\))?", state)
-    require(proof and node_id(Path(proof.group(1))) == actual.name)
-    require((actual / "dm/suspended").read_text().strip() == "0" and actual == SYS / node_id(MAPPER))
+                         r" \((/dev/mapper/educode-data|/dev/dm-[0-9]+)\)", lines[0])
+    require(proof and node_id(Path(proof.group(1))) == number)
+    require(re.fullmatch(r"[ \t]*Accounting:[ \t]+ON", lines[1])
+            and re.fullmatch(r"[ \t]*Enforcement:[ \t]+ON", lines[2]))
+    if len(lines) >= 4:
+        require(re.fullmatch(r"[ \t]*Inode: #[0-9]+ \([0-9]+ blocks, [0-9]+ extents\)", lines[3]))
+    # xfsprogs 6.18 on Kubuntu prints three pairs after the quota inode.
+    # Accept a complete, ordered summary only. Never ignore trailing records.
+    if len(lines) == 10:
+        for i, resource in enumerate(("Blocks", "Inodes", "Realtime Blocks")):
+            prefix = r"[ \t]*" + resource
+            require(re.fullmatch(prefix + r" grace time: \[[0-9]+ days?\]", lines[4 + 2 * i])
+                    and re.fullmatch(prefix + r" max warnings: [0-9]+", lines[5 + 2 * i]))
+
+
+def verify(device=None):
+    with stage("swap_or_core"):
+        no_spill()
+    with stage("mapper_node"):
+        actual = SYS / node_id(MAPPER)
+        require(device is None or device == actual)
+    with stage("volume_record"):
+        record = pin()
+    raw = mapping(actual, record)
+    with stage("mount_identity"):
+        for ns in ("1", "self"):
+            mount_proof(ns, actual.name)
+        require(block(ROOT) == actual)
+    with stage("xfs_quotas"):
+        project_quotas(actual.name)
+    with stage("mapper_recheck"):
+        require((actual / "dm/suspended").read_text().strip() == "0" and actual == SYS / node_id(MAPPER))
     return raw
 
 
@@ -216,7 +270,8 @@ def service_paths():
 if __name__ == "__main__":
     try:
         verify()
-        service_paths()
-    except Exception:
-        audit("verify", "deny")
+        with stage("service_paths"):
+            service_paths()
+    except Exception as error:
+        audit("verify", "deny", error)
         sys.exit(1)
