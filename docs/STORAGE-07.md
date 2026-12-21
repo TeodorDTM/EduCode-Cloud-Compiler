@@ -2,7 +2,7 @@
 
 [Model de amenințări](THREAT-07.md) · [Pași Kubuntu și Ubuntu Server](DEPLOY-07.md) · [Poarta 01](SANDBOX-01.md) · [Managerul 03](MANAGER-03.md)
 
-**Stare la 21 decembrie 2026.** Verificări offline cu dispozitive simulate și recuperare reală GnuPG în directoare temporare sintetice. Pe Kubuntu operatorul a confirmat refuzul vechiului loop simplu, verificarea LUKS2 cu XFS, redeschiderea volumului montat și controlul instalat pentru servicii. Vezi [raportul și pașii de reluare](DEPLOY-07.md#reluarea-după-prima-montare). Au trecut și antetul GPG, backupul, refuzul alterării, restaurarea, exportul local și [fluxul integrat 03](DEPLOY-03.md#fluxul-pe-luks2). Autentificarea LUKS pentru creștere a fost refuzată pe original. Operatorul a redeschis și verificat o copie LUKS2 cu parolă nouă. Rămân [activarea după reboot](REBOOT-07.md#după-reboot), creșterea cu schimbarea planului, blocarea serviciilor, restaurarea independentă și validarea pe Ubuntu Server. Niciun rezultat anterior pentru XFS simplu nu dovedește funcționarea pe volumul nou.
+**Stare la 21 decembrie 2026.** Verificări offline cu dispozitive simulate și recuperare reală GnuPG în directoare temporare sintetice. Pe Kubuntu operatorul a confirmat refuzul vechiului loop simplu, verificarea LUKS2 cu XFS, redeschiderea volumului montat și controlul instalat pentru servicii. Vezi [raportul și pașii de reluare](DEPLOY-07.md#reluarea-după-prima-montare). Au trecut și antetul GPG, backupul, refuzul alterării, restaurarea, exportul local și [fluxul integrat 03](DEPLOY-03.md#fluxul-pe-luks2). Autentificarea LUKS pentru creștere a fost refuzată pe original. Operatorul a redeschis și verificat o copie LUKS2 cu parolă nouă și a confirmat [activarea după reboot](REBOOT-07.md#după-reboot). Rămân creșterea cu schimbarea planului, blocarea serviciilor, restaurarea independentă și validarea pe Ubuntu Server. Niciun rezultat anterior pentru XFS simplu nu dovedește funcționarea pe volumul nou.
 
 ## Un singur volum pentru date
 
@@ -40,6 +40,8 @@ Webul și managerul păstrează `PrivateDevices=true`. Protecția aplică [Devic
 
 Implicit operatorul introduce parola în terminalul local la fiecare boot. Folosește o parolă aleatorie lungă, păstrată separat de gazdă. Nu o pune în variabile de mediu, în fișierele de servicii, în istoricul shell sau într-o sesiune înregistrată. Păstrează un slot de recuperare independent, sigilat separat. Pentru copii generează o parolă independentă într-un manager de parole, de exemplu 48 de caractere aleatorii alfanumerice. Salveaz-o separat de server și păstrează o copie de recuperare offline. Limitele sunt 32–256 octeți. Introdu aceeași parolă la ambele prompturi ascunse pentru header și backup. La restore-test sau restore introdu o singură dată parola folosită la crearea setului. O confirmare diferită oprește operația. Scriptul nu cunoaște parola LUKS și nu poate depista reutilizarea ei. Niciun secret 07 nu ajunge în web.env, Git, Docker sau argumentele GPG.
 
+Dacă apare `backup_passphrase_length`, prima intrare în promptul de backup a fost refuzată înainte să fie folosită de GnuPG. Verifică dacă ai selectat parola completă de backup. Introdu-o pe o singură linie, fără NUL, doar după ce apare promptul ascuns. Dacă ai pierdut parola, poți crea un antet și un set noi cu o altă parolă de backup salvată separat. Seturile vechi cer în continuare parola lor. Folosește aceeași parolă de backup pentru antetul și setul exportate împreună.
+
 **Opțiune cu garanții mai slabe pentru acasă.** Un operator poate înscrie un slot TPM2 cu politică de boot măsurat și PIN pe un sistem compatibil sau folosi un keyfile de pe un sistem de fișiere separat, protejat și montat exclusiv de root. Automatizarea trebuie să deschidă aceeași mapare, apoi se aplică exact aceeași verificare. Testează întâi slotul independent pentru recuperare după actualizarea firmware-ului. Un fișier 0400 pe același disc necriptat este recuperabil offline. Deblocarea automată fără PIN poate face un server furat funcțional pentru atacator. Aceste variante sunt dezactivate implicit.
 
 Comenzi administrative cu serviciile instalate, din checkout-ul verificat. Oprește întâi toate containerele controlat. Refuză întreținerea dacă mai există activitate. Pentru oprire, mai întâi oprește traficul și verifică lista Docker.
@@ -51,16 +53,22 @@ sudo systemctl stop docker.socket docker.service containerd.service educode-egre
 sudo ./infra/setup-storage.sh close --apply
 ```
 
-După boot sau pentru redeschidere, reaplică profilul gazdei, apoi
+### Pornirea obișnuită pe Kubuntu
+
+După fiecare reboot al laboratorului dedicat verifică memoria cu `free -h`. Continuă numai dacă există suficientă memorie pentru dezactivarea swapului și [profilul gazdei](DEPLOY-07.md#profilul-gazdei-dedicate) este deja instalat. Introdu parola LUKS a volumului activ la promptul cryptsetup. Oprește-te la primul refuz și păstrează imaginea. Comanda open verifică volumul deja înregistrat. Nu relua crearea, migrarea sau activarea copiei.
 
 ```bash
-sudo ./infra/setup-storage.sh open --apply
-sudo systemctl daemon-reload
-sudo ./infra/setup-storage.sh check
-sudo systemctl start educode-egress.service containerd.service docker.service
-sudo ./infra/setup-egress.sh --apply
+cd /home/teodor/EduCode &&
+sudo systemctl stop educode-web.service educode-{manager,verify}.{socket,service} docker.socket docker.service containerd.service &&
+sudo swapoff --all &&
+sudo systemctl mask --runtime hibernate.target hybrid-sleep.target suspend-then-hibernate.target &&
+sudo sysctl -p /etc/sysctl.d/99-educode-core.conf &&
+sudo ./infra/setup-storage.sh open --apply &&
+sudo systemctl daemon-reload &&
+sudo ./infra/setup-storage.sh health &&
+sudo systemctl start educode-egress.service containerd.service docker.service &&
+sudo ./infra/setup-egress.sh --apply &&
 sudo systemctl start educode-verify.socket educode-manager.socket educode-web.service
-sudo ./infra/setup-storage.sh health
 ```
 
 `health` oferă JSON cu encrypted, cipher, mapping, free_bytes, last_backup, aes_ni și backing_free_bytes pentru loop. O mapare închisă, suspendată sau neconfirmată dă cod nenul. O copie absentă apare null. Verifică și starea suportului extern. Un succes local nu garantează exportul.

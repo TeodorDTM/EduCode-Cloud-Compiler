@@ -2,7 +2,7 @@
 
 Acest traseu se aplică exclusiv laboratorului de 32 GiB din [instalarea 07](DEPLOY-07.md). Dacă parola LUKS funcționează deja la `sudo ./infra/verify/storage-lab.sh check-unlock --apply`, folosește [deblocarea obișnuită](STORAGE-07.md#operare-și-chei). Pentru o mapare închisă fără parolă sau slot de recuperare funcțional, folosește copia GPG verificată pe un volum nou. Scriptul nu poate recupera parola inițială.
 
-**Starea laboratorului la 21 decembrie 2026.** Operatorul a confirmat `PASS` și evenimentul `prepare` cu rezultat `ok`. Păstrează serviciile oprite până la repornire. Pentru acest laborator continuă direct cu [pașii de după reboot](#după-reboot). Activarea rămâne de verificat pe gazdă.
+**Starea laboratorului după repornire.** Pe Kubuntu au trecut pregătirea, activarea și health. Noua parolă a deblocat volumul principal, iar imaginea anterioară a fost păstrată. Nu mai rula `prepare` sau `activate` pentru această înlocuire. Continuă cu [salvarea noului antet](#după-activare). La repornirile viitoare urmează [pornirea obișnuită](STORAGE-07.md#pornirea-obișnuită-pe-kubuntu).
 
 ## Înainte de reboot
 
@@ -52,6 +52,8 @@ sudo ./infra/setup-storage.sh health
 ```
 
 Introdu parola LUKS nouă pentru verificare. Confirmă `ACTIVATE VERIFIED COPY` numai pentru copia pregătită. Introdu aceeași parolă la deschiderea finală. Activarea refuză o mapare principală activă sau o semnătură de identitate diferită. Imaginea originală se păstrează la `/srv/educode-vault/reboot/previous.luks`, iar vechiul registru este în câmpul original al fișierului copy.json privat. Noua imagine ocupă calea standard. Dacă după schimbarea registrului eșuează deblocarea finală, folosește `sudo ./infra/setup-storage.sh open --apply` cu parola nouă și verifică health înainte să continui.
+
+## După activare
 
 Continuă doar dacă vezi `PASS · copie activată, original păstrat, stocare reverificată` și health raportează `encrypted` true și `mapping` active. Salvează antetul noului UUID cu parola GPG. Păstrează antetul vechi asociat exclusiv imaginii originale. Creează un set nou înainte de export, deoarece ID-ul setului anterior are deja o destinație și exportul refuză suprascrierea. Păstrează și un [exemplar pe suport independent](STORAGE-07.md#salvare-cu-volumul-deschis). Apoi pornește serviciile și reia controlul integrat.
 
