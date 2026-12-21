@@ -143,10 +143,12 @@ def clone(raw, record):
 def compare(mount):
     # No guest-controlled path or diagnostic is sent to the terminal.
     for left, right in ((s.ROOT, mount), (mount, s.ROOT)):
-        check = subprocess.run(["rsync", "--dry-run", "-aHAXxci", "--numeric-ids",
-                                str(left) + "/", str(right) + "/"], check=True, timeout=1800,
-                               stdin=subprocess.DEVNULL, capture_output=True)
-        require(not check.stdout and not check.stderr)
+        # Only presence of output matters. Never accumulate a diff in memory.
+        with tempfile.TemporaryFile(dir=mount) as diff:
+            check = subprocess.run(["rsync", "--dry-run", "-aHAXxci", "--numeric-ids", "--out-format=%i",
+                                    str(left) + "/", str(right) + "/"], check=True, timeout=1800,
+                                   stdin=subprocess.DEVNULL, stdout=diff, stderr=diff)
+            require(not check.stdout and not check.stderr and diff.tell() == 0)
 
 
 def check_copy(raw, record, *, compare_live):

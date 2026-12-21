@@ -74,10 +74,28 @@ def node_id(path):
 
 
 def private_file(path):
+    require(path.is_absolute() and ".." not in path.parts)
+    for parent in reversed(path.parents):
+        require(stat.S_ISDIR(parent.lstat().st_mode))
     meta = path.lstat()
-    require(path.resolve(strict=True) == path and stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1
+    require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1
             and meta.st_uid == 0 and stat.S_IMODE(meta.st_mode) == 0o600)
     return meta
+
+
+def last_success(vault):
+    path = vault / "last-success"
+    meta = private_file(path)
+    require(meta.st_size < 60)
+    fd = os.open(path, os.O_PATH | os.O_NOFOLLOW)
+    try:
+        require(os.path.samestat(meta, os.fstat(fd)) and stat.S_ISREG(meta.st_mode))
+        with open(f"/proc/self/fd/{fd}", "rb") as source:
+            raw = source.read(60)
+        require(re.fullmatch(rb"[0-9]{8}T[0-9]{12}Z\n?", raw))
+        return raw.strip().decode("ascii")
+    finally:
+        os.close(fd)
 
 
 def loop_identity(loop_file=None):

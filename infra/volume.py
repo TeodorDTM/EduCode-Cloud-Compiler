@@ -55,7 +55,7 @@ def stopped():
 
 
 def trusted(path):
-    for directory in (path, *path.parents):
+    for directory in reversed((path, *path.parents)):
         meta = directory.lstat()
         require(stat.S_ISDIR(meta.st_mode) and meta.st_uid == 0 and not meta.st_mode & 0o022)
 
@@ -244,13 +244,13 @@ def migrate():
                 if not os.path.lexists(src):
                     require(name == "web")
                     continue
-                require(src.resolve(strict=True) == src and src.is_dir())
+                from recovery_tree import tree
                 to = dest / name
-                to.mkdir()
-                args = ["rsync", "-aHAXSx", "--numeric-ids", str(src) + "/", str(to) + "/"]
-                run(*args)
-                require(not subprocess.check_output(["rsync", "-nci", *args[1:]], stderr=subprocess.DEVNULL,
-                                                    timeout=3600))
+                omitted = {"endpoints": 0}
+                digest = tree(src, False, copy_to=to, omitted=omitted)
+                require(tree(to, False) == digest)
+                if omitted["endpoints"]:
+                    print("Noduri speciale omise:", omitted["endpoints"], file=sys.stderr)
         finally:
             run("umount", temp)
     finally:
@@ -268,12 +268,10 @@ def health():
                 result["mapping"] = "suspended"
         s.verify()
         result.update(encrypted=True, cipher=s.CIPHER, mapping="active", free_bytes=shutil.disk_usage(s.ROOT).free)
-        stamp = s.ROOT / "backups/last-success"
-        if stamp.exists():
-            require(s.private_file(stamp).st_size < 60)
-            name = stamp.read_text().strip()
-            require(re.fullmatch(r"[0-9]{8}T[0-9]{12}Z", name))
-            result.update(last_backup=name)
+        vault = s.ROOT / "backups"
+        trusted(vault)
+        if os.path.lexists(vault / "last-success"):
+            result.update(last_backup=s.last_success(vault))
         if s.pin()["kind"] == "loop":
             result.update(backing_free_bytes=shutil.disk_usage(s.LOOP.parent).free)
     finally:
