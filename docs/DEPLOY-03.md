@@ -80,7 +80,7 @@ La 21 decembrie 2026 operatorul a repetat cele două probe pe Kubuntu, cu Docker
 - `manager-access.sh` a confirmat proprietarii și modul 0660 al socketurilor, refuzul accesului direct din web la Docker și verificator, accesul la manager și respingerea identităților UID/GID greșite.
 - `manager-flow.sh` a confirmat verificarea LUKS, pornirea runsc prin manager, crearea, editarea și citirea unui fișier în Workspace, terminalul interactiv cu revalidare, Run Python cu intrare, ieșire și cod final și curățarea resurselor.
 
-Proba folosește un cont sintetic prin clientul backendului. Nu acoperă interfața din browser ori redeschiderea după reboot. În timpul testului volumul era deschis. Autentificarea la creșterea sa rămâne [neconfirmată](STORAGE-07.md#salvare-cu-volumul-deschis).
+Pe 22 decembrie, ora României, operatorul a repetat cu succes ambele probe după reboot, activarea volumului de înlocuire, blocare și deblocare manuală, [extinderea online la 33 GiB și schimbarea planului](DEPLOY-07.md#probe-de-creștere-și-recuperare-pe-kubuntu). Proba folosește un cont sintetic prin clientul backendului. Interfața din browser și afișarea erorii prin proxy în timpul blocării necesită verificări separate.
 
 ## Probe manuale pe Kubuntu
 
@@ -109,4 +109,4 @@ PASS · resurse temporare șterse
 
 La eșec verifică local `sudo journalctl -u educode-manager.service -u educode-verify.service --since '10 minutes ago'`. Verifică orice `stop_failed` sau `unidentified`. Dacă lipsește confirmarea de curățare, inspectează ID-ul sintetic afișat și starea privată. Numai după confirmarea proprietarului folosește `sudo ./infra/student-delete.sh ID_SINTETIC --yes` pentru recuperare. Nu elimina manual volume după nume. O operație deja expediată poate continua după întrerupere.
 
-Pentru proba de indisponibilitate, pe aceeași gazdă fără utilizatori oprește simultan serviciul și socketul prin `sudo systemctl stop educode-manager.socket educode-manager.service`. Verifică dintr-o sesiune sintetică existentă răspunsul 503 și mesajul „Managerul mediului de lucru este indisponibil” la deschiderea unui terminal sau la Run. Reactivează prin `sudo systemctl start educode-manager.socket`. Repetă probele după reboot și pe Ubuntu Server înainte de pilot. Urmărește separat latența, clangd, proiectele C/C++, expirarea terminalelor și limitele sub încărcare.
+Pentru proba de indisponibilitate, pe aceeași gazdă fără utilizatori oprește simultan serviciul și socketul prin `sudo systemctl stop educode-manager.socket educode-manager.service`. Verifică dintr-o sesiune sintetică existentă răspunsul 503 și mesajul „Managerul mediului de lucru este indisponibil” la deschiderea unui terminal sau la Run. Reactivează prin `sudo systemctl start educode-manager.socket`. Repetă probele pe Ubuntu Server, inclusiv după reboot, înainte de pilot. Urmărește separat latența, clangd, proiectele C/C++, expirarea terminalelor și limitele sub încărcare.

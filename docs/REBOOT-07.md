@@ -2,7 +2,7 @@
 
 Acest traseu se aplică exclusiv laboratorului de 32 GiB din [instalarea 07](DEPLOY-07.md). Dacă parola LUKS funcționează deja la `sudo ./infra/verify/storage-lab.sh check-unlock --apply`, folosește [deblocarea obișnuită](STORAGE-07.md#operare-și-chei). Pentru o mapare închisă fără parolă sau slot de recuperare funcțional, folosește copia GPG verificată pe un volum nou. Scriptul nu poate recupera parola inițială.
 
-**Starea laboratorului după repornire.** Pe Kubuntu au trecut pregătirea, activarea și health. Noua parolă a deblocat volumul principal, iar imaginea anterioară a fost păstrată. Nu mai rula `prepare` sau `activate` pentru această înlocuire. [Salvarea antetului, restaurarea și exportul local](#după-activare) au trecut pentru noul volum. La repornirile viitoare urmează [pornirea obișnuită](STORAGE-07.md#pornirea-obișnuită-pe-kubuntu).
+**Starea laboratorului după repornire.** Pe Kubuntu au trecut pregătirea, activarea și health. Noua parolă a deblocat volumul principal, iar imaginea anterioară a fost păstrată. Nu mai rula `prepare` sau `activate` pentru această înlocuire. [Salvarea antetului, restaurarea și exportul local](#după-activare) au trecut pentru noul volum. Au trecut și [blocarea, redeschiderea, extinderea online la 33 GiB și fluxul 03](DEPLOY-07.md#probe-de-creștere-și-recuperare-pe-kubuntu). Laboratorul a depășit dimensiunea inițială de 32 GiB acceptată de scriptul de înlocuire. La repornirile viitoare urmează [pornirea obișnuită](STORAGE-07.md#pornirea-obișnuită-pe-kubuntu).
 
 ## Înainte de reboot
 
@@ -60,12 +60,24 @@ Continuă doar dacă vezi `PASS · copie activată, original păstrat, stocare r
 ```bash
 sudo /usr/bin/python3 -IB infra/backup.py header --apply &&
 sudo ./infra/verify/storage-lab.sh backup --apply &&
-sudo ./infra/verify/storage-lab.sh export --apply &&
+sudo ./infra/verify/storage-lab.sh export --apply
+```
+
+În laboratorul de 32 GiB, numai la validarea inițială, cu toate serviciile încă oprite, testează blocarea și redeschiderea. Introdu parola LUKS nouă la verificare și la redeschidere. Așteaptă refuzul serviciilor și confirmarea deblocării. Controlează din nou stocarea cu verificatorul instalat. La grow confirmă numai ținta `GROW /srv/educode-vault/data.luks 33G` și introdu parola LUKS nouă pentru redimensionare. La primul eșec oprește-te și păstrează ambele imagini.
+
+```bash
+./infra/verify/storage-lab.sh lock --dry-run &&
+sudo ./infra/verify/storage-lab.sh lock --apply &&
+sudo ./infra/setup-storage.sh health &&
+sudo /usr/bin/python3 -IB /opt/educode/infra/storage.py &&
 sudo systemctl start educode-egress.service containerd.service docker.service &&
 sudo ./infra/setup-egress.sh --apply &&
+./infra/verify/storage-lab.sh grow --dry-run &&
+sudo ./infra/verify/storage-lab.sh grow --apply &&
+sudo ./infra/setup-storage.sh health &&
 sudo systemctl start educode-verify.socket educode-manager.socket educode-web.service &&
 sudo ./infra/verify/manager-access.sh --apply &&
 sudo ./infra/verify/manager-flow.sh --apply
 ```
 
-La pornirile ulterioare folosește deblocarea normală. Probele de creștere, schimbare de plan, blocare și refuz al serviciilor rămân separate. Nu șterge originalul după prima probă.
+La pornirile ulterioare folosește [deblocarea normală](STORAGE-07.md#pornirea-obișnuită-pe-kubuntu). Nu șterge originalul după prima probă.
