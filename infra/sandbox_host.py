@@ -117,7 +117,7 @@ def check_sentry_credentials(proc):
         require(len(mapping) == 1 and mapping[0].split() == ["65534", "65534", "1"], name)
 
 
-def cgroups(cid, pid):
+def cgroups(cid, pid, *, memory=536870912, pids=256):
     require(type(pid) is int and pid > 0)
     proc = Path(os.environ["EDUCODE_PROC"]) / str(pid)
     check_sentry_credentials(proc)
@@ -131,8 +131,8 @@ def cgroups(cid, pid):
             break
     else:
         raise VerificationError("cgroup_scope")
-    for field, value in (("cpu.max", ["50000", "100000"]), ("pids.max", ["256"]),
-                         ("memory.max", ["536870912"]), ("memory.swap.max", ["0"])):
+    for field, value in (("cpu.max", ["50000", "100000"]), ("pids.max", [str(pids)]),
+                         ("memory.max", [str(memory)]), ("memory.swap.max", ["0"])):
         require((group / field).read_text().split() == value, field)
 
 
@@ -211,7 +211,7 @@ def verify(student, reply, *, bootstrap=False):
         reply["failure"] = "sentry"
         probe(d["container"], state["Pid"])
     result = dict(v=1, verified=True, student=student.sid, container=d["container"], network=d["network"],
-                instance=d["instance"], image=d["image"], initialPlan=d["original"], sys=d["sys"],
+                instance=d["instance"], image=d["image"], initialPlan=d["original"], activePlan=d["plan"], sys=d["sys"],
                 root=str(ops.ROOT), pid=state["Pid"], started=state["StartedAt"], status=state["Status"],
                 sentry=live)
     if bootstrap and live:
@@ -224,7 +224,7 @@ def parse(line):
     payload = json.loads(line)
     require(type(payload) is list and len(payload) == 2)
     action, sid = payload
-    require(action in ("prepare", "check", "live", "delete") and type(sid) is str and
+    require(action in ("prepare", "check", "live", "delete", "plan") and type(sid) is str and
             re.fullmatch(r"[1-9][0-9]{0,31}", sid))
     return action, sid
 
@@ -243,6 +243,12 @@ def locked(path, mode, *, create=False):
 def evidence(action, sid, locks, reply):
     reply["failure"] = "storage"
     locks.enter_context(locked(os.environ["EDUCODE_LOCK"], fcntl.LOCK_SH, create=True))
+    if action == "plan":
+        # Admission hint only. The live proof must repeat this exact plan.
+        ops.safe_dir(ops.STUDENTS, private=True)
+        data = ops.Student(sid).data
+        require(data and data["id"] == sid and data["phase"] == "ready" and data["plan"] in ops.plans())
+        return dict(v=1, student=sid, activePlan=data["plan"])
     require(encrypted(block(ops.ROOT)))
     ops.safe_dir(ops.STUDENTS, private=True)
     locks.enter_context(locked(ops.STUDENTS, fcntl.LOCK_SH if action in ("check", "live") else fcntl.LOCK_EX))
@@ -286,6 +292,27 @@ def manager_peer(channel):
     return pid > 0 and uid > 0 and gid > 0 and (uid, gid) == (service.pw_uid, service.pw_gid)
 
 
+def worker_evidence(cid, proof, live):
+    """Two fixed lookups within the original locked verification lease."""
+    require(REF.fullmatch(cid) and cid != proof["container"])
+    worker = json.loads(ops.docker("container", "inspect", cid))[0]
+    h, state = worker["HostConfig"], worker["State"]
+    labels = worker["Config"]["Labels"]
+    require(worker["Id"] == cid and worker["Image"] == proof["image"]
+            and labels["educode.worker"] == "v1" and labels["educode.student"] == proof["student"]
+            and labels["educode.instance"] == proof["instance"] and labels["educode.parent"] == proof["container"]
+            and h["Runtime"] == "runsc" and h["NetworkMode"] == "none" and h["ReadonlyRootfs"] is True
+            and state["Status"] == ("running" if live else "created") and state["Running"] is live)
+    check_init(Path(worker["GraphDriver"]["Data"]["UpperDir"]))
+    project = ops.upper_project(worker)
+    require(ops.report(project)["limit_bytes"] == proof["sys"])
+    if live:
+        require(h["Memory"] in (192 << 20, 256 << 20, 512 << 20) and h["PidsLimit"] in (96, 128))
+        cgroups(cid, state["Pid"], memory=h["Memory"], pids=h["PidsLimit"])
+        probe(cid, state["Pid"])
+    return dict(worker=cid, pid=state["Pid"], started=state["StartedAt"], live=live)
+
+
 class Request(socketserver.StreamRequestHandler):
     def handle(self):
         signal.alarm(15)
@@ -307,8 +334,19 @@ class Request(socketserver.StreamRequestHandler):
                     audit("verify", "deny")
                 self.wfile.write(json.dumps(result, separators=(",", ":")).encode() + b"\n")
                 # The manager releases the proof as soon as Docker dispatches.
+                if action == "check" and result.get("sentry") is True:
+                    for live in (False, True):
+                        line = self.rfile.readline(66)
+                        if not line:
+                            return
+                        require(len(line) == 65 and line.endswith(b"\n"))
+                        cid = line[:-1].decode("ascii")
+                        require(not live or cid == first)
+                        first = cid
+                        confirmation = worker_evidence(cid, result, live)
+                        self.wfile.write(json.dumps(confirmation).encode() + b"\n")
                 self.rfile.read(1)
-            except (OSError, ValueError):
+            except (OSError, ValueError, subprocess.SubprocessError):
                 return
 
 

@@ -33,6 +33,7 @@ function dnsSpec(p) {
 }
 
 function createRuntime(docker,host,audit,timeoutMs = 10000) {
+    const workers=require('./workers').createWorkers(docker,audit);
     const streams = new WeakMap();
     const deleting = new Set();
 
@@ -67,7 +68,7 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
         const student = account(owner) ? String(owner) : null;
         const d = deadline(timeoutMs,request.signal);
         const abortSignal = d.signal;
-        let lease, container = null, stage = 'owner', failed = [], result = 'deny', stop;
+        let worker, workerPhase=false, lease, container = null, stage = 'owner', failed = [], result = 'deny', stop;
         function current() {
             if (abortSignal.aborted || lease?.closed || deleting.has(student)) throw new SandboxError();
         }
@@ -115,13 +116,17 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                 if (!same(before,after)) throw new SandboxError();
                 current();
             }
+            async function boot(item) {
+                current();
+                await d.wait(item.start({abortSignal}));
+            }
             let response;
             if (p.status !== 'running') {
                 stage = 'not_running';
                 if (operation !== 'open') throw new SandboxError();
                 await recheck();
                 stage = 'start';
-                await d.wait(target.start({abortSignal}));
+                await boot(target);
                 response = {container,started:true};
             } else if (operation === 'open') {
                 response = {container,started:false};
@@ -133,20 +138,40 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                     stage = 'dns';
                     request.spec = dnsSpec(p);
                 }
+                if (request.options?.tier && p.activePlan!==request.options.tier) {
+                    workerPhase=true;
+                    throw new SandboxError('BUSY');
+                }
+                if (request.options?.worker) {
+                    workerPhase=true;
+                    stage='worker_create';
+                    worker=await d.wait(workers.allocate(p,request.options.worker,request.options.id,abortSignal));
+                    stage='worker_verify';
+                    await d.wait(worker.verify(lease,false));
+                    await recheck();
+                    await d.wait(worker.verify(lease,false,true));
+                    stage='worker_start';
+                    await boot(worker.target);
+                    await d.wait(worker.verify(lease,true));
+                    current();
+                }
+                const destination=worker?.id??container;
                 stage = 'exec_create';
                 const {Cmd,WorkingDir,Env,AttachStdin,AttachStdout,AttachStderr,Tty} = request.spec;
-                const exec = await d.wait(target.exec({User:'student',Cmd,WorkingDir,Env,AttachStdin,
+                const exec = await d.wait((worker?.target??target).exec({User:'student',Cmd,WorkingDir,Env,AttachStdin,
                     AttachStdout,AttachStderr,Tty,Privileged:false,abortSignal}));
                 stage = 'exec_binding';
                 if (!fullId(exec?.id)) throw new SandboxError();
                 const pending = await d.wait(exec.inspect({abortSignal}));
-                if (pending?.ID !== exec.id || pending.ContainerID !== container || pending.Running !== false)
+                if (pending?.ID !== exec.id || pending.ContainerID !== destination || pending.Running !== false)
                     throw new SandboxError();
                 // Docker creates and starts execs separately. Check the same
                 // generation and effective profile again at the actual launch.
                 await recheck();
+                if (worker) await d.wait(worker.verify(lease,true,true));
+                current();
                 stage = 'exec_start';
-                const stream = await d.wait(exec.start({...request.options,abortSignal}));
+                const stream = await d.wait(exec.start({abortSignal}));
                 if (typeof stream?.on !== 'function' || stream.destroyed) throw new SandboxError();
                 if (operation === 'live') {
                     stage = 'dns';
@@ -159,18 +184,27 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                         stream.resume();
                         await d.wait(finished(stream,{writable:false}));
                         const status = await d.wait(exec.inspect({abortSignal}));
-                        if (status?.ID !== exec.id || status.ContainerID !== container ||
+                        if (status?.ID !== exec.id || status.ContainerID !== destination ||
                             status.Running !== false || ![0,10].includes(status.ExitCode)) throw new SandboxError();
                     } finally {stream.destroy();}
                     result = 'allow';
                     return;
                 }
                 streams.set(stream,generation(p));
-                response = {stream,inspect:async()=>{
+                response = {stream,cleanup:worker?.close,
+                    alive:worker && (async()=>{
+                        const check=deadline(1200);
+                        try {
+                            const info=await check.wait(target.inspect({abortSignal:check.signal}));
+                            return info.Id===container && info.State.Running===true && info.State.Pid===p.pid &&
+                                info.State.StartedAt===p.started;
+                        } catch {return false;}
+                        finally {check.clear();}
+                    }),inspect:async()=>{
                     const check = deadline(timeoutMs,request.signal);
                     try {
                         const status = await check.wait(exec.inspect({abortSignal:check.signal}));
-                        if (status?.ID !== exec.id || status.ContainerID !== container ||
+                        if (status?.ID !== exec.id || status.ContainerID !== destination ||
                             status.Running !== false || !Number.isInteger(status.ExitCode)) throw new SandboxError();
                         return {ExitCode:status.ExitCode};
                     } catch {throw new SandboxError();}
@@ -179,7 +213,16 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
             } else throw new SandboxError();
             result = 'allow';
             return response;
-        } catch {
+        } catch (error) {
+            if (workerPhase || (request.options?.worker && request.signal?.aborted)) {
+                if (!failed.length) failed=[stage];
+                lease?.release();
+                if (worker) {
+                    try {await worker.close();stop='worker_removed';}
+                    catch {stop='stop_failed';throw new SandboxError('CLEANUP_FAILED');}
+                }
+                throw error instanceof SandboxError ? error : new SandboxError();
+            }
             if (!failed.length) failed = [abortSignal.aborted ? 'timeout' : stage];
             // After a cold start we already know exactly which ID we started.
             // A replacement in the second response must not redirect cleanup.
@@ -197,6 +240,20 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
     }
 
     return {
+        workers,
+        async tier(student,signal) {
+            if (!account(student) || deleting.has(student) || signal.aborted) throw new SandboxError();
+            const d=deadline(timeoutMs,signal);
+            let lease;
+            try {
+                lease=await d.wait(host.acquire('plan',student,d.signal));
+                const p=lease.proof;
+                if (p?.v!==1 || p.student!==student || p.failure || !['free','plus','pro'].includes(p.activePlan))
+                    throw new SandboxError();
+                return p.activePlan;
+            } catch {throw new SandboxError();}
+            finally {lease?.release();d.clear();}
+        },
         async open(owner,expected,signal) {
             const {container,started} = await ensureSandboxVerified(owner,'open',{expected,signal});
             if (started) await ensureSandboxVerified(owner,'live',{expected:container,signal});

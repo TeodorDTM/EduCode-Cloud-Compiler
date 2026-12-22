@@ -1,0 +1,134 @@
+'use strict';
+
+const {isDeepStrictEqual:same}=require('node:util');
+const {account,fullId}=require('./sandboxPolicy');
+const {SandboxError}=require('../shared/protocol');
+const home='/home/student';
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+function check(ok) {if (!ok) throw new SandboxError();}
+function profile(p,b,token) {
+    const limit=(Name,Hard)=>({Name,Hard,Soft:Hard});
+    return {
+        Image:p.image,User:'student',Cmd:['/educode-init'],WorkingDir:'/',
+        Labels:{'educode.worker':'v1','educode.job':token,'educode.student':p.student,
+            'educode.parent':p.container,'educode.instance':p.instance,'educode.kind':b.kind},
+        HostConfig:{
+            Runtime:'runsc',PidMode:'',UTSMode:'',UsernsMode:'',NetworkMode:'none',IpcMode:'private',CgroupnsMode:'private',
+            Privileged:false,AutoRemove:false,ReadonlyRootfs:true,PublishAllPorts:false,
+            CapDrop:['ALL'],SecurityOpt:['no-new-privileges'],RestartPolicy:{Name:'no',MaximumRetryCount:0},
+            LogConfig:{Type:'none',Config:{}},Memory:b.memory,MemorySwap:b.memory,PidsLimit:b.pids,
+            CpuQuota:b.quota,CpuPeriod:100000,StorageOpt:{size:String(p.sys)},
+            Ulimits:[limit('nofile',1024),limit('cpu',b.cpu),limit('nproc',b.pids),limit('fsize',b.file),limit('core',0)],
+            Tmpfs:{'/tmp':'rw,nosuid,nodev,exec,size=64m,nr_inodes=4096,mode=1777'},
+            Mounts:[{Type:'bind',Source:p.root+'/students/'+p.student+'/home',Target:home,
+                BindOptions:{Propagation:'rprivate'}}]
+        }
+    };
+}
+
+const empty=v=>v==null || same(v,[]) || same(v,{});
+function validateWorker(info,id,spec,state) {
+    const h=info.HostConfig,c=info.Config,s=info.State;
+    check(fullId(id) && info.Id===id && id!==spec.Labels['educode.parent'] && info.Image===spec.Image &&
+        info.Name==='/edu-job-'+spec.Labels['educode.job'] && info.Path==='/educode-init' && empty(info.Args) &&
+        c.User==='student' && c.WorkingDir==='/' && same(c.Cmd,spec.Cmd) && !c.Healthcheck &&
+        empty(c.Entrypoint) && empty(c.Volumes) && !h.Init && !h.OomKillDisable && !h.NanoCpus &&
+        info.AppArmorProfile!=='unconfined' && info.RestartCount===0 &&
+        Object.entries(spec.Labels).every(([k,v])=>c.Labels[k]===v));
+    check(s.Status===state && s.Running===(state==='running') && s.Paused===false &&
+        s.Dead===false && s.Restarting===false && (s.Running?Number.isSafeInteger(s.Pid)&&s.Pid>0:s.Pid===0));
+    for (const [k,v] of Object.entries(spec.HostConfig)) {
+        if (k==='Mounts') continue;
+        if (k==='Ulimits') check(h[k]?.length===v.length && v.every(l=>h[k].some(x=>same(l,x))));
+        else check(same(h[k],v));
+    }
+    for (const key of ['Binds','VolumesFrom','Devices','DeviceRequests','DeviceCgroupRules','CapAdd',
+        'Sysctls','Annotations','Links','Dns','DnsSearch','DnsOptions','ExtraHosts','PortBindings']) check(empty(h[key]));
+    for (const k of ['PidMode','UTSMode','UsernsMode']) check(['','private'].includes(h[k]));
+    const req=h.Mounts?.[0], mounts=info.Mounts;
+    check(h.Mounts?.length===1 && req.Type==='bind' && req.Target===home && !req.ReadOnly &&
+        req.BindOptions?.Propagation==='rprivate' && !req.BindOptions.CreateMountpoint &&
+        req.Source===spec.HostConfig.Mounts[0].Source);
+    const binds=mounts.filter(m=>m.Type==='bind');
+    check(binds.length===1 && binds[0].Source===req.Source && binds[0].Destination===home &&
+        binds[0].RW===true && binds[0].Propagation==='rprivate' &&
+        mounts.every(m=>m===binds[0] || (m.Type==='tmpfs' && m.Destination==='/tmp')));
+    check(empty(info.NetworkSettings.Ports) && Object.keys(info.NetworkSettings.Networks).every(key=>key==='none'));
+}
+
+async function timed(ms,fn) {
+    const controller=new AbortController();
+    let timer;
+    try {
+        return await Promise.race([fn({abortSignal:controller.signal}),new Promise((_,reject)=>{
+            timer=setTimeout(()=>{controller.abort();reject(new SandboxError('TIMEOUT'));},ms);
+        })]);
+    } finally {clearTimeout(timer);}
+}
+
+async function dispose(target) {
+    try {await timed(1250,target.terminate);}
+    catch {
+        try {await timed(500,target.kill);} catch { /* Force removal below. */ }
+    }
+    try {await timed(1500,target.remove);}
+    catch (e) {if (e.statusCode!==404) throw new SandboxError('CLEANUP_FAILED');}
+    try {await timed(500,target.inspect);}
+    catch (e) {if (e.statusCode===404) return;}
+    throw new SandboxError('CLEANUP_FAILED');
+}
+
+function createWorkers(docker,audit) {
+    const owned=new Set();
+    let blocked=false;
+    async function reap() {
+        const list=await timed(3000,({abortSignal})=>docker.listWorkers(abortSignal));
+        check(Array.isArray(list) && list.length<=128);
+        for (const {Id} of list) {
+            check(fullId(Id));
+            const target=docker.getContainer(Id);
+            let info;
+            try {info=await timed(1000,target.inspect);} catch(e) {if(e.statusCode===404)continue;throw e;}
+            const labels=info.Config.Labels, token=labels['educode.job'];
+            check(info.Id===Id && uuid.test(token) && info.Name==='/edu-job-'+token &&
+                labels['educode.worker']==='v1' && account(labels['educode.student']) &&
+                /^[a-f0-9]{32}$/.test(labels['educode.instance']) && fullId(labels['educode.parent']) &&
+                labels['educode.parent']!==Id && info.HostConfig.Runtime==='runsc');
+            if (owned.has(token)) continue;
+            await dispose(target);
+            audit({event:'worker_reaped',student:labels['educode.student'],operation:labels['educode.kind']==='run'?'run':'worker',
+                timestamp:new Date().toISOString(),id:token,reason:'MANAGER_RESTART',result:'killed'});
+        }
+    }
+    async function allocate(p,b,token,signal) {
+        if (blocked) throw new SandboxError('CLEANUP_FAILED');
+        check(uuid.test(token) && !owned.has(token));
+        owned.add(token);
+        const spec=profile(p,b,token);
+        let id,target;
+        try {
+            id=await docker.createWorker(spec,signal);
+            check(fullId(id) && id!==p.container);
+            target=docker.getContainer(id);
+        } catch(e) {
+            owned.delete(token);
+            throw e;
+        }
+        let closing,confirmed;
+        async function verify(lease,live,again=false) {
+            const info=await target.inspect({abortSignal:signal});
+            validateWorker(info,id,spec,live?'running':'created');
+            if (!again) confirmed=await lease.confirm(id);
+            check(confirmed.worker===id && confirmed.live===live && confirmed.pid===info.State.Pid &&
+                confirmed.started===info.State.StartedAt);
+        }
+        return {id,target,verify,close() {
+            return closing??=dispose(target).catch(()=>{
+                blocked=true;
+                throw new SandboxError('CLEANUP_FAILED');
+            }).finally(()=>owned.delete(token));
+        }};
+    }
+    return {allocate,reap,get blocked(){return blocked;}};
+}
+module.exports={profile,validateWorker,createWorkers};

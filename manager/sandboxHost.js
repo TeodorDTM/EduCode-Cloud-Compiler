@@ -7,8 +7,10 @@ function acquire(action, student, signal) {
     return new Promise((resolve,reject) => {
         const socket = net.createConnection({path:'/run/educode-verify.sock',signal});
         let buffer = '';
+        let pending;
         function fail() {
             socket.destroy();
+            pending?.reject(new Error('Worker evidence unavailable'));
             reject(new Error('Host verifier unavailable'));
         }
         socket.on('error',fail);
@@ -21,7 +23,20 @@ function acquire(action, student, signal) {
             try {
                 const proof = JSON.parse(buffer);
                 if (buffer.indexOf('\n') !== buffer.length - 1) return fail();
-                resolve({proof, get closed(){return socket.destroyed;}, release:()=>socket.destroy()});
+                buffer='';
+                if (pending) {
+                    const reply=pending;
+                    pending=null;
+                    return reply.resolve(proof);
+                }
+                function confirm(id) {
+                    if (pending || socket.destroyed || !/^[0-9a-f]{64}$/.test(id)) throw Error('Invalid worker');
+                    return new Promise((resolve,reject)=>{
+                        pending={resolve,reject};
+                        socket.write(id+'\n');
+                    });
+                }
+                resolve({proof,confirm, get closed(){return socket.destroyed;}, release:()=>socket.destroy()});
             } catch { fail(); }
         });
         socket.write(JSON.stringify([action,student]) + '\n');

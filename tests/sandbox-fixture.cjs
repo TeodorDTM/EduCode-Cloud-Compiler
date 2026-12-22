@@ -32,13 +32,17 @@ function fixture(status = 'running', timeout = 1000) {
     }
     if (status === 'running') running();
     const proof = {v:1,student:'7',container:cid,network:nid,image:info.Image,instance,
-        initialPlan:'free',root:'/srv/educode',sys:536870912,verified:true};
+        initialPlan:'free',activePlan:'free',root:'/srv/educode',sys:536870912,verified:true};
+    const workers=new Map();
     const mocks = {
         async acquire(action, id) {
             calls.push([action,id]);
             const state = info.State;
             return {proof:{status:state.Status,started:state.StartedAt,
-                pid:state.Pid, sentry:state.Running, dns:['1.1.1.1'],dnsScript:'pass', ...proof},release(){calls.push(['release']);}};
+                pid:state.Pid, sentry:state.Running, dns:['1.1.1.1'],dnsScript:'pass', ...proof},async confirm(key){
+                    const w=workers.get(key);
+                    return {worker:key,pid:w.State.Pid,started:w.State.StartedAt,live:w.State.Running};
+                },release(){calls.push(['release']);}};
         },
         async inspect() { return structuredClone(info); },
         async start() { running(); },
@@ -47,9 +51,36 @@ function fixture(status = 'running', timeout = 1000) {
         async launch() {}
     };
     const docker = {
+        async createWorker(spec) {
+            const id=require('node:crypto').randomBytes(32).toString('hex');
+            calls.push(['worker',id]);
+            workers.set(id,{Id:id,Image:proof.image,Name:'/edu-job-'+spec.Labels['educode.job'],
+                Path:'/educode-init',Args:[],RestartCount:0,NetworkSettings:{Networks:{}},Config:spec,HostConfig:spec.HostConfig,
+                Mounts:structuredClone(info.Mounts),State:{...info.State,Status:'created',Running:false,Pid:0}});
+            return id;
+        },
         getNetwork(id) {assert.equal(id,nid);return {inspect:async()=>structuredClone(network)};},
         getContainer(id) {
             if(id==='edu_7')return {inspect:async()=>structuredClone(info)};
+            if (workers.has(id)) {
+                const worker=workers.get(id);
+                return {
+                    async inspect(){
+                        if (!workers.has(id)) throw Object.assign(Error(),{statusCode:404});
+                        const view=structuredClone(worker);
+                        mocks.workerInspect?.(view);
+                        return view;
+                    },
+                    async start(){calls.push(['workerStart',id]);Object.assign(worker.State,{Status:'running',Running:true,Pid:321});},
+                    async terminate(){calls.push(['terminate',id]);await mocks.terminate?.();},
+                    async kill(){calls.push(['kill',id]);},
+                    async remove(){calls.push(['remove',id]);workers.delete(id);},
+                    async exec(spec) {
+                        const exec=await docker.getContainer(cid).exec(spec);
+                        return {...exec,inspect:async opts=>({...await exec.inspect(opts),ContainerID:id})};
+                    }
+                };
+            }
             assert.equal(id,cid);
             return {
                 inspect(...args) { calls.push(['inspect',id]);return mocks.inspect(...args); },
@@ -71,7 +102,7 @@ function fixture(status = 'running', timeout = 1000) {
     };
     const runtime = createRuntime(docker,mocks,entry=>audit.push(entry),timeout);
     const count = key => calls.filter(([action])=>action===key).length;
-    return {runtime,calls,count,audit,mocks,info,host,config,network,proof,streams};
+    return {runtime,calls,count,audit,mocks,info,host,config,network,proof,streams,workers};
 }
 
 module.exports = {fixture, cid, eid};

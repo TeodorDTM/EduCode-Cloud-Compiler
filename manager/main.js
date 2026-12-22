@@ -22,4 +22,16 @@ const accept=createManager({
     runtime,identity,audit,
     credentials:socket=>native.peer(socket._handle?.fd)
 });
-net.createServer({allowHalfOpen:true},accept).listen({fd:3});
+async function serve() {
+    await runtime.workers.reap();
+    let sweeping=false;
+    setInterval(async()=>{
+        if (sweeping) return;
+        sweeping=true;
+        try {await runtime.workers.reap();}
+        catch {audit({event:'worker_sweep',result:'deny',reason:'CLEANUP_FAILED'});}
+        finally {sweeping=false;}
+    },10000).unref();
+    net.createServer({allowHalfOpen:true},accept).listen({fd:3});
+}
+serve().catch(()=>{audit({event:'worker_startup',result:'deny',reason:'CLEANUP_FAILED'});process.exitCode=1;});

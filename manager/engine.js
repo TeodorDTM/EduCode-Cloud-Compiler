@@ -60,6 +60,9 @@ function getContainer(id) {
         inspect,
         start:({abortSignal})=>request('POST',base+'/start',abortSignal),
         stop:({abortSignal})=>request('POST',base+'/stop?t=0',abortSignal),
+        terminate:({abortSignal})=>request('POST',base+'/stop?t=1',abortSignal),
+        kill:({abortSignal})=>request('POST',base+'/kill?signal=KILL',abortSignal),
+        remove:({abortSignal})=>request('DELETE',base+'?force=1&v=1',abortSignal),
         async exec({abortSignal,User,Cmd,WorkingDir,Env,AttachStdin,AttachStdout,AttachStderr,Tty=false}) {
             if (User!=='student') throw Error('Invalid user');
             const result=await request('POST',base+'/exec',abortSignal,{
@@ -75,4 +78,14 @@ function getContainer(id) {
     };
 }
 
-module.exports={getContainer,getNetwork};
+async function createWorker(spec,abortSignal) {
+    const id=spec.Labels['educode.job'];
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw Error('Invalid job');
+    const data=await request('POST','/containers/create?name=edu-job-'+id,abortSignal,spec);
+    return pinned(data.Id);
+}
+function listWorkers(abortSignal) {
+    const filters=encodeURIComponent(JSON.stringify({label:['educode.worker=v1']}));
+    return request('GET','/containers/json?all=1&filters='+filters,abortSignal);
+}
+module.exports={getContainer,getNetwork,createWorker,listWorkers};
