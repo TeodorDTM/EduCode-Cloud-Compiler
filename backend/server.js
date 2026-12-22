@@ -27,7 +27,9 @@ const {
 const {SandboxError} = require('./services/containerRuntime');
 function sandboxFailure(res,error) {
     if (!(error instanceof SandboxError)) return false;
-    res.status(503).json({success:false,code:error.code,error:error.message});
+    const status={CONFLICT:409,EXISTS:409,MISSING:409,BASE_REQUIRED:428,NO_SPACE:507,FILE_LIMIT:413,
+        UNSAFE:400,INVALID_REQUEST:400,INVALID_NAME:400,INTERRUPTED:400,RATE_LIMIT:429}[error.code]||503;
+    res.status(status).json({success:false,code:error.code,error:error.message,version:error.version,partial:error.partial});
     return true;
 }
 
@@ -45,7 +47,23 @@ const io = new Server(server, {maxHttpBufferSize: 6*1024*1024, connectTimeout:10
 
 app.use(protection.headers);
 app.use('/api',protection.apiGate);
-app.use(['/api/fs','/api/debug','/api/diagnostics','/api/projects'],require('./services/operationScope').httpScope);
+app.use(['/api/fs','/api/read','/api/save','/api/debug','/api/diagnostics','/api/projects'],require('./services/operationScope').httpScope);
+app.use(['/api/fs','/api/save'],(req,res,next)=>{
+    if(req.method==='POST') {
+        const log=()=> {
+            if(!res.writableFinished || res.statusCode>=400)
+                console.warn(JSON.stringify({event:'file_request',timestamp:new Date().toISOString(),
+                    student:req.user.userId,result:'deny',status:res.writableFinished?res.statusCode:499}));
+        };
+        res.once('close',log);
+    }
+    next();
+});
+app.use(['/api/save','/api/fs/write'],async(req,res,next)=>{
+    const retry=await security.limit('save:'+req.user.userId,36,60000);
+    if(retry)return res.set('Retry-After',String(retry)).status(429).json({success:false,code:'RATE_LIMIT',error:'Prea multe salvări. Reîncercăm în curând.'});
+    next();
+});
 app.use('/api/fs/upload',protection.uploadGuard,express.json({limit:'22mb'}));
 app.use(['/api/login','/api/register','/api/verify','/api/forgot-password','/api/reset-password','/api/resend-verification','/api/change-password','/api/oauth/complete'],express.json({limit:'16kb'}));
 app.use(express.json({limit:'6mb'}));
@@ -246,14 +264,15 @@ app.delete('/api/projects/:projectId', authMiddleware, (req, res) => {
 //  COD
 // ═══════════════════════════════════════════════════════════════
 app.post('/api/save', async (req, res) => {
-    const { code, lang, userId, projectName } = req.body;
-    try { await saveFileInContainer(req.user.userId, projectName, code, lang); res.json({ success: true }); }
+    const { code, lang, projectName, baseVersion } = req.body;
+    if (!baseVersion) return sandboxFailure(res,new SandboxError('BASE_REQUIRED'));
+    try { res.json(await saveFileInContainer(req.user.userId, projectName, code, lang, baseVersion)); }
     catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false }); }
 });
 
 app.post('/api/read', async (req, res) => {
     const { lang, userId, projectName } = req.body;
-    try { const code = await readFileFromContainer(req.user.userId, projectName, lang); res.json({ success: true, code }); }
+    try { const {content,version} = await readFileFromContainer(req.user.userId, projectName, lang); res.json({ success: true, code:content, version }); }
     catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false }); }
 });
 
@@ -283,9 +302,13 @@ app.get('/api/fs/list', async (req, res) => {
 // Full editor files: identity comes from the verified token, never the body.
 app.post('/api/fs/read', authMiddleware, async (req, res) => {
     try {
-        const content = await readWorkspaceFile(req.user.userId, req.body.filePath);
-        res.json({success:true, content});
+        const {content,version} = await readWorkspaceFile(req.user.userId, req.body.filePath,'snapshot');
+        res.json({success:true, content,version});
     } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
+});
+app.post('/api/fs/version', authMiddleware, async (req,res)=>{
+    try {res.json(await readWorkspaceFile(req.user.userId,req.body.filePath,'version'));}
+    catch (err) {if(!sandboxFailure(res,err))res.status(400).json({success:false,error:'Fișier indisponibil.'});}
 });
 app.post('/api/fs/inspect', authMiddleware, async (req, res) => {
     try { res.json(await readWorkspaceFile(req.user.userId, req.body.filePath, 'inspect')); }
@@ -300,8 +323,8 @@ app.post('/api/fs/content', authMiddleware, async (req, res) => {
 });
 app.post('/api/fs/write', authMiddleware, async (req, res) => {
     try {
-        await writeWorkspaceFile(req.user.userId, req.body.filePath, req.body.content);
-        res.json({success:true});
+        if (!req.body.baseVersion) throw new SandboxError('BASE_REQUIRED');
+        res.json(await writeWorkspaceFile(req.user.userId, req.body.filePath, req.body.content, req.body.baseVersion));
     } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
 });
 
@@ -315,7 +338,7 @@ app.post('/api/fs/preview', async (req, res) => {
 
 app.post('/api/fs/create-file', async (req, res) => {
     const { userId, dirPath, fileName, content } = req.body;
-    if (!fileName || fileName.includes('..') || fileName.includes('/'))
+    if (typeof fileName!=='string' || !fileName || fileName.includes('..') || fileName.includes('/'))
         return res.status(400).json({ success: false, error: 'Nume de fișier invalid.' });
     try {
         await createFileInContainer(req.user.userId, dirPath, fileName, content || '');
@@ -354,15 +377,14 @@ app.post('/api/fs/mkdir', async (req, res) => {
 
 app.post('/api/fs/upload', async (req, res) => {
     const { userId, targetPath, fileContentBase64, fileName } = req.body;
-    if (!fileName || fileName.includes('..') || fileName.includes('/'))
+    if (typeof fileName!=='string' || !fileName || fileName.includes('..') || fileName.includes('/'))
         return res.status(400).json({ success: false, error: 'Nume fișier invalid.' });
     if (typeof fileContentBase64 !== 'string')
         return res.status(400).json({ success: false, error: 'Continut fisier lipsa.' });
     try {
-        await uploadFileToContainer(req.user.userId, targetPath, fileName, fileContentBase64);
-        res.json({ success: true });
+        res.json(await uploadFileToContainer(req.user.userId,targetPath,fileName,fileContentBase64,req.body.choice,req.body.baseVersion));
     } catch (err) { if (sandboxFailure(res,err)) return;
-        res.status(500).json({ success: false, error: 'Operation failed.' });
+        res.status(400).json({success:false,error:'Destinație sau nume invalid.'});
     }
 });
 

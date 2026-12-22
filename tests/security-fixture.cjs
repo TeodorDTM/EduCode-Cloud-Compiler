@@ -1,7 +1,7 @@
 // Isolated app fixture: in-memory SQLite, simulated Docker and captured email only.
 const sqlite=require('sqlite3');
 const {PassThrough}=require('stream');
-async function fixture(){
+async function fixture(overrides={}){
  process.env.NODE_ENV='test';process.env.JWT_SECRET=require('node:crypto').randomBytes(32).toString('hex');process.env.APP_URL='http://127.0.0.1:3108';
  // The real server calls dotenv.config even when imported by a test.
  require.cache[require.resolve('dotenv')]={exports:{config(){}}};
@@ -25,7 +25,7 @@ async function fixture(){
  const content=files.get(path);if(content===undefined)throw Error('Missing file');return op==='inspect'?{success:true,binary:false,content,size:content.length}:content;};
  fake.writeWorkspaceFile=async(id,path,content)=>files.set(path,content);
  fake.checkSyntaxInContainer=async()=>'';
- require.cache[require.resolve('../backend/services/dockerService')]={exports:fake};
+ require.cache[require.resolve('../backend/services/dockerService')]={exports:Object.assign(fake,overrides)};
  require.cache[require.resolve('../backend/services/emailService')]={exports:{sendVerificationEmail:async(email,code)=>emails.push({email,code,purpose:'verify'}),sendPasswordResetEmail:async(email,code)=>emails.push({email,code,purpose:'reset'})}};
  const app=require('../backend/server');await app.security.ready;
  const hash=await require('../backend/services/security').hashPassword('Local-test-passphrase-2026!');

@@ -35,9 +35,9 @@ async function accountLimits(req,res,next){
 let uploads=0;
 async function uploadGuard(req,res,next){
  if(req.method!=='POST')return next();
- if(uploads>=1||await security.limit('upload:'+req.user.userId,20,300000))return res.set('Retry-After','10').status(429).json({success:false,error:'Upload service is busy. Please retry shortly.'});
+ if(uploads>=1||await security.limit('upload:'+req.user.userId,20,300000))return res.set('Retry-After','10').status(429).json({success:false,error:'Încărcare indisponibilă. Reîncearcă mai târziu.'});
  // Recheck after the asynchronous limiter so concurrent requests cannot bypass the cap.
- if(uploads>=1)return res.set('Retry-After','10').status(429).json({success:false,error:'Upload service is busy. Please retry shortly.'});
+ if(uploads>=1)return res.set('Retry-After','10').status(429).json({success:false,error:'Încărcare indisponibilă. Reîncearcă mai târziu.'});
  uploads++;let released=false;const release=()=>{if(!released){released=true;uploads--;}};res.once('close',release);res.once('finish',release);next();
 }
 function pages(app){
@@ -64,9 +64,10 @@ function pages(app){
  app.use((req,res)=>res.status(404).type('text').send('Page not found.'));
  app.use((error,req,res,next)=>{
   if(res.headersSent)return next(error);
+  if(error.type==='request.aborted')return;
   const status=error.type==='entity.too.large'?413:error instanceof SyntaxError?400:500;
   if(status===500)console.error('[Server]',error.code||error.name);
-  res.status(status).json({success:false,error:status===413?'Request too large.':status===400?'Invalid request.':'Internal server error.'});
+  res.status(status).json({success:false,error:status===413?'Fișier prea mare.':status===400?'Invalid request.':'Internal server error.'});
  });
 }
 module.exports={headers,apiGate,accountLimits,uploadGuard,pages};

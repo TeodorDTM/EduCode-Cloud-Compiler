@@ -33,8 +33,14 @@ async function reply(stream,op) {
     let data;
     try {data=JSON.parse(text);} catch {throw new SandboxError('PARTIAL');}
     if (data?.success!==true) {
+        if (['EXISTS','CONFLICT','MISSING','NO_SPACE','INTERRUPTED','UNCERTAIN','INVALID_NAME','UNSAFE','BASE_REQUIRED'].includes(data?.code)) {
+            const error=new SandboxError(data.code);
+            if (['EXISTS','CONFLICT'].includes(data.code) && require('../../shared/paths').validVersion(data.version))
+                error.version=data.version;
+            if (data.partial===true) error.partial=true;
+            throw error;
+        }
         if (data?.partial) throw new SandboxError('PARTIAL');
-        if (data?.code==='EXISTS') throw Object.assign(Error('Există deja un fișier sau folder cu acest nume.'),{code:'EXISTS'});
         throw Object.assign(Error('Fișierul sau folderul nu este disponibil.'),{code:'DESTINATION'});
     }
     return data;
