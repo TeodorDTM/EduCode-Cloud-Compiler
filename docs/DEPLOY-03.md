@@ -4,6 +4,8 @@
 
 **Actualizare 07, 21 decembrie 2026.** Pe Kubuntu verificatorul instalat a confirmat LUKS2, XFS și cotele active după [corectarea interpretării raportului XFS](DEPLOY-07.md#reluarea-după-prima-montare). [Accesul și fluxul integrat](#fluxul-pe-luks2) au trecut pe volumul deschis. Pentru laboratorul Kubuntu deja instalat urmează [trecerea la LUKS2](DEPLOY-07.md), inclusiv schimbarea stocării pentru web, containerd și egress. Nu repeta crearea utilizatorilor. Pentru server nou instalează întâi codul, apoi revino la pașii 07 înainte de orice pornire cu date.
 
+**Actualizare 10–11.** Pe un volum 07 existent, cu serviciile oprite și conturile deja create, rulează din checkout `sudo ./infra/setup-storage.sh open --apply` înainte de a porni serviciile actualizate. Aceasta verifică volumul și pregătește directorul privat manager-intents inclusiv pe un volum deja montat. Nu recrea volumul. Urmează [ordinea pentru laborator](RESULTS-1011.md).
+
 ## Pregătire
 
 Folosește o gazdă de laborator dedicată, fără elevi sau date reale, cu Node 22 la /usr/bin/node, antetele corespunzătoare în /usr/include/node, npm, compilator C, Python 3.11+, systemd și iproute2. Pornește din rădăcina unei clone curate și verificate, la revizia de instalat. Unitățile presupun instalare nativă, fără Compose. Nu porni manual Express dintr-un cont cu acces la Docker. Nu monta niciun socket al daemonului în web.
@@ -36,7 +38,7 @@ tar -cf - node_modules manager/build/peer.node |
   sudo tar -x --no-same-owner -C /opt/educode
 sudo install -d -o root -g root -m 0755 /opt/educode/infra/verify
 sudo install -o root -g root -m 0644 infra/{educode.env,plans.conf,student.py,storage.py,egress.py,sandbox_host.py} /opt/educode/infra/
-sudo install -o root -g root -m 0644 infra/verify/{manager_flow,operations}.js /opt/educode/infra/verify/
+sudo install -o root -g root -m 0644 infra/verify/{manager_flow,operations,publication}.js /opt/educode/infra/verify/
 sudo chmod -R go-w /opt/educode/{backend,shared,manager,frontend,node_modules,infra}
 sudo install -o root -g root -m 0644 infra/educode-{verify,manager}.{socket,service} infra/educode-web.service /etc/systemd/system/
 ```

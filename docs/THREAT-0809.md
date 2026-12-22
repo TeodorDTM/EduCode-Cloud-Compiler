@@ -1,5 +1,7 @@
 # Resurse și supraveghere · 08 și 09
 
+**Actualizare 10–11.** [Analiza publicării](THREAT-1011.md) descrie suspendarea scriitorilor din același home, limitele și riscurile rămase pentru operațiile concurente.
+
 Extinde [03](THREAT-03.md), [04](THREAT-04.md) și [07](THREAT-07.md). Pilotul rămâne blocat. Un părinte Docker, un compilator și un terminal cu același UID în același invitat nu oferă frontiere independente. Elevul poate avea sudo, poate modifica interpreții și poate lăsa descendenți cu alte grupuri de procese. Webul compromis poate fabrica mesaje. Managerul și verificatorul sunt de încredere, la fel și imaginea operatorului, Docker, runsc, XFS, sistemul de operare și blocările administrative.
 
 | Impact | Constatare în fluxul inițial | Măsură și probă necesară |

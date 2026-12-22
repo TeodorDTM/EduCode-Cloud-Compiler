@@ -1,0 +1,29 @@
+# Amenințări la publicare și autosalvare · 10 și 11
+
+Extinde [03](THREAT-03.md), [04](THREAT-04.md), [07](THREAT-07.md) și [08–09](THREAT-0809.md). Protejăm integritatea fișierului publicat, textul local, separarea elevilor și disponibilitatea clasei. Considerăm ostile numele, conținutul, cererile duplicate sau incomplete, răspunsurile invitatului și procesele cu sudo din mediul personal. Avem încredere în managerul unic, verificator, imaginea fixată, administrator și stiva de izolare și stocare verificată. Pilotul rămâne blocat până la [validarea pe gazdă](RESULTS-1011.md).
+
+## Constatări și măsuri
+
+| Severitate | Risc | Măsură și probă offline |
+|---|---|---|
+| Ridicată · R5 | Trunchiere la upload, salvare, copiere sau proiect nou. Deficit de octeți ori inode în timpul scrierii | Temporar exclusiv în același director, verificare lungime, fsync, redenumire și fsync părinte. Injectăm cerere scurtă, scriere scurtă, EDQUOT, ENOSPC, erori de sincronizare, unlink și rename. Conținutul rămâne vechi sau nou complet |
+| Ridicată · R5 | Ciorna C făcută pe A suprascrie B din altă sesiune, după reconnect, restaurare sau Run | Baza obligatorie la ambele rute, verificată în worker înainte de publicare. Două sesiuni HTTP, editare externă cu mtime restaurat, probe întârziate și pierderea confirmării. Rezolvarea folosește versiunea examinată |
+| Ridicată · R1/R5 | Un proces din terminal sau Run schimbă directorul ori fișierul între comparație și redenumire | Managerul suspendă scriitorii cunoscuți pe ID și generație și exclude alte lansări până la finalizare. Testul refuză o suspendare neconfirmată. Sunt necesare probe reale pentru scrieri aflate deja în curs |
+| Ridicată · R1 | Traversare, symlink intermediar sau final, hardlink, FIFO, dispozitiv, setuid, nume rezervat | Verificare în manager și worker, descriptor per componentă, pin înainte de citire, tip, proprietar și legături verificate, creare cu mod 0600. Copierea recursivă refuză intrările nesigure. Redenumirea unui director mută intrarea fără să dereferențieze descendenții |
+| Ridicată · R4 | Corpuri mari sau lente, Base64 invalid, epuizarea sloturilor și furtună de reîncercări | [Limite](LIMITS-0809.md#completări-pentru-10-și-11) înainte de decodare, validare Base64 canonică, slot verificat din nou după limitarea asincronă, coadă și bugete 08. Refuz 429 comun rutelor de salvare |
+| Medie | Oprirea managerului lasă resturi sau permite ștergerea altui fișier la curățare | Jurnal separat pe LUKS2, nume aleatoriu exact, verificări înainte de unlink. Testăm repornirea cu înregistrare persistentă, legătură ostilă, refuz și o nouă încercare. Prefixul rezervat este filtrat din liste |
+| Medie · R8 | Text sau nume expuse prin UI, jurnal sau stocare locală | Text simplu, mesaje fixe, versiune fără conținut în conflict. Copii cu termen și limite, în memoria filei și sessionStorage per cont. Task 16 rămâne necesară pe un calculator partajat |
+
+## Garanții condiționate și riscuri reziduale
+
+- **Ridicat.** Serializarea managerului acoperă operațiile proprii. Protecția față de terminalul necooperant depinde de suspendarea efectivă a tuturor scriitorilor și de coerența aceluiași bind între instanțe runsc. Verifică separat I/O în curs, cache-ul Gofer, O_PATH, /proc/self/fd, renameat2 și fsync pe directoare. Un scriitor de pe gazdă, un al doilea manager sau o montare suplimentară ar încălca ipoteza. Interzice administrarea concurentă. După reluare, elevul își poate modifica din nou fișierul.
+- **Ridicat.** O pană de curent poate pierde o publicare încă neconfirmată. Modelul de test nu dovedește ordonarea scrierilor pe dispozitiv. După eroare de sincronizare, blocare a daemonului, worker rămas, container suspendat sau stare incertă, păstrează datele și oprește promovarea. Nu elimina manual înregistrarea ca să deblochezi scrierile.
+- **Ridicat, preexistent.** Un proces web compromis poate pretinde alt ID numeric în fața managerului. Revizia nu este o autorizație. Se păstrează poarta de sesiune și [decizia de identitate separată](DESIGN-IDENTITY.md).
+- **Mediu.** Un temporar nu apare în Explorer sau Workspace. Un proces cu acces brut la home poate vedea un orfan înainte de reconciliere și îi poate schimba calea sau proprietățile. Nu căuta și nu șterge după prefix. Recuperarea unui home oprit, modificat sau peste limite poate necesita intervenție. Jurnalul se poate umple cu 64 de cazuri blocate. Tratează serviciul degradat înainte de noi înscrieri.
+- **Mediu.** Suspendarea poate întrerupe temporar terminalul, analiza și Run. Termenele 08 continuă să curgă. Costul este amplificat la copy sau delete și de pornirea workerilor pentru verificări. Măsoară latența și memoria pe gazda țintă. Rata IP comună unei clase rămâne subiectul 22.
+- **Mediu.** Un lot sau proiect poate rămâne parțial. O salvare necesită simultan spațiu pentru vechiul și noul inode. Fișierele confirmate se păstrează. Verifică lista și cota înainte de reîncercare.
+- **Mediu.** Un browser închis forțat poate pierde ciornele ținute exclusiv în memorie. Expirarea logică la acces nu șterge imediat datele dintr-o filă inactivă. Orice script autorizat de aceeași origine poate citi sessionStorage. Datele copiate de elev în clipboard depind de sistemul local.
+
+## Audit minim
+
+Păstrează în journald evenimentele manager, sandbox_verification, worker_cleanup, worker_reaped și file_reap. Un refuz de helper se vede și ca ieșire nenulă. Pentru cererile POST autentificate de fișiere și salvare, webul înregistrează file_request la refuz sau deconectare, cu ora, ID-ul numeric, rezultat și status, inclusiv 499 pentru conexiune închisă. Nu jurnaliza tokenuri de versiune, temporare, căi, corpuri, răspunsuri brute, cookie-uri sau texte. Jurnalul de recuperare conține separat metadatele minime din [protocol](FILES-1011.md#reluarea-curățării). Păstrează accesul operatorilor și retenția volatilă de cel mult șapte zile din 07 pentru audit.
