@@ -241,7 +241,7 @@ test('Workspace and admin entry points refuse through the same gate before guest
         ()=>service.checkSyntaxInContainer(7,'Test',null,'python',file),
         ()=>service.listFilesInContainer(7,'/home/student'),
         ()=>service.readWorkspaceFile(7,file),
-        ()=>service.writeWorkspaceFile(7,file,'abc'),
+        ()=>service.writeWorkspaceFile(7,file,'abc','a'.repeat(64)),
         ()=>service.setupProjectInContainer(7,'Test','cpp'),
         ()=>require('../backend/scripts/installLanguageTools').installLanguageTools(7)
     ];

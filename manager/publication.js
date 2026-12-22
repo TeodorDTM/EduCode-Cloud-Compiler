@@ -1,0 +1,96 @@
+'use strict';
+const fs=require('node:fs');
+const {randomBytes}=require('node:crypto');
+const {posix}=require('node:path');
+const {account,fullId}=require('./sandboxPolicy');
+const {SandboxError}=require('../shared/protocol');
+const {validateProjectDirectory,validateFolderName}=require('../shared/paths');
+
+const writes=new Set(['write','upload','create','projectCreate','copy','rename','delete','mkdir','projectMkdir']);
+function check(ok) { if(!ok) throw new SandboxError('CLEANUP_FAILED'); }
+function recordFor(r,binding) {
+    const path=r.op==='projectCreate'?posix.join(r.path,r.name):posix.dirname(r.destination||r.path);
+    return {student:r.student,binding,path,token:randomBytes(16).toString('hex'),
+        recursive:r.op==='copy'?posix.basename(r.destination):null};
+}
+
+// Private operator-created directory on the encrypted volume. One record per
+// owner. Never store data, a version, or a full file name for an editor save.
+class Journal {
+    constructor(dir) {
+        this.dir=dir;
+        this.rows=new Map();
+        const meta=fs.lstatSync(dir);
+        check(meta.isDirectory() && meta.uid===process.getuid() && (meta.mode&0o7777)===0o700);
+        const files=fs.readdirSync(dir);
+        check(files.length<=128);
+        for(const name of files) {
+            if (/^\.[a-f0-9]{32}$/.test(name)) {
+                fs.unlinkSync(dir+'/'+name); // never committed, no worker could publish
+                continue;
+            }
+            check(account(name));
+            const file=dir+'/'+name,m=fs.lstatSync(file);
+            check(m.isFile() && m.nlink===1 && m.size<=32768 && m.uid===meta.uid && (m.mode&0o7777)===0o600);
+            const row=JSON.parse(fs.readFileSync(file,'utf8'));
+            check(row.student===name && fullId(row.binding) && /^[a-f0-9]{32}$/.test(row.token) &&
+                validateProjectDirectory(row.path)===row.path && (row.path==='/' || row.path.startsWith('/')) &&
+                (!row.recursive || validateFolderName(row.recursive)===row.recursive));
+            this.rows.set(name,row);
+        }
+    }
+    pending() {return [...this.rows.values()];}
+    async sync() {
+        const d=await fs.promises.open(this.dir,fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);
+        try {await d.sync();} finally {await d.close();}
+    }
+    async begin(r,binding) {
+        if(this.rows.size>=64 || this.rows.has(r.student)) throw new SandboxError('BUSY');
+        const row=recordFor(r,binding);
+        this.rows.set(r.student,row);
+        const tmp=this.dir+'/.'+row.token;
+        let renamed=false;
+        try {
+            const f=await fs.promises.open(tmp,'wx',0o600);
+            try {await f.writeFile(JSON.stringify(row));await f.sync();} finally {await f.close();}
+            await fs.promises.rename(tmp,this.dir+'/'+row.student);
+            renamed=true;
+            await this.sync();
+            return row;
+        } catch {
+            if(!renamed) {
+                this.rows.delete(r.student);
+                await fs.promises.unlink(tmp).catch(()=>{});
+            }
+            throw new SandboxError('CLEANUP_FAILED');
+        }
+    }
+    async end(row) {
+        check(this.rows.get(row.student)===row);
+        try {await fs.promises.unlink(this.dir+'/'+row.student);}
+        catch(e) {if(e.code!=='ENOENT')throw e;}
+        await this.sync();
+        this.rows.delete(row.student);
+    }
+}
+
+// Managers are singletons. Take the gate synchronously before any await
+// involving launch. Already running non-file workers are paused separately.
+class Gate {
+    constructor(){this.active=new Map();}
+    enter(student,exclusive) {
+        const n=this.active.get(student)||0;
+        if(n<0 || (exclusive && n)) throw new SandboxError('BUSY');
+        this.active.set(student,exclusive?-1:n+1);
+        let released=false;
+        return ()=>{
+            if(released)return;
+            released=true;
+            const count=this.active.get(student);
+            if(count>1)this.active.set(student,count-1);
+            else this.active.delete(student);
+        };
+    }
+}
+
+module.exports={Journal,Gate,writes};

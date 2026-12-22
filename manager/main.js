@@ -19,16 +19,16 @@ function audit(row) {
 }
 const runtime=createRuntime(require('./engine'),require('./sandboxHost'),audit);
 const accept=createManager({
-    runtime,identity,audit,
+    runtime,identity,audit,journal:new (require('./publication').Journal)(process.env.EDUCODE_DATA_ROOT+'/manager-intents'),
     credentials:socket=>native.peer(socket._handle?.fd)
 });
 async function serve() {
-    await runtime.workers.reap();
+    await runtime.workers.reap();await accept.sweep();
     let sweeping=false;
     setInterval(async()=>{
         if (sweeping) return;
         sweeping=true;
-        try {await runtime.workers.reap();}
+        try {await runtime.workers.reap();await accept.sweep();}
         catch {audit({event:'worker_sweep',result:'deny',reason:'CLEANUP_FAILED'});}
         finally {sweeping=false;}
     },10000).unref();

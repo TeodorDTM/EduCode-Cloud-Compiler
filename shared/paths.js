@@ -12,9 +12,13 @@ function validateProjectDirectory(value) {
     return normalized === '/' ? '/' : normalized.replace(/\/$/, '');
 }
 
+function validVersion(value) {
+    return typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+}
+
 function validateFolderName(value) {
     if (typeof value !== 'string' || !value.trim() || value === '.' || value === '..' ||
-        /[/\\\x00-\x1f\x7f]/.test(value) || Buffer.byteLength(value, 'utf8') > 255) {
+        value.startsWith('.synq-part-') || !value.isWellFormed() || /[:*?"<>|]/.test(value) || /[/\\\x00-\x1f\x7f]/.test(value) || Buffer.byteLength(value, 'utf8') > 255) {
         throw new Error('Use a folder name of up to 255 bytes, without slashes or control characters.');
     }
     return value;
@@ -46,5 +50,5 @@ function mainFile(project, lang, projectPath) {
     return validateFilePath(`${directory}/main.${ext}`);
 }
 
-module.exports={WORKSPACE_ROOT,CLOUD_ROOT,validateProjectDirectory,validateProjectName,
+module.exports={validVersion,WORKSPACE_ROOT,CLOUD_ROOT,validateProjectDirectory,validateProjectName,
     validateFolderName,validateFilePath,mainFile};

@@ -79,7 +79,49 @@ async function dispose(target) {
 }
 
 function createWorkers(docker,audit) {
-    const owned=new Set();
+    const owned=new Set(), active=new Map();
+    async function freeze(p,writerId) {
+        if(blocked) throw new SandboxError('CLEANUP_FAILED');
+        const paused=[];
+        async function release() {
+            let failed=false;
+            for(const [id,target] of paused.reverse()) {
+                try {
+                    const info=await timed(800,target.inspect);
+                    check(info.Id===id);
+                    if(info.State.Paused)await timed(1000,target.unpause);
+                } catch(e) {if(id===p.container || e.statusCode!==404) failed=true;}
+            }
+            if(failed) {
+                blocked=true;
+                throw new SandboxError('CLEANUP_FAILED');
+            }
+        }
+        try {
+            const ids=[p.container,...[...active].filter(([id,s])=>s===p.student && id!==writerId).map(([id])=>id)];
+            for(const id of ids) {
+                const target=docker.getContainer(id);
+                const before=await timed(800,target.inspect);
+                const personal=id===p.container;
+                check(before.Id===id && before.HostConfig.Runtime==='runsc' &&
+                    before.Config.Labels['educode.student']===p.student &&
+                    before.Config.Labels['educode.instance']===p.instance &&
+                    (personal?before.State.Pid===p.pid && before.State.StartedAt===p.started:
+                        before.Config.Labels['educode.parent']===p.container) &&
+                    before.State.Running===true && before.State.Paused===false);
+                paused.push([id,target]);
+                await timed(1200,target.pause);
+                const after=await timed(800,target.inspect);
+                check(after.Id===id && after.State.Pid===before.State.Pid && after.State.StartedAt===before.State.StartedAt &&
+                    after.State.Running===true && after.State.Paused===true && after.State.Status==='paused');
+            }
+            return release;
+        } catch {
+            await release();
+            throw new SandboxError('BUSY');
+        }
+    }
+
     let blocked=false;
     async function sweep() {
         const list=await timed(3000,({abortSignal})=>docker.listWorkers(abortSignal));
@@ -146,7 +188,7 @@ function createWorkers(docker,audit) {
                 audit({event:'worker_cleanup',timestamp:new Date().toISOString(),id:token,
                     student:p.student,result:'deny',reason:'CLEANUP_FAILED'});
                 throw new SandboxError('CLEANUP_FAILED');
-            }).finally(()=>owned.delete(token));
+            }).finally(()=>{owned.delete(token);active.delete(id);});
         }
         // The caller can already have lost the deadline race while Docker
         // was returning the ID. Keep ownership until removal is confirmed.
@@ -154,8 +196,9 @@ function createWorkers(docker,audit) {
             await close();
             throw new SandboxError(blocked?'CLEANUP_FAILED':'STOP');
         }
+        active.set(id,p.student);
         return {id,target,verify,close};
     }
-    return {allocate,reap,get blocked(){return blocked;}};
+    return {allocate,reap,freeze,get blocked(){return blocked;}};
 }
 module.exports={profile,validateWorker,createWorkers};

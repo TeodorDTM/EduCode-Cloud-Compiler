@@ -2,7 +2,7 @@
 const posix=require('node:path').posix;
 const {MiB,SandboxError}=require('../shared/protocol');
 const {WORKSPACE_ROOT,CLOUD_ROOT,validateProjectDirectory,validateProjectName,
-    validateFolderName,validateFilePath}=require('../shared/paths');
+    validVersion,validateFolderName,validateFilePath}=require('../shared/paths');
 const {account,fullId}=require('./sandboxPolicy');
 const {policy}=require('./limits');
 const guest=require('./guest');
@@ -12,9 +12,9 @@ const schema={
     terminal:['path'],language:['path'],install:[],
     projectList:['path'],projectInspect:['path'],projectMkdir:['path','name'],
     projectCreate:['path','name','fileName','size'],
-    read:['path'],inspect:['path'],snippet:['path'],binary:['path'],write:['path','size'],
+    read:['path'],inspect:['path'],snippet:['path'],binary:['path'],version:['path'],write:['path','size','baseVersion'],
     list:['path'],mkdir:['path'],delete:['path'],copy:['path','destination'],rename:['path','destination'],
-    create:['path','size'],upload:['path','size'],
+    create:['path','size'],upload:['path','size','choice','baseVersion'],
     build:['path','lang','size','artifact'],run:['path','lang','artifact']
 };
 const known=op=>typeof op==='string' && Object.hasOwn(schema,op);
@@ -30,13 +30,18 @@ function validate(r) {
     if (!known(op)) throw new SandboxError('UNKNOWN_OPERATION');
     const fields=schema[op];
     check(Object.keys(r).every(k=>k==='student'||k==='op'||fields.includes(k)));
+    if (op==='write') check(validVersion(r.baseVersion));
+    if (op==='upload') {
+        check(r.choice===undefined || ['new','keep','replace'].includes(r.choice));
+        check(r.choice==='replace'?validVersion(r.baseVersion):r.baseVersion===undefined);
+    }
     if (fields.includes('path')) r.path=validateProjectDirectory(r.path);
-    if (['read','write','inspect','binary','snippet'].includes(op)) r.path=validateFilePath(r.path);
+    if (['read','write','version','inspect','binary','snippet'].includes(op)) r.path=validateFilePath(r.path);
     if (op==='init' || r.expected!==undefined) check(fullId(r.expected));
     if (op==='resume') check(uuid(r.session));
     if (op==='mkdirWorkspace') check(r.path===WORKSPACE_ROOT || r.path.startsWith(WORKSPACE_ROOT+'/'));
     if (fields.includes('size') && (op!=='build'||size!==undefined)) {
-        const limit=op==='upload'?150:op==='build'?1:5;
+        const limit=op==='upload'?16:op==='build'?1:5;
         check(Number.isSafeInteger(size) && size>=0 && size<=limit*MiB);
     }
     if (['create','delete','upload','copy','rename'].includes(op)) check(!protectedPaths.has(r.path));
@@ -56,6 +61,10 @@ function validate(r) {
     }
 }
 
+function validateFolderNameChecked(part) {
+    try {validateFolderName(part);} catch {throw new SandboxError('INVALID_REQUEST');}
+}
+
 function job(request,tier='pro',artifactSize=0) {
     try {validate(request);}
     catch (error) {throw error instanceof SandboxError ? error : new SandboxError('INVALID_REQUEST');}
@@ -66,6 +75,9 @@ function job(request,tier='pro',artifactSize=0) {
     for (const value of [path,destination,name && posix.join(path,name,fileName||'')]) {
         if (value && (Buffer.byteLength(value)>4095 || value.split('/').length-1>limits.depth ||
             value.split('/').some(part=>Buffer.byteLength(part)>limits.name))) throw new SandboxError('PATH_LIMIT');
+    }
+    if (limits.kind==='file') for (const value of [path,destination]) {
+        if (value) for(const part of value.split('/').filter(Boolean)) validateFolderNameChecked(part);
     }
     const plan={size:size??0,limits,output:limits.output,ms:limits.ms};
     function command(Cmd,WorkingDir,stdin=false,Tty=false,Env) {
@@ -88,10 +100,10 @@ for key, value in zip(('CPU','FSIZE','NPROC','NOFILE','CORE'), ${JSON.stringify(
         return command(['python3','-ISB','-c',guest.SCRIPT,
             JSON.stringify({operation:op,path:path||WORKSPACE_ROOT,limits})],'/');
     case 'projectList': case 'projectInspect': case 'projectCreate': case 'projectMkdir':
-    case 'binary': case 'read': case 'inspect': case 'write': case 'snippet':
+    case 'binary': case 'version': case 'read': case 'inspect': case 'write': case 'snippet':
     case 'create': case 'list': case 'mkdir': case 'delete': case 'rename': case 'copy': case 'upload':
-        plan.prefix=Buffer.from(JSON.stringify({operation:op,path,destination,name,fileName,size,limits,home:'/home/student',
-            filePath:['binary','read','inspect','write','snippet'].includes(op)?path:undefined})+'\n');
+        plan.prefix=Buffer.from(JSON.stringify({operation:op,path,destination,name,fileName,size,limits,choice:request.choice,baseVersion:request.baseVersion,home:'/home/student',
+            filePath:['binary','read','version','inspect','write','snippet'].includes(op)?path:undefined})+'\n');
         return command(['python3','-ISB','-c',guest.SCRIPT],'/',true);
     case 'language':
         Object.assign(plan,{input:64*MiB,output:128*MiB,ms:1800000});

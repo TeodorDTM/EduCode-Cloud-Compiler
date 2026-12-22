@@ -59,6 +59,8 @@ function getContainer(id) {
     return {
         inspect,
         start:({abortSignal})=>request('POST',base+'/start',abortSignal),
+        pause:({abortSignal})=>request('POST',base+'/pause',abortSignal),
+        unpause:({abortSignal})=>request('POST',base+'/unpause',abortSignal),
         stop:({abortSignal})=>request('POST',base+'/stop?t=0',abortSignal),
         terminate:({abortSignal})=>request('POST',base+'/stop?t=1',abortSignal),
         kill:({abortSignal})=>request('POST',base+'/kill?signal=KILL',abortSignal),

@@ -77,14 +77,14 @@ async function createProjectFolder(userId, destination, name) {
 async function readWorkspaceFile(userId, filePath, operation = 'read') {
     return accessFile(userId, filePath, operation);
 }
-async function writeWorkspaceFile(userId, filePath, content) {
-    return accessFile(userId, filePath, 'write', content);
+async function writeWorkspaceFile(userId, filePath, content, baseVersion) {
+    return accessFile(userId, filePath, 'write', content, baseVersion);
 }
-async function saveFileInContainer(userId, projectName, code, lang) {
-    return writeWorkspaceFile(userId, mainFile(projectName, lang), code);
+async function saveFileInContainer(userId, projectName, code, lang, baseVersion) {
+    return writeWorkspaceFile(userId, mainFile(projectName, lang), code, baseVersion);
 }
 async function readFileFromContainer(userId, projectName, lang) {
-    return readWorkspaceFile(userId, mainFile(projectName, lang));
+    return readWorkspaceFile(userId, mainFile(projectName, lang), 'snapshot');
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -96,7 +96,7 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
     const filePath = requestedPath ? validateFilePath(requestedPath) : mainFile(projectName, lang);
     const expected = {python:'.py', cpp:'.cpp', c:'.c'}[lang];
     if (!expected || posix.extname(filePath) !== expected) throw new Error('Unsupported executable file');
-    if (!requestedPath) await writeWorkspaceFile(userId, filePath, code);
+    if (!requestedPath) throw new SandboxError('BASE_REQUIRED');
     // checkSyntaxInContainer validates and reads the saved file before the build.
     // Use the same build as Debug, then execute only a successful artifact.
     const artifact = lang === 'python' ? null : require('node:crypto').randomUUID();
@@ -151,8 +151,8 @@ async function checkSyntaxInContainer(userId, projectName, code, lang, requested
     if (!{python:'.py', cpp:'.cpp', c:'.c'}[lang] || posix.extname(filePath) !== {python:'.py', cpp:'.cpp', c:'.c'}[lang]) throw new Error('Unsupported source file');
     if (options.artifact && !/^[a-f0-9-]{36}$/.test(options.artifact)) throw new Error('Invalid build artifact');
     if (options.draft && (lang !== 'python' || typeof code !== 'string' || Buffer.byteLength(code) > 1024 * 1024)) throw new Error('Unsupported draft');
-    if (!requestedPath) await writeWorkspaceFile(userId, filePath, code);
-    else await readWorkspaceFile(userId, filePath);
+    if (!requestedPath) throw new SandboxError('BASE_REQUIRED');
+    await readWorkspaceFile(userId, filePath);
     const {stream,inspect} = await runtime.run(userId,
         {op:'build',path:filePath,lang,artifact:options.artifact || undefined},options.draft ? code : undefined);
     const output=await require('./capture').capture(stream,512*1024,true);
@@ -188,10 +188,14 @@ module.exports = {
     renameInContainer, copyInContainer, mkdirInContainer
 };
 
-async function uploadFileToContainer(userId,targetPath,fileName,base64Content){
+async function uploadFileToContainer(userId,targetPath,fileName,base64Content,choice,baseVersion){
  require('./projectDirectories').validateFolderName(fileName);
- if(typeof base64Content!=='string'||base64Content.length>Math.ceil(16*1024*1024/3)*4||base64Content.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64Content))throw Error('Invalid upload');
+ if(typeof base64Content!=='string')throw new SandboxError('INVALID_REQUEST');
+ if(base64Content.length>Math.ceil(16*1024*1024/3)*4)throw new SandboxError('FILE_LIMIT');
+ if(base64Content.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64Content))throw new SandboxError('INVALID_REQUEST');
  const bytes=Buffer.from(base64Content,'base64');
- return manage(userId,'upload',validateProjectDirectory(targetPath)+'/'+fileName,{size:bytes.length,bytes});
+ if(bytes.length>16*1024*1024)throw new SandboxError('FILE_LIMIT');
+ if(bytes.toString('base64')!==base64Content)throw new SandboxError('INVALID_REQUEST');
+ return manage(userId,'upload',validateProjectDirectory(targetPath)+'/'+fileName,{choice,baseVersion,bytes});
 }
 module.exports.uploadFileToContainer=uploadFileToContainer;

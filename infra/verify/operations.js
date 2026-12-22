@@ -66,12 +66,12 @@ async function main() {
     }
     if(action==='remove')return runtime.remove(id);
     if(action==='class') {
-        await service.writeWorkspaceFile(id,path,programs.cpu);
+        await service.writeWorkspaceFile(id,path,programs.cpu,(await service.readWorkspaceFile(id,path,'version')).version);
         return Promise.all(ids.map((sid,index)=>exercise(sid,index?'witness':'cpu')));
     }
     if(action==='files') {
         await assert.rejects(runtime.run(id,{op:'upload',path:home+'/big',size:8*1024**2+1}),{code:'FILE_LIMIT'});
-        await service.writeWorkspaceFile(id,path,'import os\nos.mkdir("many")\nfor i in range(513): open("many/"+str(i),"w").close()\nprint("ok")');
+        await service.writeWorkspaceFile(id,path,'import os\nos.mkdir("many")\nfor i in range(513): open("many/"+str(i),"w").close()\nprint("ok")',(await service.readWorkspaceFile(id,path,'version')).version);
         await exercise(id,'witness');
         await assert.rejects(service.listFilesInContainer(id,home+'/many'),{code:'ENTRY_LIMIT'});
         await service.deleteInContainer(id,home+'/many');
@@ -92,7 +92,7 @@ async function main() {
         return;
     }
     assert.ok(Object.hasOwn(programs,action));
-    await service.writeWorkspaceFile(id,path,programs[action]);
+    await service.writeWorkspaceFile(id,path,programs[action],(await service.readWorkspaceFile(id,path,'version')).version);
     if(action==='stop') {
         const terminal=await service.getContainerStream(id,'',home);
         terminal.resume();

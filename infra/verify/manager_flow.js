@@ -10,7 +10,7 @@ const file=home+'/probe.py';
 async function exercise() {
     await service.createFileInContainer(id,home,'probe.py','print(0)');
     const source='print("ok-" + input())\n';
-    await service.writeWorkspaceFile(id,file,source);
+    await service.writeWorkspaceFile(id,file,source,(await service.readWorkspaceFile(id,file,'version')).version);
     assert.equal(await service.readWorkspaceFile(id,file),source);
     console.log('PASS · creare, editare și citire Workspace');
     const terminal=await service.getContainerStream(id,'',home);

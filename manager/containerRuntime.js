@@ -205,6 +205,7 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                     finally {check.clear();}
                 }
                 response = {stream,binding:container,cleanup:worker?.close,inspect:()=>inspectExit(),
+                    freeze:worker && (()=>workers.freeze(p,worker.id)),
                     pollExit:request.options?.worker?.kind==='run'?()=>inspectExit(true):undefined,
                     alive:worker && (async()=>{
                         const check=deadline(1200);
@@ -248,6 +249,20 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
 
     return {
         workers,
+        async recoverable({student,binding}) {
+            // Never resume an unverified paused sandbox after a manager crash.
+            const d=deadline(1500);
+            try {
+                const info=await d.wait(docker.getContainer(binding).inspect({abortSignal:d.signal}));
+                if(info.Id!==binding || info.Config.Labels['educode.student']!==student ||
+                    info.Config.Labels['educode.managed']!=='true' || info.Name!=='/edu_'+student)throw new SandboxError();
+                if(info.State.Paused) {
+                    if(await quarantine(binding)==='stop_failed')throw new SandboxError('CLEANUP_FAILED');
+                    return false;
+                }
+                return info.State.Running===true;
+            } finally {d.clear();}
+        },
         async tier(student,signal) {
             if (!account(student) || deleting.has(student) || signal.aborted) throw new SandboxError();
             const d=deadline(timeoutMs,signal);

@@ -27,6 +27,8 @@ TemporaryFileSystem=/tmp:mode=1777,nosuid,nodev,size=128M /var/tmp:mode=1777,nos
 PrivateNetwork=true
 PrivateDevices=true
 ProtectSystem=strict
+Environment=EDUCODE_DATA_ROOT=/srv/educode
+ReadWritePaths=/srv/educode/manager-intents
 ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true

@@ -3,12 +3,14 @@ const {once}=require('node:events');
 const {randomUUID}=require('node:crypto');
 const {account}=require('./sandboxPolicy');
 const {Output}=require('./limits');
+const {Gate,writes}=require('./publication');
 const {Scheduler}=require('./scheduler');
 const {Artifacts}=require('./artifacts');
 const {known,job}=require('./jobs');
 const {headerLimit,MiB,SandboxError,frame,frames,READY,OUT,EXIT,DENY,STATE}=require('../shared/protocol');
 
-function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300,streamMs,idleMs,watchMs=1000,capacity}) {
+function createManager({runtime,journal,credentials,identity,audit,maxActive=64,rate=300,streamMs,idleMs,watchMs=1000,capacity}) {
+    const gate=new Gate();
     const sessions=new Map(), buckets=new Map(), inFlight=new Map(), scheduler=new Scheduler(capacity), artifacts=new Artifacts();
     let active=0;
     function consume(student) {
@@ -33,6 +35,7 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
         const {signal}=control;
         let student=null, operation=null, timer, idle, watch, counted=false, dispatching=false, done=false;
         let admitted=false, stream, session, plan, received=0, ready=false, ticket, result, reason, value;
+        let leave,release,row,payload,receivedAll,completed=false;
         let header=Buffer.allocUnsafe(headerLimit), used=0;
         const inputHeader=Buffer.alloc(4);
         let offset=0,left=0;
@@ -57,14 +60,24 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             clearTimeout(watch);
             if (session) sessions.delete(session);
             control.abort();
+            receivedAll?.();
             stream?.destroy();
             if (ticket?.state==='queued') ticket.close(reason);
             if (!dispatching) void finalize();
         }
         async function finalize() {
             // Preserve admission slots until the entire worker is confirmed gone.
-            try {await result?.cleanup?.();}
-            catch {reason='CLEANUP_FAILED';}
+            try {
+                // A verified exit permits immediate thaw. On cancellation, wait for
+                // confirmed removal so a late worker cannot publish after thaw.
+                if(completed && release) {await release();release=null;}
+            } catch {reason='CLEANUP_FAILED';}
+            try {
+                await result?.cleanup?.();
+                await release?.();
+                if(row && completed)await journal.end(row);
+            } catch {reason='CLEANUP_FAILED';}
+            leave?.();
             if (counted) active--;
             if (admitted) {
                 const remaining=inFlight.get(student)-1;
@@ -74,7 +87,7 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             ticket?.close(reason,value);
             if (reason && !['STOP','DISCONNECTED','SANDBOX_UNVERIFIED'].includes(reason)) scheduler.hit(reason);
             audit({event:'manager',timestamp:new Date().toISOString(),student,operation,
-                id:ticket?.id,state:ticket?.state,result:reason?'deny':'allow',reason:ticket?.reason??reason});
+                id:ticket?.id,state:ticket?.state,result:reason || (plan?.limits.kind==='file' && value!==0)?'deny':'allow',reason:ticket?.reason??reason});
             if (socket.destroyed) return;
             if (reason==='DISCONNECTED') return socket.destroy();
             const linger=setTimeout(()=>socket.destroy(),1000);
@@ -91,6 +104,11 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             received+=chunk.length;
             if (received>(plan.input??plan.size) || stream.writableLength>MiB) return finish('TOO_LARGE');
             activity();
+            if(payload) {
+                chunk.copy(payload,received-chunk.length);
+                if(received===plan.size)receivedAll();
+                return;
+            }
             if (!stream.write(chunk) && operation!=='run') {
                 socket.pause();
                 stream.once('drain',()=>socket.resume());
@@ -146,11 +164,15 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             consume(student);
             admitted=true;
             timeout(25000);
+            if(['open','resume','remove'].includes(operation)) leave=gate.enter(student,operation==='remove');
             if (operation==='open') return finish(null,await runtime.open(student,r.expected,signal));
             if (operation==='remove') {
                 if (scheduler.busy(student) || runtime.workers.blocked) throw new SandboxError('BUSY');
                 artifacts.clear(student);
-                return finish(null,await runtime.remove(student,signal));
+                const removed=await runtime.remove(student,signal);
+                const old=journal?.pending().find(entry=>entry.student===student);
+                if(removed && old)await journal.end(old);
+                return finish(null,removed);
             }
             if (operation==='resume') {
                 const entry=sessions.get(r.session);
@@ -171,6 +193,7 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             if(!await ticket.ready || done) return;
             timeout(12000);
             const worker=['terminal','install'].includes(operation)?null:limits;
+            leave=gate.enter(student,false);
             result=await runtime.run(student,plan.spec,{tier,worker,id:ticket.id},artifact?.binding??r.expected,signal);
             stream=result.stream;
             if (done) return stream.destroy();
@@ -182,14 +205,44 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
                 session=randomUUID();
                 sessions.set(session,{student,stream});
             }
+            const mutation=writes.has(operation);
+            if(!mutation)leave();
+            if (mutation) {
+                if(!journal)throw new SandboxError('CLEANUP_FAILED');
+                // Stage the exact declared bytes while the guest waits for its
+                // header. No pause, lock or filesystem mutation on a slow body.
+                leave();
+                if(plan.size) {
+                    payload=Buffer.allocUnsafe(plan.size);
+                    const body=new Promise(resolve=>{receivedAll=resolve;});
+                    ready=true;
+                    ticket.running();
+                    await send(READY,{});
+                    await body;
+                    if(done)return;
+                }
+                leave=gate.enter(student,true);
+                row=await journal.begin(r,result.binding);
+                if(done)return;
+                release=await result.freeze();
+                if(done)return;
+                plan.prefix=Buffer.from(JSON.stringify({...JSON.parse(plan.prefix),token:row.token})+'\n');
+            }
             if (plan.prefix) stream.write(plan.prefix);
+            if(payload) {
+                for(let i=0;i<payload.length;i+=65536)
+                    if(!stream.write(payload.subarray(i,i+65536)))await once(stream,'drain',{signal});
+                payload=null;
+            }
             if (artifact) {
                 for(let i=0;i<artifact.data.length;i+=65536)
                     if(!stream.write(artifact.data.subarray(i,i+65536))) await once(stream,'drain',{signal});
             }
-            ready=true;
-            ticket.running();
-            await send(READY,{session});
+            if(!ready) {
+                ready=true;
+                ticket.running();
+                await send(READY,{session});
+            }
             const output=new Output(limits);
             const executable=operation==='build' && r.artifact?[]:null;
             let size=0;
@@ -213,6 +266,7 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             if (!plan.input && received!==plan.size) throw new SandboxError('INVALID_REQUEST');
             const status=await result.inspect();
             if (done) return;
+            completed=status.ExitCode===0 || status.ExitCode===1 || [70,71,72,73].includes(status.ExitCode);
             if (worker && status.ExitCode===74 && operation!=='run') throw new SandboxError();
             if (limits.kind==='file' || operation==='build') {
                 const code={70:'FILE_LIMIT',71:'ENTRY_LIMIT',72:'PATH_LIMIT',73:'TIMEOUT'}[status.ExitCode];
@@ -252,6 +306,56 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
         timeout(3000);
         socket.on('data',read);
     }
+    // One bounded retry per sweep. Stopped sandboxes wait for a verified login.
+    let cursor=0;
+    async function recover(row) {
+        const {student,path,token,recursive,binding}=row;
+        let leave,ticket,worker,release;
+        const signal=AbortSignal.timeout(20000);
+        try {
+            leave=gate.enter(student,true);
+            if(runtime.workers.blocked || !await runtime.recoverable(row))return;
+            const tier=await runtime.tier(student,signal);
+            const plan=job({student,op:'list',path},tier);
+            const {limits}=plan;
+            ticket=scheduler.submit(student,limits,()=>{});
+            if(ticket.state==='queued')return;
+            worker=await runtime.run(student,plan.spec,{tier,worker:limits,id:ticket.id},binding,signal);
+            ticket.running();
+            const stream=worker.stream;
+            stream.on('error',()=>{});
+            const cancel=()=>stream.destroy(new SandboxError('TIMEOUT'));
+            signal.addEventListener('abort',cancel,{once:true});
+            release=await worker.freeze();
+            signal.throwIfAborted();
+            stream.write(JSON.stringify({operation:'reap',path,home:'/home/student',token,recursive,limits})+'\n');
+            const out=new Output(limits);
+            let text='';
+            for await(const [tag,data] of frames(stream,true)) {
+                out.add(tag,data);
+                if(tag!==OUT || text.length+data.length>256)throw new SandboxError();
+                text+=data;
+            }
+            if((await worker.inspect()).ExitCode!==0 || JSON.parse(text).success!==true)throw new SandboxError();
+            await release();
+            release=null;
+            await journal.end(row);
+            audit({event:'file_reap',student,result:'allow',timestamp:new Date().toISOString()});
+        } finally {
+            try {
+                worker?.stream.destroy();
+                await worker?.cleanup();
+                await release?.();
+            } finally {ticket?.close();leave?.();}
+        }
+    }
+    accept.sweep=async()=>{
+        const rows=journal.pending();
+        if(!rows.length)return;
+        const row=rows[cursor++%rows.length];
+        try {await recover(row);}
+        catch {audit({event:'file_reap',student:row.student,result:'deny',reason:'CLEANUP_FAILED',timestamp:new Date().toISOString()});}
+    };
     accept.health=health;
     return accept;
 }

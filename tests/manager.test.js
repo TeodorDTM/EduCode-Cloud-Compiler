@@ -31,6 +31,7 @@ function harness(options={}) {
     const f=fixture(options.status,options.timeout);
     const audit=[];
     const manager=require('../manager/server').createManager({
+        journal:{begin:async()=>({token:'a'.repeat(32)}),end:async()=>{},pending:()=>[]},
         runtime:f.runtime, identity:peer, credentials:()=>peer, audit:row=>audit.push(row), ...options
     });
     function connect() {
@@ -157,7 +158,7 @@ test('Workspace through manager opens, reads, edits, builds and runs interactive
         if(data) inputs.push(data.toString());
         if (spec.Cmd[0]==='python3' && spec.AttachStdin) {
             if (data.toString().startsWith('{') && JSON.parse(data).operation==='write') return;
-            stream.push(mux(1,'{"success":true,"content":"print(1)"}'));
+            stream.push(mux(1,'{"success":true,"content":"print(1)","version":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}'));
         } else if(spec.AttachStdin) {
             const out=mux(1,'42\n');
             stream.push(out.subarray(0,3));stream.push(out.subarray(3));stream.push(mux(2,'err'));
@@ -166,7 +167,7 @@ test('Workspace through manager opens, reads, edits, builds and runs interactive
     });
     assert.equal(await service.createContainerForUser(7,cid),cid);
     assert.equal(await service.readWorkspaceFile(7,path),'print(1)');
-    await service.writeWorkspaceFile(7,path,'print(2)');
+    await service.writeWorkspaceFile(7,path,'print(2)','a'.repeat(64));
     assert.ok(inputs.includes('print(2)'));
     const stream=await service.runCodeInteractive(7,'Test',null,'python',{emit:(...e)=>events.push(e)},path);
     stream.write('hello\n');
@@ -187,7 +188,8 @@ test('all fixed jobs including Explorer, clangd, diagnostics and installation cr
     const jobs=[
         {op:'init',expected:cid},{op:'mkdirWorkspace',path:'/home/student/workspace/A'},
         ...['read','inspect','binary','snippet','list','mkdir','delete','language','terminal','projectInspect','projectList'].map(op=>({op,path})),
-        ...['write','create','upload'].map(op=>({op,path,size:0})),
+        {op:'write',path,size:0,baseVersion:'a'.repeat(64)},
+        ...['create','upload'].map(op=>({op,path,size:0})),
         ...['rename','copy'].map(op=>({op,path,destination:'/other'})),
         {op:'projectCreate',path,name:'Demo',fileName:'main.cpp',size:0},{op:'projectMkdir',path,name:'X'},
         {op:'build',path,lang:'python',size:0},{op:'build',path:'/a.cpp',lang:'cpp',artifact:id},

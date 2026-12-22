@@ -46,6 +46,7 @@ function fixture(status = 'running', timeout = 1000) {
         },
         async inspect() { return structuredClone(info); },
         async start() { running(); },
+        async pause() { Object.assign(info.State,{Status:'paused',Paused:true}); },
         async stop() {},
         async exec() {},
         async launch() {}
@@ -65,6 +66,8 @@ function fixture(status = 'running', timeout = 1000) {
             if (workers.has(id)) {
                 const worker=workers.get(id);
                 return {
+                    async pause(){Object.assign(worker.State,{Status:'paused',Paused:true});},
+                    async unpause(){Object.assign(worker.State,{Status:'running',Paused:false});},
                     async inspect(){
                         if (!workers.has(id)) throw Object.assign(Error(),{statusCode:404});
                         const view=structuredClone(worker);
@@ -94,6 +97,8 @@ function fixture(status = 'running', timeout = 1000) {
             assert.equal(id,cid);
             return {
                 inspect(...args) { calls.push(['inspect',id]);return mocks.inspect(...args); },
+                pause(...args) { calls.push(['pause',id]);return mocks.pause(...args); },
+                async unpause() {calls.push(['unpause',id]);Object.assign(info.State,{Status:'running',Paused:false});},
                 start(...args) { calls.push(['start',id]);return mocks.start(...args); },
                 stop(...args) { calls.push(['stop',id]);return mocks.stop(...args); },
                 async exec(spec) {
