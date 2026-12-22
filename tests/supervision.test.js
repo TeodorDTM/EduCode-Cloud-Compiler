@@ -244,6 +244,33 @@ test('health is aggregate-only and reports ages and limit hits',async()=>{
     await err;
     assert.equal(f.accept.health().limits.OUTPUT_LIMIT,1);
 });
+test('disconnect releases a client paused on a full readable buffer',async t=>{
+    const f=setup(),control=new AbortController();
+    f.mocks.stream=()=>new Duplex({read(){},write(data,enc,done){done();}});
+    const {stream}=await f.client.run(7,{op:'read',path},undefined,{signal:control.signal});
+    t.after(()=>stream.destroy());
+    f.streams[0].push(mux('x'.repeat(131072)));
+    await delay(20);
+    assert.ok(stream.readableLength>=stream.readableHighWaterMark);
+    control.abort('DISCONNECTED');
+    await delay(20);
+    assert.equal(stream.destroyed,true);
+    assert.equal(f.workers.size,0);
+});
+test('a cancelled upload no longer waits for drain on a closed connection',async()=>{
+    const {frame,READY}=require('../shared/protocol');
+    let header=true;
+    const socket=new Duplex({read(){},write(data,encoding,callback){
+        if (header) {header=false;this.push(frame(READY,{}));callback();}
+    }});
+    const client=createClient(()=>socket);
+    const {stream}=await client.run(7,{op:'upload',path},Buffer.alloc(131072));
+    await delay(10);
+    assert.equal(socket.listenerCount('drain'),1);
+    stream.destroy();
+    await delay(10);
+    assert.equal(socket.listenerCount('drain'),0);
+});
 test('malformed run input is refused before reaching the guest and next job still starts',async()=>{
     const f=setup();
     const {stream}=await f.client.run(7,run);

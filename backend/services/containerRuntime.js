@@ -69,6 +69,11 @@ function createClient(connect=()=>net.createConnection({path:socketPath}),timeou
                     callback(error);
                 }
             });
+            // Either side can go away while the other is waiting for
+            // backpressure to clear. A closed socket will never drain.
+            const lifetime=new AbortController();
+            socket.once('close',()=>lifetime.abort());
+            socket.once('error',error=>stream.destroy(safe(error)));
             if (response.session) sessions.set(stream,response.session);
             const limit={terminal:43200,language:1800,run:900,install:300}[job.op]??120;
             arm((limit+15)*1000);
@@ -93,7 +98,8 @@ function createClient(connect=()=>net.createConnection({path:socketPath}),timeou
             async function upload() {
                 if (!payload) return;
                 for (let i=0;i<payload.length;i+=65536) {
-                    if (!socket.write(payload.subarray(i,i+65536))) await once(socket,'drain');
+                    if (!socket.write(payload.subarray(i,i+65536)))
+                        await once(socket,'drain',{signal:lifetime.signal});
                 }
             }
             // Let the caller install its handlers before a coalesced reply.
