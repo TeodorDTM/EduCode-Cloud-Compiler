@@ -125,8 +125,15 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
         }
         async function poll() {
             if (done) return;
-            if (!await result.alive()) return finish('SANDBOX_RESTART');
-            if (!done) watch=setTimeout(poll,watchMs);
+            try {
+                if (!await result.alive()) return finish('SANDBOX_RESTART');
+                if (done) return;
+                const status=await result.pollExit?.();
+                if (done) return;
+                // A descendant can inherit the pipes. Allow final Docker
+                // frames to drain briefly, then dispose the entire worker.
+                watch=status?setTimeout(()=>finish(null,status.ExitCode),100):setTimeout(poll,watchMs);
+            } catch (error) {fail(error);}
         }
         async function dispatch(r) {
             if (r?.op==='health' && Object.keys(r).length===1) {
@@ -171,7 +178,6 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             timeout(streamMs??limits.ms);
             activity();
             if (result.alive) watch=setTimeout(poll,watchMs);
-            ticket.running();
             if (operation==='terminal') {
                 session=randomUUID();
                 sessions.set(session,{student,stream});
@@ -182,6 +188,7 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
                     if(!stream.write(artifact.data.subarray(i,i+65536))) await once(stream,'drain',{signal});
             }
             ready=true;
+            ticket.running();
             await send(READY,{session});
             const output=new Output(limits);
             const executable=operation==='build' && r.artifact?[]:null;

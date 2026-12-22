@@ -91,6 +91,31 @@ for (const reason of ['TIMEOUT','IDLE','STOP','DISCONNECTED','OUTPUT_LIMIT','SAN
         assert.doesNotMatch(JSON.stringify(f.rows),/secret|x\.py/);
     });
 }
+test('a descendant holding stdout open cannot keep a completed Run or its slot alive',async()=>{
+    const f=setup({watchMs:10,streamMs:1000});
+    const {stream,inspect}=await f.client.run(7,run);
+    let output='';
+    stream.on('data',chunk=>{output+=chunk;});
+    const end=once(stream,'end');
+    f.streams[0].write(mux('last line'));
+    f.mocks.workerExecStatus=view=>Object.assign(view,{Running:false,ExitCode:7});
+    await end;
+    assert.equal(output,'last line');
+    assert.equal((await inspect()).ExitCode,7);
+    assert.equal(f.rows.at(-1).reason,'NONZERO_EXIT');
+    assert.equal(f.workers.size,0);
+    assert.equal(f.accept.health().active,0);
+    assert.equal(f.count('remove'),1);
+});
+test('an exit observed on another exec cannot finish a Run successfully',async()=>{
+    const f=setup({watchMs:10,streamMs:1000});
+    const {stream}=await f.client.run(7,run);
+    stream.resume();
+    f.mocks.workerExecStatus=view=>Object.assign(view,{ID:'b'.repeat(64),Running:false,ExitCode:0});
+    assert.equal((await once(stream,'error'))[0].code,'SANDBOX_UNVERIFIED');
+    assert.equal(f.count('remove'),1);
+    assert.equal(f.workers.size,0);
+});
 test('stop while queued never launches, repeat submissions are busy and subsequent run succeeds',async()=>{
     const f=setup();
     const first=await f.client.run(7,run);

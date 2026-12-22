@@ -193,7 +193,19 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                     return;
                 }
                 streams.set(stream,generation(p));
-                response = {stream,binding:container,cleanup:worker?.close,
+                async function inspectExit(poll=false) {
+                    const check=deadline(poll?1200:timeoutMs,request.signal);
+                    try {
+                        const status=await check.wait(exec.inspect({abortSignal:check.signal}));
+                        if (status?.ID!==exec.id || status.ContainerID!==destination) throw new SandboxError();
+                        if (poll && status.Running===true) return null;
+                        if (status.Running!==false || !Number.isInteger(status.ExitCode)) throw new SandboxError();
+                        return {ExitCode:status.ExitCode};
+                    } catch {throw new SandboxError();}
+                    finally {check.clear();}
+                }
+                response = {stream,binding:container,cleanup:worker?.close,inspect:()=>inspectExit(),
+                    pollExit:request.options?.worker?.kind==='run'?()=>inspectExit(true):undefined,
                     alive:worker && (async()=>{
                         const check=deadline(1200);
                         try {
@@ -202,16 +214,7 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                                 info.State.StartedAt===p.started;
                         } catch {return false;}
                         finally {check.clear();}
-                    }),inspect:async()=>{
-                    const check = deadline(timeoutMs,request.signal);
-                    try {
-                        const status = await check.wait(exec.inspect({abortSignal:check.signal}));
-                        if (status?.ID !== exec.id || status.ContainerID !== destination ||
-                            status.Running !== false || !Number.isInteger(status.ExitCode)) throw new SandboxError();
-                        return {ExitCode:status.ExitCode};
-                    } catch {throw new SandboxError();}
-                    finally {check.clear();}
-                }};
+                    })};
             } else throw new SandboxError();
             result = 'allow';
             return response;

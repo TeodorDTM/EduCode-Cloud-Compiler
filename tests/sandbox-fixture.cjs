@@ -77,7 +77,17 @@ function fixture(status = 'running', timeout = 1000) {
                     async remove(){calls.push(['remove',id]);await mocks.remove?.();workers.delete(id);},
                     async exec(spec) {
                         const exec=await docker.getContainer(cid).exec(spec);
-                        return {...exec,inspect:async opts=>({...await exec.inspect(opts),ContainerID:id})};
+                        let stream;
+                        return {...exec,
+                            start:async opts=>stream=await exec.start(opts),
+                            inspect:async opts=>{
+                                const view={...await exec.inspect(opts),ContainerID:id};
+                                if (stream && !stream.readableEnded && !stream.destroyed) {
+                                    Object.assign(view,{Running:true,ExitCode:null});
+                                    mocks.workerExecStatus?.(view);
+                                }
+                                return view;
+                            }};
                     }
                 };
             }
