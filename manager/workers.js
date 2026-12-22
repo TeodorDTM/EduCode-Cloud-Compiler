@@ -81,7 +81,7 @@ async function dispose(target) {
 function createWorkers(docker,audit) {
     const owned=new Set();
     let blocked=false;
-    async function reap() {
+    async function sweep() {
         const list=await timed(3000,({abortSignal})=>docker.listWorkers(abortSignal));
         check(Array.isArray(list) && list.length<=128);
         for (const {Id} of list) {
@@ -98,6 +98,13 @@ function createWorkers(docker,audit) {
             await dispose(target);
             audit({event:'worker_reaped',student:labels['educode.student'],operation:labels['educode.kind']==='run'?'run':'worker',
                 timestamp:new Date().toISOString(),id:token,reason:'MANAGER_RESTART',result:'killed'});
+        }
+    }
+    async function reap() {
+        try {await sweep();}
+        catch (error) {
+            blocked=true;
+            throw error;
         }
     }
     async function allocate(p,b,token,signal) {
@@ -121,6 +128,7 @@ function createWorkers(docker,audit) {
             identified=true;
         }
         async function verify(lease,live,again=false) {
+            if (blocked) throw new SandboxError('CLEANUP_FAILED');
             const info=await target.inspect({abortSignal:signal});
             identify(info);
             validateWorker(info,id,spec,live?'running':'created');
@@ -132,12 +140,21 @@ function createWorkers(docker,audit) {
             if (!identified) identify(await timed(750,target.inspect));
             await dispose(target);
         }
-        return {id,target,verify,close() {
+        function close() {
             return closing??=remove().catch(()=>{
                 blocked=true;
+                audit({event:'worker_cleanup',timestamp:new Date().toISOString(),id:token,
+                    student:p.student,result:'deny',reason:'CLEANUP_FAILED'});
                 throw new SandboxError('CLEANUP_FAILED');
             }).finally(()=>owned.delete(token));
-        }};
+        }
+        // The caller can already have lost the deadline race while Docker
+        // was returning the ID. Keep ownership until removal is confirmed.
+        if (signal.aborted || blocked) {
+            await close();
+            throw new SandboxError(blocked?'CLEANUP_FAILED':'STOP');
+        }
+        return {id,target,verify,close};
     }
     return {allocate,reap,get blocked(){return blocked;}};
 }

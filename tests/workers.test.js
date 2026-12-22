@@ -49,6 +49,23 @@ test('startup reaps labeled workers, escalates and verifies removal',async()=>{
     assert.deepEqual(events,['TERM','KILL','remove']);
     assert.equal(audit[0].reason,'MANAGER_RESTART');
 });
+test('a late Docker create after Stop cannot leave a permanently owned worker',async()=>{
+    const {docker,events,proof,p}=fake();
+    const controller=new AbortController();
+    const workers=createWorkers(docker,()=>{});
+    docker.createWorker=async()=>{controller.abort();return id;};
+    await assert.rejects(workers.allocate(proof,p,token,controller.signal));
+    assert.deepEqual(events,['TERM','KILL','remove']);
+    assert.equal(workers.blocked,false);
+});
+test('failed orphan cleanup blocks new workers even during a periodic sweep',async()=>{
+    const {docker,target,proof,p}=fake();
+    const workers=createWorkers(docker,()=>{});
+    target.remove=async()=>{};
+    await assert.rejects(workers.reap());
+    assert.equal(workers.blocked,true);
+    await assert.rejects(workers.allocate(proof,p,randomUUID(),new AbortController().signal),{code:'CLEANUP_FAILED'});
+});
 test('startup refuses to reap an unrelated container and fails closed on unconfirmed removal',async()=>{
     for(const failure of ['foreign','remove']) {
         const {docker,info,target,events}=fake();
