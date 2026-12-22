@@ -35,7 +35,7 @@ class SandboxError extends Error {
 
 // One request per connection. Replies use separate channels for control and
 // guest bytes so that even a hostile shell cannot manufacture an exit status.
-const READY=0, OUT=1, ERR=2, EXIT=3, DENY=4;
+const READY=0, OUT=1, ERR=2, EXIT=3, DENY=4, STATE=5;
 function frame(type,body) {
     const data=Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
     const buffer=Buffer.allocUnsafe(5+data.length);
@@ -74,4 +74,4 @@ async function* frames(source, multiplexed=false) {
     if (offset) throw new SandboxError('MANAGER_UNAVAILABLE');
 }
 
-module.exports={socketPath,MiB,headerLimit,SandboxError,READY,OUT,ERR,EXIT,DENY,frame,frames};
+module.exports={socketPath,MiB,headerLimit,SandboxError,READY,OUT,ERR,EXIT,DENY,STATE,frame,frames};

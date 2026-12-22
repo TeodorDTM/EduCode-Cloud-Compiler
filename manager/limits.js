@@ -7,6 +7,20 @@ const plans={
     plus:{depth:40,listing:768,entries:3072,transfer:12,files:2,run:1,queue:2,seconds:45},
     pro:{depth:48,listing:1024,entries:4096,transfer:16,files:3,run:1,queue:2,seconds:60}
 };
+// Per-plan operator overrides, keyed by operation. Only reductions are
+// accepted so an edit cannot silently exceed the protocol or host ceilings.
+const overrides={free:{},plus:{},pro:{}};
+function configure(base,settings={}) {
+    const limits={stdout:base.output,line:base.output,rate:base.output,window:1000,...base};
+    for (const [k,v] of Object.entries(settings)) {
+        if (!Object.hasOwn(limits,k) || ['quota','window','kind'].includes(k) ||
+            !Number.isSafeInteger(v) || v<1 || v>limits[k] ||
+            (k==='memory' && ![192*MiB,256*MiB,512*MiB].includes(v)) ||
+            (k==='pids' && ![96,128].includes(v))) throw new SandboxError();
+        limits[k]=v;
+    }
+    return limits;
+}
 function policy(op,tier) {
     if (!Object.hasOwn(plans,tier)) throw new SandboxError();
     const p=plans[tier];
@@ -43,7 +57,7 @@ function policy(op,tier) {
     }
     // Hard RLIMIT_CPU per process. cpu.max also bounds the whole tree over the wall window.
     base.cpu=Math.ceil(base.ms*base.quota/100000000);
-    return {stdout:base.output,line:base.output,rate:base.output,window:1000,...base};
+    return configure(base,overrides[tier][op]);
 }
 
 class Output {
@@ -74,4 +88,4 @@ class Output {
         }
     }
 }
-module.exports={policy,Output};
+module.exports={policy,Output,configure};

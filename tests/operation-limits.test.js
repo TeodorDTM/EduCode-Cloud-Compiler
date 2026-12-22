@@ -83,3 +83,12 @@ test('deep trees, long names, sparse files and aggregate copies stop',t=>{
     assert.equal(copy({file:1024}).code,'FILE_LIMIT');
     assert.equal(invoke(guest.FILE_SCRIPT,{operation:'binary',filePath:path+'/0'},{file:1024}).code,'FILE_LIMIT');
 });
+test('operator overrides can reduce per-operation ceilings but cannot raise or redirect them',()=>{
+    const {configure}=require('../manager/limits');
+    const base=policy('build','free');
+    const p=configure(base,{cpu:5,ms:12000,pids:96,memory:256*MiB,output:512});
+    assert.equal(p.cpu,5);
+    assert.equal(p.output,512);
+    for(const settings of [{file:base.file+1},{ms:-1},{quota:20},{kind:1},{pids:4},{memory:1},{extra:42}])
+        assert.throws(()=>configure(base,settings));
+});

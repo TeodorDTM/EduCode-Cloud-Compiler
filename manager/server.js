@@ -1,13 +1,15 @@
 'use strict';
-const {randomUUID}=require('node:crypto');
 const {once}=require('node:events');
+const {randomUUID}=require('node:crypto');
 const {account}=require('./sandboxPolicy');
 const {Output}=require('./limits');
+const {Scheduler}=require('./scheduler');
+const {Artifacts}=require('./artifacts');
 const {known,job}=require('./jobs');
-const {headerLimit,MiB,SandboxError,frame,frames,READY,OUT,EXIT,DENY}=require('../shared/protocol');
+const {headerLimit,MiB,SandboxError,frame,frames,READY,OUT,EXIT,DENY,STATE}=require('../shared/protocol');
 
-function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300,streamMs}) {
-    const sessions=new Map(), buckets=new Map();
+function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300,streamMs,idleMs,watchMs=1000,capacity}) {
+    const sessions=new Map(), buckets=new Map(), inFlight=new Map(), scheduler=new Scheduler(capacity), artifacts=new Artifacts();
     let active=0;
     function consume(student) {
         const now=Date.now();
@@ -21,60 +23,128 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             buckets.set(student,bucket);
         }
         if (++bucket.count>rate) throw new SandboxError('RATE_LIMIT');
+        const pending=inFlight.get(student)||0;
+        if(pending>=12) throw new SandboxError('BUSY');
+        inFlight.set(student,pending+1);
     }
-
-    return function accept(socket) {
+    function health() {return {...scheduler.health(),cleanupBlocked:runtime.workers.blocked};}
+    function accept(socket) {
         const control=new AbortController();
         const {signal}=control;
-        let student=null, operation=null, timer, counted=false, dispatching=false, done=false;
-        let stream, session, plan, received=0, ready=false;
+        let student=null, operation=null, timer, idle, watch, counted=false, dispatching=false, done=false;
+        let admitted=false, stream, session, plan, received=0, ready=false, ticket, result, reason, value;
         let header=Buffer.allocUnsafe(headerLimit), used=0;
+        const inputHeader=Buffer.alloc(4);
+        let offset=0,left=0;
         function timeout(ms) {
             clearTimeout(timer);
             timer=setTimeout(()=>finish('TIMEOUT'),ms);
         }
-        function finish(reason,value) {
+        function activity() {
+            const ms=idleMs??plan.limits.idle;
+            if (ms && !done) {
+                clearTimeout(idle);
+                idle=setTimeout(()=>finish('IDLE'),ms);
+            }
+        }
+        function finish(code,exit) {
             if (done) return;
             done=true;
+            reason=code;
+            value=exit;
             clearTimeout(timer);
+            clearTimeout(idle);
+            clearTimeout(watch);
             if (session) sessions.delete(session);
-            if (counted && !dispatching) active--;
             control.abort();
             stream?.destroy();
+            if (ticket?.state==='queued') ticket.close(reason);
+            if (!dispatching) void finalize();
+        }
+        async function finalize() {
+            // Preserve admission slots until the entire worker is confirmed gone.
+            try {await result?.cleanup?.();}
+            catch {reason='CLEANUP_FAILED';}
+            if (counted) active--;
+            if (admitted) {
+                const remaining=inFlight.get(student)-1;
+                if (remaining) inFlight.set(student,remaining);
+                else inFlight.delete(student);
+            }
+            ticket?.close(reason,value);
+            if (reason && !['STOP','DISCONNECTED','SANDBOX_UNVERIFIED'].includes(reason)) scheduler.hit(reason);
             audit({event:'manager',timestamp:new Date().toISOString(),student,operation,
-                result:reason?'deny':'allow',reason});
+                id:ticket?.id,state:ticket?.state,result:reason?'deny':'allow',reason:ticket?.reason??reason});
             if (socket.destroyed) return;
             if (reason==='DISCONNECTED') return socket.destroy();
-            // The peer may have stopped reading even the final response.
             const linger=setTimeout(()=>socket.destroy(),1000);
             linger.unref();
             socket.once('close',()=>clearTimeout(linger));
             socket.end(frame(reason?DENY:EXIT,reason||value));
         }
         function fail(error) {
+            if (error?.code==='CLEANUP_FAILED') reason='CLEANUP_FAILED';
             finish(error instanceof SandboxError ? error.code : 'SANDBOX_UNVERIFIED');
         }
-        function input(chunk) {
-            if (done) return;
+        function feed(chunk) {
             if (!ready || !stream) return finish('INVALID_REQUEST');
             received+=chunk.length;
-            if (received>(plan.input??plan.size)) return finish('TOO_LARGE');
-            if (!stream.write(chunk)) {
+            if (received>(plan.input??plan.size) || stream.writableLength>MiB) return finish('TOO_LARGE');
+            activity();
+            if (!stream.write(chunk) && operation!=='run') {
                 socket.pause();
                 stream.once('drain',()=>socket.resume());
             }
         }
+        function input(chunk) {
+            if (done) return;
+            if (operation!=='run') return feed(chunk);
+            // Length-prefixed stdin. A zero frame means Stop, even before READY.
+            for(let i=0;i<chunk.length && !done;) {
+                if (!left) {
+                    const n=chunk.copy(inputHeader,offset,i);
+                    offset+=n;i+=n;
+                    if(offset<4) return;
+                    left=inputHeader.readUInt32BE();offset=0;
+                    if (!left) return finish('STOP');
+                    if (left>262144) return finish('TOO_LARGE');
+                }
+                const n=Math.min(chunk.length-i,left);
+                if (n) feed(chunk.subarray(i,i+n));
+                left-=n;i+=n;
+            }
+        }
+        function notify(t) {
+            if (done) return;
+            if (socket.writableLength>65536) return finish('TOO_LARGE');
+            socket.write(frame(STATE,{id:t.id,state:t.state,position:t.state==='queued'?t.position:undefined,operation}));
+        }
         async function send(tag,data) {
+            if (signal.aborted) throw new SandboxError();
             if (!socket.write(frame(tag,data))) await once(socket,'drain',{signal});
         }
+        async function poll() {
+            if (done) return;
+            if (!await result.alive()) return finish('SANDBOX_RESTART');
+            if (!done) watch=setTimeout(poll,watchMs);
+        }
         async function dispatch(r) {
+            if (r?.op==='health' && Object.keys(r).length===1) {
+                operation='health';
+                return finish(null,health());
+            }
             student=typeof r?.student==='string' && account(r.student)?r.student:null;
             operation=known(r?.op)?r.op:null;
             plan=job(r);
             consume(student);
+            admitted=true;
             timeout(25000);
             if (operation==='open') return finish(null,await runtime.open(student,r.expected,signal));
-            if (operation==='remove') return finish(null,await runtime.remove(student,signal));
+            if (operation==='remove') {
+                if (scheduler.busy(student) || runtime.workers.blocked) throw new SandboxError('BUSY');
+                artifacts.clear(student);
+                return finish(null,await runtime.remove(student,signal));
+            }
             if (operation==='resume') {
                 const entry=sessions.get(r.session);
                 if (!entry || entry.student!==student) throw new SandboxError('SESSION_EXPIRED');
@@ -84,21 +154,47 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
                 } catch (error) {entry.stream.destroy();throw error;}
                 return finish(null,true);
             }
-            const result=await runtime.run(student,plan.spec,{},r.expected,signal);
+            const tier=await runtime.tier(student,signal);
+            if(done) return;
+            const artifact=operation==='run' && r.artifact ? artifacts.take(r) : null;
+            plan=job(r,tier,artifact?.data.length);
+            const {limits}=plan;
+            timeout(120000);
+            ticket=scheduler.submit(student,limits,notify);
+            if(!await ticket.ready || done) return;
+            timeout(12000);
+            const worker=['terminal','install'].includes(operation)?null:limits;
+            result=await runtime.run(student,plan.spec,{tier,worker,id:ticket.id},artifact?.binding??r.expected,signal);
             stream=result.stream;
             if (done) return stream.destroy();
             stream.on('error',fail);
-            timeout(streamMs??plan.ms);
+            timeout(streamMs??limits.ms);
+            activity();
+            if (result.alive) watch=setTimeout(poll,watchMs);
+            ticket.running();
             if (operation==='terminal') {
                 session=randomUUID();
                 sessions.set(session,{student,stream});
             }
             if (plan.prefix) stream.write(plan.prefix);
+            if (artifact) {
+                for(let i=0;i<artifact.data.length;i+=65536)
+                    if(!stream.write(artifact.data.subarray(i,i+65536))) await once(stream,'drain',{signal});
+            }
             ready=true;
             await send(READY,{session});
-            const output=new Output(plan.limits);
+            const output=new Output(limits);
+            const executable=operation==='build' && r.artifact?[]:null;
+            let size=0;
             async function forward(tag,data) {
+                if(executable && tag===OUT) {
+                    size+=data.length;
+                    if(size>4*MiB || executable.length>=4096) throw new SandboxError('FILE_LIMIT');
+                    executable.push(data);
+                    return;
+                }
                 output.add(tag,data);
+                if(data.length)activity();
                 for (let i=0;i<data.length;i+=65536) await send(tag,data.subarray(i,i+65536));
             }
             if (plan.spec.Tty) {
@@ -109,10 +205,13 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             if (done) return;
             if (!plan.input && received!==plan.size) throw new SandboxError('INVALID_REQUEST');
             const status=await result.inspect();
-            if (plan.limits.kind==='file' || operation==='build') {
+            if (done) return;
+            if (worker && status.ExitCode===74 && operation!=='run') throw new SandboxError();
+            if (limits.kind==='file' || operation==='build') {
                 const code={70:'FILE_LIMIT',71:'ENTRY_LIMIT',72:'PATH_LIMIT',73:'TIMEOUT'}[status.ExitCode];
                 if (code) throw new SandboxError(code);
             }
+            if(executable && status.ExitCode===0) artifacts.save(r,Buffer.concat(executable,size),result.binding);
             finish(null,status.ExitCode);
         }
         function read(chunk) {
@@ -121,17 +220,18 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             if (used+(end<0?chunk.length:end)>headerLimit) return finish('TOO_LARGE');
             used+=chunk.copy(header,used,0,end<0?chunk.length:end);
             if (end<0) return;
-            if (end!==chunk.length-1) return finish('INVALID_REQUEST');
+            const tail=chunk.subarray(end+1);
+            if (tail.length && (tail.length!==4 || tail.readUInt32BE()!==0)) return finish('INVALID_REQUEST');
             socket.off('data',read);
             socket.on('data',input);
             let request;
             try {request=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(header.subarray(0,used)));}
             catch {return finish('INVALID_REQUEST');}
+            if (tail.length && request?.op!=='run') return finish('INVALID_REQUEST');
             header=null;
-            // Aborting a request can still leave a bounded quarantine in
-            // progress. Hold its slot until the verifier has finished cleanup.
             dispatching=true;
-            dispatch(request).catch(fail).finally(()=>{active--;});
+            dispatch(request).catch(fail).finally(finalize);
+            if(tail.length)input(tail);
         }
         for (const event of ['end','close','error']) socket.on(event,()=>finish('DISCONNECTED'));
         let peer;
@@ -144,6 +244,8 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
         counted=true;
         timeout(3000);
         socket.on('data',read);
-    };
+    }
+    accept.health=health;
+    return accept;
 }
 module.exports={createManager};

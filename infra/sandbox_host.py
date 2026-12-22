@@ -243,13 +243,13 @@ def locked(path, mode, *, create=False):
 def evidence(action, sid, locks, reply):
     reply["failure"] = "storage"
     locks.enter_context(locked(os.environ["EDUCODE_LOCK"], fcntl.LOCK_SH, create=True))
+    require(encrypted(block(ops.ROOT)))
     if action == "plan":
         # Admission hint only. The live proof must repeat this exact plan.
         ops.safe_dir(ops.STUDENTS, private=True)
         data = ops.Student(sid).data
         require(data and data["id"] == sid and data["phase"] == "ready" and data["plan"] in ops.plans())
         return dict(v=1, student=sid, activePlan=data["plan"])
-    require(encrypted(block(ops.ROOT)))
     ops.safe_dir(ops.STUDENTS, private=True)
     locks.enter_context(locked(ops.STUDENTS, fcntl.LOCK_SH if action in ("check", "live") else fcntl.LOCK_EX))
     student = ops.Student(sid)

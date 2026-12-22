@@ -74,7 +74,7 @@ function fixture(status = 'running', timeout = 1000) {
                     async start(){calls.push(['workerStart',id]);Object.assign(worker.State,{Status:'running',Running:true,Pid:321});},
                     async terminate(){calls.push(['terminate',id]);await mocks.terminate?.();},
                     async kill(){calls.push(['kill',id]);},
-                    async remove(){calls.push(['remove',id]);workers.delete(id);},
+                    async remove(){calls.push(['remove',id]);await mocks.remove?.();workers.delete(id);},
                     async exec(spec) {
                         const exec=await docker.getContainer(cid).exec(spec);
                         return {...exec,inspect:async opts=>({...await exec.inspect(opts),ContainerID:id})};

@@ -3,14 +3,15 @@ const net=require('node:net');
 const {Duplex}=require('node:stream');
 const {once}=require('node:events');
 const {isDeleting}=require('./accountDeletion');
-const {socketPath,SandboxError,frames,READY,OUT,ERR,EXIT,DENY}=require('../../shared/protocol');
+const {socketPath,SandboxError,frames,READY,OUT,ERR,EXIT,DENY,STATE}=require('../../shared/protocol');
 const unavailable=()=>new SandboxError('MANAGER_UNAVAILABLE');
 const safe=error=>error instanceof SandboxError ? error : unavailable();
 
 function createClient(connect=()=>net.createConnection({path:socketPath}),timeout=28000) {
     const sessions=new WeakMap();
 
-    async function request(owner,job,body) {
+    async function request(owner,job,body,{signal,onState}=require('./operationScope').current()||{}) {
+        if (signal?.aborted) throw new SandboxError('STOP');
         if (job.op!=='remove' && isDeleting(owner)) throw new SandboxError();
         const payload=body===undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(body);
         let socket,timer;
@@ -24,7 +25,23 @@ function createClient(connect=()=>net.createConnection({path:socketPath}),timeou
             arm(timeout);
             const replies=frames(socket);
             socket.write(JSON.stringify({...job,student:String(owner),size:payload?.length??job.size})+'\n');
-            const first=await replies.next();
+            const cancel=()=>{
+                if (job.op==='run' && signal.reason==='STOP') {
+                    socket.write(Buffer.alloc(4));
+                    arm(5000);
+                } else socket.destroy(new SandboxError(signal.reason==='STOP'?'STOP':'MANAGER_UNAVAILABLE'));
+            };
+            signal?.addEventListener('abort',cancel,{once:true});
+            socket.once('close',()=>signal?.removeEventListener('abort',cancel));
+            let first=await replies.next();
+            while (!first.done && first.value[0]===STATE) {
+                if (!signal?.aborted) {
+                    const status=JSON.parse(first.value[1]);
+                    onState?.(status);
+                    arm(status.state==='queued'?135000:timeout);
+                }
+                first=await replies.next();
+            }
             if (first.done) throw unavailable();
             const [type,data]=first.value;
             const response=JSON.parse(data);
@@ -36,6 +53,12 @@ function createClient(connect=()=>net.createConnection({path:socketPath}),timeou
             const stream=new Duplex({
                 read(){wake?.();},
                 write(chunk,encoding,callback) {
+                    if (job.op==='run') {
+                        if (!chunk.length || signal?.aborted) return callback();
+                        const size=Buffer.alloc(4);
+                        size.writeUInt32BE(chunk.length);
+                        chunk=Buffer.concat([size,chunk]);
+                    }
                     socket.write(chunk,encoding,error=>callback(error ? unavailable() : undefined));
                 },
                 final(callback){socket.destroy();callback();},
@@ -83,7 +106,7 @@ function createClient(connect=()=>net.createConnection({path:socketPath}),timeou
             }};
         } catch (error) {
             socket?.destroy();
-            throw safe(error);
+            throw signal?.reason==='STOP'?new SandboxError('STOP'):safe(error);
         } finally {
             // Once streaming, the lifetime timer belongs to the Duplex.
             if (socket?.destroyed) clearTimeout(timer);
