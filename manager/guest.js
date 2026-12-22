@@ -47,18 +47,5 @@ cd -- "$EDUCODE_START_DIR" || exit
 unset EDUCODE_START_DIR
 PS1='\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 `;
-const script = `import sys
-try:
-    if len(sys.argv) > 2:
-        data = sys.stdin.buffer.read(int(sys.argv[2]))
-        if len(data) != int(sys.argv[2]): sys.exit(1)
-        source = data.decode('utf8')
-    else:
-        with open(sys.argv[1], encoding='utf-8') as f: source = f.read()
-    compile(source, sys.argv[1], 'exec')
-except SyntaxError as e:
-    print(f"{sys.argv[1]}:{e.lineno}:{e.offset or 1}: error: {e.msg}")
-    sys.exit(1)
-`;
-
+const script=require('node:fs').readFileSync(require.resolve('./source.py'),'utf8');
 module.exports={FILE_SCRIPT,PROJECT_DIRECTORY_SCRIPT,SCRIPT,LANGUAGE_SUPERVISOR,bashrc,script};

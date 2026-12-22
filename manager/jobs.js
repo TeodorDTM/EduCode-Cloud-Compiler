@@ -56,7 +56,7 @@ function validate(r) {
     }
 }
 
-function job(request,tier='pro') {
+function job(request,tier='pro',artifactSize=0) {
     try {validate(request);}
     catch (error) {throw error instanceof SandboxError ? error : new SandboxError('INVALID_REQUEST');}
     const {op,path,lang,name,fileName,destination,size,artifact}=request;
@@ -69,37 +69,44 @@ function job(request,tier='pro') {
     }
     const plan={size:size??0,limits,output:limits.output,ms:limits.ms};
     function command(Cmd,WorkingDir,stdin=false,Tty=false,Env) {
+        if (['file','build','run','language'].includes(limits.kind)) {
+            const index=Cmd.indexOf('-c')+1;
+            const caps=[limits.cpu,limits.file,limits.pids,1024,0];
+            // Set both hard and soft limits before opening any student path.
+            Cmd[index]=`import resource
+for key, value in zip(('CPU','FSIZE','NPROC','NOFILE','CORE'), ${JSON.stringify(caps)}):
+    kind = getattr(resource, 'RLIMIT_' + key)
+    resource.setrlimit(kind, (value, value))
+    if resource.getrlimit(kind) != (value, value): raise SystemExit(74)
+`+Cmd[index];
+        }
         plan.spec={Cmd,WorkingDir,Env,AttachStdin:stdin,AttachStdout:true,AttachStderr:true,Tty};
         return plan;
     }
-    const binary=artifact?'/tmp/educode-run-'+artifact:'';
     switch (op) {
     case 'init': case 'mkdirWorkspace':
-        return command(['python3','-ISB','-c',guest.SCRIPT.replace('sys.stdin.buffer.readline(32768)','sys.argv[1]'),
+        return command(['python3','-ISB','-c',guest.SCRIPT,
             JSON.stringify({operation:op,path:path||WORKSPACE_ROOT,limits})],'/');
     case 'projectList': case 'projectInspect': case 'projectCreate': case 'projectMkdir':
     case 'binary': case 'read': case 'inspect': case 'write': case 'snippet':
     case 'create': case 'list': case 'mkdir': case 'delete': case 'rename': case 'copy': case 'upload':
-        plan.prefix=Buffer.from(JSON.stringify({operation:op,path,destination,name,fileName,size,limits,
+        plan.prefix=Buffer.from(JSON.stringify({operation:op,path,destination,name,fileName,size,limits,home:'/home/student',
             filePath:['binary','read','inspect','write','snippet'].includes(op)?path:undefined})+'\n');
         return command(['python3','-ISB','-c',guest.SCRIPT],'/',true);
     case 'language':
         Object.assign(plan,{input:64*MiB,output:128*MiB,ms:1800000});
-        return command(['timeout','--kill-after=5s','1800','python3','-u','-c',guest.LANGUAGE_SUPERVISOR],path,true);
+        return command(['timeout','--kill-after=5s','1800','python3','-ISB','-u','-c',guest.LANGUAGE_SUPERVISOR],path,true);
     case 'terminal':
         Object.assign(plan,{input:64*MiB,output:256*MiB,ms:12*60*60*1000});
         return command(['/bin/bash','-c','exec /bin/bash --rcfile <(printf "%s\\n" "$1") -i','educode',guest.bashrc],
             path,true,true,['TERM=xterm-256color','EDUCODE_START_DIR='+path]);
-    case 'build':
-        if (lang==='python') return command(['python3','-c',guest.script,path,...(size===undefined?[]:[String(size)])],
-            posix.dirname(path),size!==undefined);
-        return command(['/bin/bash','-c',
-            `out="\${3:-}"; if [ -z "$out" ]; then out=$(mktemp /tmp/educode-build-XXXXXX) || exit; fi; trap 'if [ -z "$3" ] || [ "$built" != yes ]; then rm -f -- "$out"; fi' EXIT; "$2" "$1" -o "$out" -Wall && built=yes`,
-            'educode',path,lang==='cpp'?'g++':'gcc',binary],posix.dirname(path));
-    case 'run':
-        Object.assign(plan,{input:8*MiB});
-        return command(['/bin/bash','-c',lang==='python'?'exec python3 -u "$1"':`trap 'rm -f -- "$1"' EXIT; "$1"`,
-            'educode',binary||path],posix.dirname(path),true);
+    case 'run': case 'build': {
+        const run=op==='run';
+        if (run) plan.input=8*MiB;
+        const mode=run?'run':artifact?'artifact':'build';
+        return command(['/usr/bin/python3',run && lang==='python'?'-IB':'-ISB','-u','-c',guest.script,mode,path,lang,
+            run && artifact?String(artifactSize):size===undefined?'':String(size)],posix.dirname(path),run||size!==undefined);
+    }
     case 'install':
         plan.ms=300000;
         return command(['sudo','-n','/bin/sh','-c',

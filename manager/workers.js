@@ -114,16 +114,26 @@ function createWorkers(docker,audit) {
             owned.delete(token);
             throw e;
         }
-        let closing,confirmed;
+        let closing,confirmed,identified=false;
+        function identify(info) {
+            check(info.Id===id && info.Name==='/edu-job-'+token &&
+                Object.entries(spec.Labels).every(([k,v])=>info.Config.Labels[k]===v));
+            identified=true;
+        }
         async function verify(lease,live,again=false) {
             const info=await target.inspect({abortSignal:signal});
+            identify(info);
             validateWorker(info,id,spec,live?'running':'created');
             if (!again) confirmed=await lease.confirm(id);
             check(confirmed.worker===id && confirmed.live===live && confirmed.pid===info.State.Pid &&
                 confirmed.started===info.State.StartedAt);
         }
+        async function remove() {
+            if (!identified) identify(await timed(750,target.inspect));
+            await dispose(target);
+        }
         return {id,target,verify,close() {
-            return closing??=dispose(target).catch(()=>{
+            return closing??=remove().catch(()=>{
                 blocked=true;
                 throw new SandboxError('CLEANUP_FAILED');
             }).finally(()=>owned.delete(token));

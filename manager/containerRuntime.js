@@ -149,6 +149,7 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                     stage='worker_verify';
                     await d.wait(worker.verify(lease,false));
                     await recheck();
+                    stage='worker_verify';
                     await d.wait(worker.verify(lease,false,true));
                     stage='worker_start';
                     await boot(worker.target);
@@ -168,6 +169,7 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                 // Docker creates and starts execs separately. Check the same
                 // generation and effective profile again at the actual launch.
                 await recheck();
+                stage='worker_verify';
                 if (worker) await d.wait(worker.verify(lease,true,true));
                 current();
                 stage = 'exec_start';
@@ -191,7 +193,7 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                     return;
                 }
                 streams.set(stream,generation(p));
-                response = {stream,cleanup:worker?.close,
+                response = {stream,binding:container,cleanup:worker?.close,
                     alive:worker && (async()=>{
                         const check=deadline(1200);
                         try {
@@ -217,6 +219,8 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
             if (workerPhase || (request.options?.worker && request.signal?.aborted)) {
                 if (!failed.length) failed=[stage];
                 lease?.release();
+                if (container && (stage==='changed' || stage==='inspect') && !failed.includes('identity') &&
+                    !request.signal?.aborted) await quarantine(container);
                 if (worker) {
                     try {await worker.close();stop='worker_removed';}
                     catch {stop='stop_failed';throw new SandboxError('CLEANUP_FAILED');}

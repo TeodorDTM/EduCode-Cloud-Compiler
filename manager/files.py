@@ -8,7 +8,7 @@ import stat
 import sys
 import time
 
-r = json.loads(sys.stdin.buffer.readline(32768))
+r = json.loads(sys.argv[1] if len(sys.argv) == 2 else sys.stdin.buffer.readline(32768))
 op = r["operation"]
 limits = r["limits"]
 deadline = time.monotonic() + limits["ms"] / 1000
@@ -185,6 +185,12 @@ def workspace(path):
 
 def perform():
     global partial
+    # Only the student home is persistent across workers. Reject operations
+    # elsewhere instead of reporting success on a disposable directory.
+    if "home" in r:
+        for path in (r["path"], r.get("destination", r["path"])):
+            if not (path == r["home"] or path.startswith(r["home"] + "/")):
+                raise ValueError()
     if "filePath" in r:
         return workspace(r["filePath"])
     path = r["path"]
@@ -194,7 +200,7 @@ def perform():
             directory("/home/student/cloud", True)
         return {}
     if op in ("list", "projectList"):
-        return listing(path, op == "projectList" or r.get("projects"))
+        return listing(path, op == "projectList")
     if op.startswith("project"):
         fd = directory(path)
         if op != "projectInspect":

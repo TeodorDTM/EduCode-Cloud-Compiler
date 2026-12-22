@@ -583,6 +583,11 @@ class Student:
 
     def delete(self):
         if self.data is not None:
+            # Only numeric manager identities can have a second live home bind.
+            if re.fullmatch(r"[1-9][0-9]{0,31}", self.sid):
+                require(not docker("ps", "-aq", "--filter", "label=educode.worker=v1",
+                                   "--filter", "label=educode.student=" + self.sid),
+                        "Operații active. Reîncearcă după curățarea mediilor temporare.")
             c = self.owned("container")
             net = self.owned("network")
             if net:
