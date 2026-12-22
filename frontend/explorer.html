@@ -13,6 +13,7 @@
     <script src="js/dialogs.js" defer></script>
     <link rel="stylesheet" href="css/responsive.css">
     <script src="js/responsive.js" defer></script>
+    <link rel="stylesheet" href="css/file-upload.css">
 </head>
 <body>
 <div class="page-backdrop" aria-hidden="true">
@@ -196,6 +197,9 @@
             <span class="xdrop-text">Drag & drop files here, or <u style="cursor:pointer" id="browse-trigger">browse</u></span>
             <input type="file" id="file-input" hidden multiple>
         </div>
+        <button type="button" id="choose-folder">Alege folderul</button>
+        <input type="file" id="folder-input" webkitdirectory multiple hidden>
+        <p class="upload-note">Fiecare fișier se salvează separat. Dacă încărcarea se oprește, fișierele și directoarele deja create rămân. Directoarele goale se omit.</p>
         <div id="upload-list" class="xupload-list"></div>
         <div class="xmodal-actions" style="margin-top:16px;">
             <button class="xbtn-cancel" id="btn-cancel-upload">Close</button>
@@ -205,6 +209,7 @@
 
 <div id="toast" class="xtoast"></div>
 <script src="js/session.js"></script>
+<script src="js/file-upload.js"></script>
 <script src="js/script_explorer.js"></script>
 </body>
 </html>

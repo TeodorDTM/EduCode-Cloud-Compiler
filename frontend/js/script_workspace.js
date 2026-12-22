@@ -345,7 +345,7 @@ document.addEventListener('DOMContentLoaded', () => {
             uploadStatus.textContent='';uploadStatus.style.color='';uploadProgress.hidden=true;
         }
         uploadTargetPath=targetPath;
-        uploadSubtitle.textContent=targetPath?`Destination: ${targetPath.replace('/home/student/','~/')} · Max 150MB`:'Open a workspace file to choose an upload destination.';
+        uploadSubtitle.textContent=targetPath?`Destination: ${targetPath.replace('/home/student/','~/')} · 8 / 12 / 16 MiB`:'Open a workspace file to choose an upload destination.';
         fileInput.disabled=!targetPath;
         dropZone.setAttribute('aria-disabled',String(!targetPath));
     });
@@ -363,7 +363,7 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault(); dropZone.classList.remove('dragover');
         if(uploadBusy)return;
         if(e.dataTransfer.files.length>1){
-            uploadStatus.textContent='Choose one file at a time here, or use Explorer to upload multiple files.';
+            uploadStatus.textContent='Alege un fișier sau folosește Explorer pentru mai multe.';
             uploadStatus.style.color='#ef4444';uploadProgress.hidden=true;
             return;
         }
@@ -379,64 +379,32 @@ document.addEventListener('DOMContentLoaded', () => {
         const targetPath=uploadTargetPath;
         uploadProgress.hidden=true;
         if(!targetPath){
-            uploadStatus.textContent='Open a workspace file before uploading.';
+            uploadStatus.textContent='Deschide un fișier înainte de încărcare.';
             uploadStatus.style.color='#ef4444';
             return;
         }
-        const MAX_SIZE = 150 * 1024 * 1024;
-        if (file.size > MAX_SIZE) {
-            uploadStatus.textContent = 'File too large (max 150MB).';
-            uploadStatus.style.color = '#ef4444';
-            return;
-        }
-
         uploadBusy=true;fileInput.disabled=true;
         dropZone.setAttribute('aria-disabled','true');
         uploadProgress.value=0;uploadProgress.hidden=false;
-        uploadStatus.textContent=`Reading "${file.name}" (${formatFileSize(file.size)})…`;
+        uploadStatus.textContent=`Citire „${file.name}” (${formatFileSize(file.size)})…`;
         uploadStatus.style.color='#a1a1aa';
         try{
-            const base64=await new Promise((resolve,reject)=>{
-                const reader=new FileReader();
-                reader.onload=()=>resolve(reader.result.split(',')[1]);
-                reader.onerror=()=>reject(new Error('Could not read this file.'));
-                reader.onabort=()=>reject(new Error('File reading was cancelled.'));
-                reader.readAsDataURL(file);
-            });
-            uploadStatus.textContent=`Uploading "${file.name}" · 0%`;
-            const data=await new Promise((resolve,reject)=>{
-                const xhr=new XMLHttpRequest();
-                xhr.open('POST','/api/fs/upload');
-                xhr.setRequestHeader('X-EduCode-Request','1');
-                xhr.setRequestHeader('Content-Type','application/json');
-                xhr.upload.addEventListener('progress',event=>{
-                    if(!event.lengthComputable)return;
-                    const percent=Math.round(event.loaded/event.total*100);
+            const data=await EduUpload.transfer(file,{root:targetPath,userId,container:uploadStatus.parentElement,
+                progress:percent=>{
                     uploadProgress.value=percent;
-                    uploadStatus.textContent=percent<100?`Uploading "${file.name}" · ${percent}%`:`Saving "${file.name}" to cloud…`;
-                });
-                xhr.addEventListener('load',()=>{
-                    let result;
-                    try{result=JSON.parse(xhr.responseText);}catch{
-                        reject(new Error(xhr.status===413?'File is too large for this server. Try a smaller file.':`Upload failed (HTTP ${xhr.status}).`));
-                        return;
-                    }
-                    if(xhr.status<200||xhr.status>=300||!result?.success){
-                        reject(new Error(result?.error||`Upload failed (HTTP ${xhr.status}).`));
-                        return;
-                    }
-                    resolve(result);
-                });
-                xhr.addEventListener('error',()=>reject(new Error('Connection lost. Check the destination folder before retrying.')));
-                xhr.send(JSON.stringify({userId,targetPath,fileContentBase64:base64,fileName:file.name}));
-            });
-            if(data.success){
+                    uploadStatus.textContent=percent<100?`Încărcare · ${percent}%`:'Salvare…';
+                }});
+            if(data.cancelled){
+                uploadStatus.textContent='Încărcare anulată. Nimic nu a fost modificat.';
+                uploadProgress.hidden=true;
+            }else if(data.success){
                 uploadProgress.value=100;
-                uploadStatus.textContent=`✓ "${file.name}" uploaded successfully.`;
+                uploadStatus.textContent=`✓ ${data.fileName} · încărcat`;
                 uploadStatus.style.color='#10b981';
-            }
+                void workspace.check(workspace.tabs.get(targetPath+'/'+data.fileName));
+            }else throw Error(data.error || 'Încărcare eșuată.');
         }catch(error){
-            uploadStatus.textContent=error?.message||'Upload failed.';
+            uploadStatus.textContent=error?.message||'Încărcare eșuată.';
             uploadStatus.style.color='#ef4444';uploadProgress.hidden=true;
         }finally{
             uploadBusy=false;fileInput.disabled=false;

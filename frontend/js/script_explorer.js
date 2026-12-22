@@ -551,6 +551,9 @@ function initUploadModal(){
     const modal=document.getElementById('modal-upload');
     const dz=document.getElementById('drop-zone');
     const fi=document.getElementById('file-input');
+    const folder=document.getElementById('folder-input');
+    document.getElementById('choose-folder').onclick=()=>folder.click();
+    folder.onchange=()=>{uploadFiles([...folder.files]);folder.value='';};
     document.getElementById('btn-cancel-upload').addEventListener('click',()=>modal.classList.remove('open'));
     modal.addEventListener('click',e=>{if(e.target===modal)modal.classList.remove('open');});
     dz.setAttribute('role','button');
@@ -560,7 +563,9 @@ function initUploadModal(){
     dz.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click();}});
     dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('dragover');});
     dz.addEventListener('dragleave',()=>dz.classList.remove('dragover'));
-    dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('dragover');if(e.dataTransfer.files.length)uploadFiles([...e.dataTransfer.files]);});
+    dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('dragover');if([...e.dataTransfer.items].some(i=>i.webkitGetAsEntry?.()?.isDirectory)){
+        showToast('Folosește „Alege folderul” pentru a păstra directoarele.');return;
+    }if(e.dataTransfer.files.length)uploadFiles([...e.dataTransfer.files]);});
     fi.addEventListener('change',e=>{if(e.target.files.length)uploadFiles([...e.target.files]);fi.value='';});
 
     const summary=document.createElement('p');
@@ -569,8 +574,8 @@ function initUploadModal(){
     document.getElementById('upload-list').after(summary);
     const cancel=document.createElement('button');
     cancel.id='btn-cancel-queued';cancel.type='button';cancel.className='xbtn-cancel';
-    cancel.textContent='Cancel queued';cancel.hidden=true;
-    cancel.title='Cancel waiting files. The current upload will finish.';
+    cancel.textContent='Anulează coada';cancel.hidden=true;
+    cancel.title='Fișierul curent va fi finalizat.';
     cancel.addEventListener('click',cancelQueuedUploads);
     document.getElementById('btn-cancel-upload').before(cancel);
 }
@@ -597,18 +602,25 @@ function uploadFiles(files){
         uploadQueue.pendingNames.clear();
         listEl.innerHTML='';
     }
-    let duplicates=0;
+    if(files.length+uploadQueue.items.length>100){
+        showToast('Alege cel mult 100 de fișiere într-un lot. Selecția nu a fost adăugată.','error');
+        return;
+    }
     for(const file of files){
         // Keep one destination for the whole batch, including files added while it runs.
-        const key=`${uploadDestination}/${file.name}`;
-        if(uploadQueue.pendingNames.has(key)){duplicates++;continue;}
+        const relative=file.webkitRelativePath||file.name;
+        const key=`${uploadDestination}/${relative}`;
         const item=document.createElement('div');item.className='xupload-item';
-        item.innerHTML=`<div class="xupload-item-heading"><span class="xupload-item-name" title="${esc(file.name)}">${esc(file.name)}</span><span class="xupload-item-size">${fmtSize(file.size)}</span></div><span class="xupload-item-status pending">Queued</span><progress class="xupload-progress" max="100" value="0" aria-label="Upload progress for ${esc(file.name)}"></progress>`;
+        item.innerHTML=`<div class="xupload-item-heading"><span class="xupload-item-name" title="${esc(relative)}">${esc(relative)}</span><span class="xupload-item-size">${fmtSize(file.size)}</span></div><span class="xupload-item-status pending">În așteptare</span><progress class="xupload-progress" max="100" value="0" aria-label="Upload progress for ${esc(relative)}"></progress>`;
         listEl.appendChild(item);
         uploadQueue.items.push({file,key,targetPath:uploadDestination,state:'queued',item});
+        if(uploadQueue.pendingNames.has(key)){
+            uploadQueue.items.at(-1).file=null;
+            updateUploadStatus(uploadQueue.items.at(-1),'cancelled','Duplicat în coadă');
+            continue;
+        }
         uploadQueue.pendingNames.add(key);
     }
-    if(duplicates)showToast(`${duplicates} file${duplicates===1?' is':'s are'} already queued.`);
     updateUploadSummary();
     return processUploadQueue();
 }
@@ -626,11 +638,11 @@ function updateUploadSummary(){
     const counts={done:0,failed:0,queued:0,active:0,cancelled:0};
     for(const entry of uploadQueue.items)counts[entry.state]++;
     const parts=[];
-    if(counts.active)parts.push('Uploading');
-    if(counts.done)parts.push(`${counts.done} uploaded`);
-    if(counts.failed)parts.push(`${counts.failed} failed`);
-    if(counts.queued)parts.push(`${counts.queued} queued`);
-    if(counts.cancelled)parts.push(`${counts.cancelled} cancelled`);
+    if(counts.active)parts.push('Se încarcă');
+    if(counts.done)parts.push(`${counts.done} încărcate`);
+    if(counts.failed)parts.push(`${counts.failed} eșuate`);
+    if(counts.queued)parts.push(`${counts.queued} în așteptare`);
+    if(counts.cancelled)parts.push(`${counts.cancelled} anulate`);
     document.getElementById('upload-summary').textContent=parts.join(' · ');
     document.getElementById('btn-cancel-queued').hidden=!counts.queued;
     document.getElementById('btn-upload').classList.toggle('xbtn-active',uploadQueue.running);
@@ -640,7 +652,7 @@ function updateUploadSummary(){
 function cancelQueuedUploads(){
     for(const entry of uploadQueue.items){
         if(entry.state!=='queued')continue;
-        updateUploadStatus(entry,'cancelled','Cancelled');
+        updateUploadStatus(entry,'cancelled','Anulat');
         uploadQueue.pendingNames.delete(entry.key);
         entry.file=null;
     }
@@ -650,30 +662,27 @@ function cancelQueuedUploads(){
 async function processUploadQueue(){
     if(uploadQueue.running)return;
     uploadQueue.running=true;
-    const changedPaths=new Set();
+    const changedPaths=new Set(),directories=new Set();
     let entry;
     while((entry=uploadQueue.items.find(item=>item.state==='queued'))){
-        updateUploadStatus(entry,'active','Reading file…',0);
+        updateUploadStatus(entry,'active','Citire…',0);
         updateUploadSummary();
         try{
-            const b64=await f2b64(entry.file);
-            updateUploadStatus(entry,'active','Uploading · 0%',0);
-            const r=await sendFileUpload({
-                userId:session.userId,
-                targetPath:entry.targetPath,
-                fileContentBase64:b64,
-                fileName:entry.file.name
-            },percent=>{
-                updateUploadStatus(entry,'active',percent<100?`Uploading · ${percent}%`:'Saving to cloud…',percent);
+            const folder=!!entry.file.webkitRelativePath;
+            if(folder)changedPaths.add(entry.targetPath);
+            const r=await EduUpload.transfer(entry.file,{
+                userId:session.userId,root:entry.targetPath,container:entry.item,directories,
+                mkdir:path=>api('/api/fs/mkdir',{userId:session.userId,path}),
+                progress:percent=>updateUploadStatus(entry,'active',percent<100?`Încărcare · ${percent}%`:'Salvare…',percent)
             });
-            if(r?.success){
-                updateUploadStatus(entry,'done','Uploaded',100);
+            if(r.cancelled){
+                updateUploadStatus(entry,'cancelled','Anulat');
+            }else if(r.success){
+                updateUploadStatus(entry,'done','Încărcat · '+r.fileName,100);
                 changedPaths.add(entry.targetPath);
-            }else{
-                updateUploadStatus(entry,'failed',r?.error||'Upload failed.');
-            }
+            }else updateUploadStatus(entry,'failed',r.error||'Încărcare eșuată.');
         }catch(e){
-            updateUploadStatus(entry,'failed',e?.message||'Cannot read this file.');
+            updateUploadStatus(entry,'failed',e?.message||'Citire eșuată.');
         }finally{
             uploadQueue.pendingNames.delete(entry.key);
             entry.file=null;
@@ -686,31 +695,6 @@ async function processUploadQueue(){
     if(summary)showToast(summary,uploadQueue.items.some(item=>item.state==='failed')?'error':'success');
     if(changedPaths.has(currentPath))await loadDirectory();
 }
-
-function sendFileUpload(body,onProgress){
-    return new Promise((resolve,reject)=>{
-        const xhr=new XMLHttpRequest();
-        xhr.open('POST','/api/fs/upload');
-        xhr.setRequestHeader('X-EduCode-Request','1');
-        xhr.setRequestHeader('Content-Type','application/json');
-        xhr.upload.addEventListener('progress',event=>{
-            if(event.lengthComputable)onProgress(Math.round(event.loaded/event.total*100));
-        });
-        xhr.addEventListener('load',()=>{
-            let result;
-            try{result=JSON.parse(xhr.responseText);}catch{
-                reject(new Error(xhr.status===413?'File is too large for this server.':`Upload failed (HTTP ${xhr.status}).`));
-                return;
-            }
-            if(xhr.status<200||xhr.status>=300)result={success:false,error:result?.error||`Upload failed (HTTP ${xhr.status}).`};
-            resolve(result);
-        });
-        xhr.addEventListener('error',()=>reject(new Error('Connection lost. Check the destination folder before retrying.')));
-        xhr.send(JSON.stringify(body));
-    });
-}
-
-function f2b64(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=()=>rej(new Error('Cannot read this file.'));r.onabort=()=>rej(new Error('File reading was cancelled.'));r.readAsDataURL(f);});}
 
 // ═══════════════════════════════════════════════
 //  KEYBOARD

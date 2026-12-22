@@ -1,0 +1,14 @@
+.upload-choices {
+    display:flex; flex-wrap:wrap; gap:6px; justify-content:center;
+    padding:8px; overflow-wrap:anywhere; color:#f8d69c;
+}
+.upload-choices span {width:100%; text-align:center}
+.upload-choices button,#choose-folder {
+    background:#212d3e; border:1px solid #485b72; color:#ecf5ff;
+    border-radius:6px; font:inherit; padding:7px 10px; cursor:pointer;
+}
+.upload-choices button:hover,#choose-folder:hover {background:#294f70}
+.upload-choices button:focus-visible,#choose-folder:focus-visible {outline:2px solid #7dd3fc; outline-offset:1px}
+#choose-folder {margin-top:10px;font-size:13px}
+.upload-note {color:#b4c3d6; font-size:12px; line-height:1.45}
+#modal-file-upload .ws-modal-box {max-height:90vh;overflow-y:auto}
