@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -121,6 +122,48 @@ class Legacy(unittest.TestCase):
         with self.assertRaisesRegex(b.s.Failure, "^legacy_unsupported$"):
             b.restore(self.root, self.name, self.key, "7")
         self.assertFalse(any(self.recovery.iterdir()))
+
+    def test_december_gnu_tar_flags_and_original_digest_order(self):
+        for directory in b.PLATFORM:
+            (self.root/directory).mkdir()
+        home = self.root/"students/7/home"
+        home.mkdir(parents=True)
+        content = b"synthetic"
+        (home/"paper").write_bytes(content)
+        os.setxattr(home/"paper", "user.fixture", b"private")
+        os.link(home/"paper", home/"alias")
+        (home/"link").symlink_to("/outside")
+        os.mkfifo(home/"pipe")
+        # Original 07 hashes each regular name, even when GNU tar stores one hardlink.
+        document = hashlib.sha256(content).hexdigest()
+        homes = [(".", stat.S_IFDIR, None), ("alias", stat.S_IFREG, document),
+                 ("link", stat.S_IFLNK, "/outside"), ("paper", stat.S_IFREG, document),
+                 ("pipe", stat.S_IFIFO, None)]
+        platform = [(name, stat.S_IFDIR, None) for name in (*b.PLATFORM, "students/7")]
+        entries = {}
+        for scope, base, selected, rows in (
+                ("platform", self.root, ["--exclude=students/*/home", *b.PLATFORM], platform),
+                ("home-7", home, ["."], homes)):
+            payload = self.root/"archive.tar"
+            subprocess.run(["tar", "--create", "--numeric-owner", "--xattrs", "--xattrs-include=*",
+                            "--acls", "--sparse", "--one-file-system", "-f", payload, "-C", base, *selected],
+                           env={"PATH":"/usr/bin:/bin", "LC_ALL":"C"}, check=True, timeout=10)
+            digest = hashlib.sha256(b"".join(json.dumps(row).encode()+b"\n" for row in rows))
+            filename = secrets.token_hex(16)+".gpg"
+            entries[scope] = dict(file=filename, sha256=b.checksum(payload), tree=digest.hexdigest())
+            b.crypt(self.root, self.key, payload, self.vault/filename)
+        index = self.root/"manifest"
+        index.write_text(json.dumps(dict(set=self.name, entries=entries)))
+        b.crypt(self.root, self.key, index, self.vault/"index.gpg")
+        with self.assertRaisesRegex(b.s.Failure, "^legacy_unsupported$"):
+            b.restore(self.root, self.name, self.key, test=True)
+        self.assertEqual(b.restore(self.root, self.name, self.key, test=True, legacy=True), entries)
+        dest = b.restore(self.root, self.name, self.key, "7", legacy=True)
+        self.assertEqual(sorted(os.listdir(dest)), ["alias", "paper"])
+        self.assertFalse((dest/"paper").samefile(dest/"alias"))
+        for path in dest.iterdir():
+            self.assertEqual(path.read_bytes(), content)
+            self.assertNotIn("user.fixture", os.listxattr(path))
 
 
 if __name__ == "__main__":

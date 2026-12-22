@@ -31,7 +31,7 @@ npm run check:repo &&
 git status --short
 ```
 
-Așteaptă 446 offline, 38 pe 127.0.0.1 și 211 în subsetul sandbox. Ultimul este deja inclus în offline. Păstrează raportul local anterior t01–t10 dacă există. Runnerul îl înlocuiește. Nu îl adăuga în Git.
+Așteaptă 447 offline, 38 pe 127.0.0.1 și 211 în subsetul sandbox. Ultimul este deja inclus în offline. Păstrează raportul local anterior t01–t10 dacă există. Runnerul îl înlocuiește. Nu îl adăuga în Git.
 
 ```bash
 umask 077

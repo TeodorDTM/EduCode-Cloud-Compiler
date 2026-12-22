@@ -70,7 +70,7 @@ Gazdă dedicată, XFS cu prjquota pe LUKS2
 
 ## Punct de plecare și riscuri cunoscute
 
-Sunt disponibile **446 de verificări offline** și **38 de verificări pe server local**. Acestea acoperă politici și refuzuri cu servicii simulate, conținut sintetic, limite individuale de backup, restaurări cu GnuPG real, arhive vechi și interpretarea rapoartelor. Probele 03/07 istorice sunt documentate separat. La predare, probele 04 pe Kubuntu și Ubuntu Server, recuperarea independentă și evaluarea externă sunt încă neconfirmate. Comparați stările cu fișa operatorului pentru revizia primită.
+Sunt disponibile **447 de verificări offline** și **38 de verificări pe server local**. Acestea acoperă politici și refuzuri cu servicii simulate, conținut sintetic, limite individuale de backup, restaurări cu GnuPG real, arhive vechi și interpretarea rapoartelor. Probele 03/07 istorice sunt documentate separat. La predare, probele 04 pe Kubuntu și Ubuntu Server, recuperarea independentă și evaluarea externă sunt încă neconfirmate. Comparați stările cu fișa operatorului pentru revizia primită.
 
 **Risc ridicat deschis pentru identitate.** Un proces web compromis poate declara ID-ul altui elev. SO_PEERCRED confirmă serviciul apelant. Managerul nu deține o dovadă independentă a sesiunii elevului. [Separarea autorității de sesiuni](DESIGN-IDENTITY.md) este o propunere. Evaluați separat cazul elevului cu sudo local și cazul webului compromis.
 

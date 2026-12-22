@@ -44,7 +44,7 @@ Plafoanele generale pentru platformă și extragere sunt de 128 niveluri, cale d
 
 ## Dovezi și limitele lor
 
-Au trecut 446 de teste offline și 38 pe server local. În această continuare sunt 29 de cazuri noi, cu GnuPG real pe date sintetice și cu gazda, invitatul și utilitarele de audit simulate. Nu s-au rulat probele privilegiate 04. Rezultatele istorice de stocare sau conectivitate nu le substituie.
+Au trecut 447 de teste offline și 38 pe server local. În această continuare sunt 30 de cazuri noi, cu GnuPG real pe date sintetice și cu gazda, invitatul și utilitarele de audit simulate. Nu s-au rulat probele privilegiate 04. Rezultatele istorice de stocare sau conectivitate nu le substituie.
 
 - `regression` refolosește t01–t11, verifică disponibilitatea managerului și stocării după fiecare limită de octeți, procese, memorie și inode, apoi inventarul după fiecare probă. `nofile` verifică separat refuzul și redeschiderea descriptorilor la UID 1000. Martorul folosește alt cont. Măsurătorile punctuale pot rata degradarea din timpul sarcinii.
 - `profile` verifică instalarea și procesul Sentry de pe gazdă. `observe` compară 30 de observații de la UID 0 cu profilul așteptat. Un câmp ascuns, o statistică virtualizată sau o discrepanță cere revizie. Confirmarea din invitat singură rămâne insuficientă.
