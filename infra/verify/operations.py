@@ -68,7 +68,7 @@ def main(n):
             client("prepare", [sid])
         client("class", ids, 200)
         empty()
-        for case in ("files", "native", "output", "memory", "pids", "stop", "disconnect"):
+        for case in ("files", "native", "stdin", "inherited", "output", "memory", "pids", "stop", "disconnect"):
             client(case, ids[:1], 120)
             empty()
             print("PASS", case, flush=True)

@@ -9,6 +9,8 @@ const hold='import subprocess,sys,time\nsubprocess.Popen([sys.executable,"-c","i
 const programs={
     cpu:'import time\nfor i in range(45):\n print(i)\n until=time.monotonic()+0.8\n while time.monotonic()<until: pass\n time.sleep(.2)',
     witness:'print("ok")',
+    stdin:'print("ok" if input()=="synthetic" else "unexpected")',
+    inherited:'import subprocess,sys\nsubprocess.Popen([sys.executable,"-c","import time;time.sleep(12)"],start_new_session=True)\nprint("ok")',
     output:'for _ in range(4096): print("x"*4096)',
     memory:'import time\nprint("ready")\ntime.sleep(.1)\na=bytearray(300*1024*1024)\nprint("unexpected")',
     pids:'import os,time,resource\nn=resource.getrlimit(resource.RLIMIT_NPROC)[1]\nassert 1<n<=128\nfor i in range(n):\n try: child=os.fork()\n except BlockingIOError:\n  print("ok"); break\n if child==0: time.sleep(8); os._exit(0)\nelse: raise RuntimeError()',
@@ -24,6 +26,7 @@ async function exercise(id,mode) {
             if(s.state==='starting' && queued)wait=performance.now()-queued;
         }
     });
+    if(mode==='stdin')stream.write('synthetic\n');
     stream.on('data',data=>{
         first??=performance.now()-t;
         if(text.length<256)text+=data.toString().slice(0,256);
@@ -47,6 +50,7 @@ async function exercise(id,mode) {
         assert.equal(reason,expected);
         if(expected==='EXIT')assert.equal(text.trim(),'ok');
         if(mode==='stop')assert.ok(stop && kill<5000);
+        if(mode==='inherited')assert.ok(first!=null && performance.now()-t-first<5000);
     }
     console.log(JSON.stringify({mode,queue_ms:Math.round(wait),first_ms:first==null?null:Math.round(first),
         kill_ms:mode==='stop'?Math.round(kill):undefined,elapsed_ms:Math.round(performance.now()-t)}));

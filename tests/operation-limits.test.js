@@ -57,7 +57,7 @@ for (const op of ['copy','delete','list','projectList']) test(op+' stops on entr
     const dir=tree(t);
     const projects=op==='projectList';
     const result=invoke(projects?guest.PROJECT_DIRECTORY_SCRIPT:guest.SCRIPT,
-        {operation:projects?'list':op,path:dir+'/src',destination:dir+'/dst'},{entries:3,listing:3});
+        {operation:op,path:dir+'/src',destination:dir+'/dst'},{entries:3,listing:3});
     assert.equal(result.code,'ENTRY_LIMIT');
     assert.equal(result.partial,['copy','delete'].includes(op));
 });
