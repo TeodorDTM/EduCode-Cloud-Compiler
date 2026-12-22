@@ -65,6 +65,7 @@
             </svg>
             <span>Debug</span>
         </button>
+        <button type="button" class="ws-btn ws-btn-debug" id="btn-stop" aria-label="Oprește execuția" disabled>Stop</button>
         <button class="ws-btn ws-btn-run" id="btn-run" title="Build and run">
             <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
             <span>Run</span>
@@ -156,6 +157,7 @@
 
                 <!-- OUTPUT pane -->
                 <div class="ws-pane" id="pane-output" style="display:none;">
+                    <span id="run-status" role="status" aria-live="polite"></span>
                     <div class="output-container" id="output-content" tabindex="0"></div>
                 </div>
 

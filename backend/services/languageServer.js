@@ -64,6 +64,10 @@ class LanguageRPC extends EventEmitter {
     send(message) {
         if (this.closed) throw Error('Code assistance disconnected.');
         const body = Buffer.from(JSON.stringify({jsonrpc:'2.0', ...message}));
+        if (body.length>8*1024*1024 || this.stream.writableLength>8*1024*1024) {
+            this.close();
+            throw Error('Code assistance input limit reached.');
+        }
         this.stream.write(Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]));
     }
     notify(method, params) { this.send({method, params}); }
@@ -81,7 +85,7 @@ class LanguageRPC extends EventEmitter {
         const entry = this.pending.get(id);
         if (!entry) return;
         this.pending.delete(id); clearTimeout(entry.timer);
-        if (!this.closed) this.notify('$/cancelRequest',{id});
+        if (!this.closed) {try {this.notify('$/cancelRequest',{id});} catch {this.close();}}
         entry.resolve(null);
     }
     read(data) {

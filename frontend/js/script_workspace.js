@@ -153,6 +153,23 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Output panel ─────────────────────────────────────────────
     const outputContent = document.getElementById('output-content');
     let isProgramRunning = false;
+    let acceptsInput = false;
+    const stopButton = document.getElementById('btn-stop');
+    const runStatus = document.getElementById('run-status');
+    stopButton.addEventListener('click', () => {
+        if (!isProgramRunning || !socket.connected) return;
+        stopButton.disabled = true;
+        acceptsInput = false;
+        runStatus.textContent = 'Se oprește…';
+        socket.emit('stop-run');
+    });
+    socket.on('run-state', ({operation, state, position}) => {
+        if (!isProgramRunning || stopButton.disabled) return;
+        acceptsInput = operation === 'run' && state === 'running';
+        const label = operation === 'run' ? 'Execuție' : operation === 'build' ? 'Compilare' : 'Citire';
+        runStatus.textContent = state === 'queued' ? label + ' în coadă · poziția ' + position :
+            state === 'busy' ? 'O execuție este deja activă.' : label + '…';
+    });
     let currentInputLine = '';
     let inputSpan        = null;
     let runTicket = null;
@@ -199,22 +216,24 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             if (!await workspace.save(tab) || tab.dirty || tab.model.isDisposed()) { isProgramRunning = false; return; }
         } catch { isProgramRunning = false; return; }
+        if (!socket.connected) {
+            isProgramRunning = false;
+            runStatus.textContent = 'Conexiune întreruptă.';
+            return;
+        }
+        stopButton.disabled = false;
+        runStatus.textContent = 'Pregătire…';
         runTicket = window.buildDiagnostics.begin(tab);
         const {projectName, language:projectLang, filePath} = tab;
         clearEditorMarkers(tab);
+        inputSpan = null;
         outputContent.innerHTML = '';
         printToOutput(`[EduCode] Running ${projectName} (${projectLang})...\n\n`, 'system-msg');
         isProgramRunning = true;
         currentInputLine = '';
         updateInputLine();
         outputContent.focus();
-        socket.emit('run-code-interactive', {
-            code: tab.model.getValue(),
-            filePath,
-            lang: projectLang,
-            projectName,
-            userId
-        });
+        socket.emit('run-code-interactive', {filePath, lang: projectLang, projectName});
     });
 
     socket.on('run-output', data => {
@@ -228,17 +247,27 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    socket.on('run-finished', (result = {}) => {
-        isProgramRunning = false;
+    function endRun(result = {}) {
+        if (!isProgramRunning) return;
+        isProgramRunning = acceptsInput = false;
+        stopButton.disabled = true;
+        const messages = {TIMEOUT:'Limita de timp a fost depășită.', IDLE:'Expirat din cauza inactivității.',
+            BUSY:'Serviciu ocupat. Încearcă din nou.', OUTPUT_LIMIT:'Ieșire trunchiată.', STOP:'Execuție oprită.',
+            DISCONNECTED:'Conexiune întreruptă.'};
+        runStatus.textContent = messages[result.reason] || (result.exitCode === 0 ? 'Execuție încheiată.' : 'Execuția a eșuat.');
         if (inputSpan) { inputSpan.textContent = currentInputLine; inputSpan = null; }
-        printToOutput('\n\n>> Execution finished.\n', 'system-msg');
+        printToOutput('\n\n>> ' + runStatus.textContent + '\n', 'system-msg');
         if (runTicket && result.exitCode !== 0) window.buildDiagnostics.fail(runTicket, 'Build or execution failed');
         runTicket = null;
+    }
+    socket.on('run-finished', endRun);
+    socket.on('disconnect', () => {
+        if (!stopButton.disabled || runTicket) endRun({reason:'DISCONNECTED'});
     });
 
     outputContent.addEventListener('keydown', e => {
-        if (!isProgramRunning) return;
-        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!acceptsInput) return;
+        if (currentInputLine.length < 65535 && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault(); currentInputLine += e.key; updateInputLine();
         } else if (e.key === 'Backspace') {
             e.preventDefault(); currentInputLine = currentInputLine.slice(0, -1); updateInputLine();
@@ -251,9 +280,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     outputContent.addEventListener('paste', e => {
-        if (!isProgramRunning) return;
+        if (!acceptsInput) return;
         e.preventDefault();
-        const lines = ((e.clipboardData || window.clipboardData).getData('text')).split(/\r?\n/);
+        const lines = ((e.clipboardData || window.clipboardData).getData('text')).slice(0,65535-currentInputLine.length).split(/\r?\n/).slice(0,128);
         for (let i = 0; i < lines.length; i++) {
             currentInputLine += lines[i];
             if (i < lines.length - 1) {

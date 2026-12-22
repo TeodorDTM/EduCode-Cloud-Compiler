@@ -90,7 +90,9 @@ async function readFileFromContainer(userId, projectName, lang) {
 // ═══════════════════════════════════════════════════════════════
 //  RUN / SYNTAX CHECK
 // ═══════════════════════════════════════════════════════════════
-async function runCodeInteractive(userId, projectName, code, lang, socket, requestedPath) {
+async function runCodeInteractive(userId, projectName, code, lang, socket, requestedPath, control) {
+    if (control) return require('./operationScope').interactive(control,socket,
+        ()=>runCodeInteractive(userId,projectName,code,lang,socket,requestedPath));
     const filePath = requestedPath ? validateFilePath(requestedPath) : mainFile(projectName, lang);
     const expected = {python:'.py', cpp:'.cpp', c:'.c'}[lang];
     if (!expected || posix.extname(filePath) !== expected) throw new Error('Unsupported executable file');
@@ -106,14 +108,13 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
     if (build.exitCode !== 0) { socket.emit('run-finished', {exitCode:build.exitCode}); return null; }
     try {
         const {stream,inspect} = await runtime.run(userId,{op:'run',path:filePath,lang,artifact:artifact || undefined});
-        let outputBytes = 0, limited = false;
+        let outputBytes = 0, limited = false, reason;
         const forward = type => ({ write: data => {
             if (limited) return;
             outputBytes += data.length;
-            if (outputBytes > 5 * 1024 * 1024) {
+            if (outputBytes > 5 * 1024 * 1024 || socket.conn?.writeBuffer?.length>128) {
                 limited = true;
-                socket.emit('run-output', {type:'stderr',text:'\n[EduCode] Output limit reached (5 MB).\n'});
-                stream.destroy();
+                stream.destroy(new SandboxError('OUTPUT_LIMIT'));
                 return;
             }
             socket.emit('run-output', {type,text:data.toString('utf8')});
@@ -127,11 +128,12 @@ async function runCodeInteractive(userId, projectName, code, lang, socket, reque
             finished = true;
             stream.destroy();
             try { socket.emit('run-finished', {exitCode:(await inspect()).ExitCode}); }
-            catch { socket.emit('run-finished', {exitCode:null}); }
+            catch { socket.emit('run-finished', {exitCode:null,reason}); }
         };
         stream.on('end', finish);
         stream.on('close', finish);
         stream.on('error', error => {
+            reason=error instanceof SandboxError?error.code:'FAILED';
             if (error instanceof SandboxError) socket.emit('run-output',{type:'stderr',text:error.message+'\n'});
             void finish();
         });

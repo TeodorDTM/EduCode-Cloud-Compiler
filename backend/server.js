@@ -45,6 +45,7 @@ const io = new Server(server, {maxHttpBufferSize: 6*1024*1024, connectTimeout:10
 
 app.use(protection.headers);
 app.use('/api',protection.apiGate);
+app.use(['/api/fs','/api/debug','/api/diagnostics','/api/projects'],require('./services/operationScope').httpScope);
 app.use('/api/fs/upload',protection.uploadGuard,express.json({limit:'22mb'}));
 app.use(['/api/login','/api/register','/api/verify','/api/forgot-password','/api/reset-password','/api/resend-verification','/api/change-password','/api/oauth/complete'],express.json({limit:'16kb'}));
 app.use(express.json({limit:'6mb'}));
@@ -387,7 +388,7 @@ io.on('connection', (socket) => {
     });
     let terminalHandle = null;
     let startingTerminal=false;
-    let startingRun=false;
+    let currentRun=null;
     let activeRunStream    = null;
 
     socket.on('start-terminal-session',async(data={})=>{
@@ -428,21 +429,32 @@ io.on('connection', (socket) => {
     });
 
     socket.on('run-code-interactive', async (data = {}) => {
-        if(!data || typeof data!=='object'||startingRun)return;
-        startingRun=true;
-        if (activeRunStream) { try { activeRunStream.destroy(); } catch {} }
+        if (!data || typeof data!=='object') return;
+        if (currentRun) return socket.emit('run-state',{state:'busy'});
+        const request=currentRun={};
         try {
-            const identity = socket.data.user;
-            if(await security.limit('run:'+identity.userId,30,60000))throw Error('Too many run requests.');
-            activeRunStream = await runCodeInteractive(identity.userId, data.projectName, data.code, data.lang, socket, data.filePath);
-            if(!socket.connected)activeRunStream?.destroy();
+            const identity=socket.data.user;
+            if(await security.limit('run:'+identity.userId,30,60000)) throw new SandboxError('RATE_LIMIT');
+            if(request.cancelled) throw new SandboxError('STOP');
+            activeRunStream=await runCodeInteractive(identity.userId,data.projectName,data.code,data.lang,socket,data.filePath,request);
+            if (activeRunStream && !activeRunStream.destroyed) {
+                activeRunStream.once('close',()=>{currentRun=null;activeRunStream=null;});
+                if(request.cancelled || socket.connected===false)activeRunStream.destroy();
+            } else currentRun=null;
         } catch (err) {
-            activeRunStream = null;
-            const message = err instanceof SandboxError ? err.message : 'Could not run the program. Check the file and try again.';
-            socket.emit('run-output', {type:'stderr',text:message+'\n'});
-            socket.emit('run-finished');
-        } finally {startingRun=false;}
+            currentRun=null;
+            activeRunStream=null;
+            const message = err instanceof SandboxError ? err.message : 'Execuția a eșuat. Verifică fișierul.';
+            socket.emit('run-output',{type:'stderr',text:message+'\n'});
+            socket.emit('run-finished',{exitCode:null,reason:err instanceof SandboxError?err.code:'FAILED'});
+        }
     });
+    function cancelRun(reason) {
+        if (!currentRun || currentRun.cancelled) return;
+        currentRun.cancelled=true;
+        currentRun.abort?.(reason);
+    }
+    socket.on('stop-run',()=>cancelRun('STOP'));
 
     socket.on('run-input', (input) => {
         if(typeof input!=='string'||input.length>65536)return;
@@ -453,7 +465,8 @@ io.on('connection', (socket) => {
     socket.on('disconnect', () => {
         terminalSessions.detach(terminalHandle, socket);
 
-        try { if (activeRunStream)    activeRunStream.destroy();    } catch {}
+        cancelRun('DISCONNECTED');
+        activeRunStream?.destroy();
     });
 });
 

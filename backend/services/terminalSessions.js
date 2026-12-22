@@ -31,8 +31,11 @@ class TerminalSessions {
                     if (!data) return;
                     const packet = {seq:++entry.seq, data};
                     entry.chunks.push(packet); entry.size += data.length;
-                    while (entry.size > 2 * 1024 * 1024 && entry.chunks.length > 1) entry.size -= entry.chunks.shift().data.length;
-                    for (const client of entry.sockets) client.emit('terminal-data', packet);
+                    while ((entry.size > 2 * 1024 * 1024 || entry.chunks.length > 4096) && entry.chunks.length > 1) entry.size -= entry.chunks.shift().data.length;
+                    for (const client of entry.sockets) {
+                        if (client.conn?.writeBuffer?.length>128) {client.disconnect(true);continue;}
+                        client.emit('terminal-data', packet);
+                    }
                 });
                 const ended = () => { if (this.sessions.get(key) === entry) this.close(key); };
                 stream.on('error', error => {

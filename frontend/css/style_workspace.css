@@ -278,6 +278,8 @@
 /* ═══════════════════════════════════════════════════
    OUTPUT PANE
 ═══════════════════════════════════════════════════ */
+#btn-stop:disabled { opacity: .55; cursor: default; }
+#run-status:not(:empty) { padding: .35rem .75rem; font-size: .85rem; color: #bae6fd; background: #111827; }
 .output-container {
     flex: 1; min-height: 0; padding: 14px 18px;
     font-family: 'JetBrains Mono', 'Consolas', monospace;
