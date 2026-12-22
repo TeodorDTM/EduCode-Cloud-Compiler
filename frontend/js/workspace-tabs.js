@@ -1,5 +1,5 @@
 /* UI adapter for the single Monaco editor and its open-file models. */
-let workspace;
+let workspace, renderConflict;
 function activeWorkspaceTab() { return workspace?.active; }
 function rememberView() {
     if (workspace?.active && window.editor?.getModel()) workspace.active.viewState = window.editor.saveViewState();
@@ -75,7 +75,8 @@ function renderWorkspaceTabs() {
         const label = document.createElement('span'); label.className = 'ws-tab-name';
         label.textContent = `${tab.fileName}${tab.projectName ? ' [' + tab.projectName + ']' : ''}`;
         const modified = document.createElement('span'); modified.className = 'ws-tab-modified';
-        modified.textContent = tab.dirty ? '●' : '';
+        modified.textContent = tab.conflict ? '⚠' : tab.dirty ? '●' : '';
+        if(tab.conflict || tab.dirty)modified.setAttribute('aria-label',tab.conflict?'Conflict':'Nesalvat');
         const close = document.createElement('button'); close.className = 'ws-file-close'; close.textContent = '×';
         close.draggable = false;
         close.title = `Close ${tab.fileName}`; close.setAttribute('aria-label', close.title);
@@ -89,13 +90,17 @@ function renderWorkspaceTabs() {
     document.getElementById('bc-project').textContent = tab?.projectName || 'Workspace';
     document.getElementById('bc-file').textContent = tab?.fileName || '';
     document.getElementById('status-lang').textContent = tab ? (tab.model ? tab.language : tab.kind) : '';
-    document.getElementById('status-autosave').textContent = workspace.storageError ? 'Session storage full — save before leaving' :
-        tab?.error ? 'Save/load failed: ' + tab.error : tab?.saving ? 'Saving…' : tab?.dirty ? 'Unsaved' : tab && !tab.model ? 'Read-only preview' : tab ? 'Saved' : '';
+    const status=document.getElementById('status-autosave');
+    const text=EduConflict.status(workspace,tab);
+    if(status.textContent!==text)status.textContent=text;
+    status.title=text;
+    status.classList.toggle('pending',!!(tab?.dirty || tab?.error || tab?.conflict || workspace.storageError));
     const runnable = !!tab?.model && /\.(py|cpp|c)$/.test(tab.fileName);
     for (const id of ['btn-run','btn-debug']) document.getElementById(id).disabled = !runnable;
     document.getElementById('btn-add-file').disabled = !tab;
     document.getElementById('ws-empty').hidden = !!tab;
     document.getElementById('monaco-editor').style.display = tab?.model ? '' : 'none';
+    renderConflict?.();
 }
 function activateWorkspaceTab(id) {
     const previous = workspace.active;
@@ -107,7 +112,8 @@ function activateWorkspaceTab(id) {
     window.editor.setModel(tab?.model || null);
     if (tab?.viewState) window.editor.restoreViewState(tab.viewState);
     renderWorkspaceTabs(); persistWorkspace();
-    if (previous && previous !== tab) void workspace.save(previous);
+    if (previous && previous !== tab) void workspace.auto(previous);
+    if(workspace.ready)void workspace.check(tab);
     if (workspace.ready) window.dispatchEvent(new Event('workspace-active-file'));
     const el = document.querySelector('.ws-file-tab.active');
     if (el) {
@@ -119,27 +125,37 @@ function activateWorkspaceTab(id) {
 async function closeWorkspaceTab(tab) {
     const ids = [...workspace.tabs.keys()], index = ids.indexOf(tab.id);
     if (!await workspace.close(tab)) {
-        await EduDialog.alert('The file could not be saved. Its tab and edits have been kept. Retry saving before closing.'); return;
+        activateWorkspaceTab(tab.id); return;
     }
     activateWorkspaceTab(workspace.activeId === tab.id ? (ids[index + 1] || ids[index - 1]) : workspace.activeId);
 }
 async function initWorkspace() {
     async function request(endpoint, body) {
-        const response = await fetch(endpoint, {method:'POST', headers:getAuthHeaders(), body:JSON.stringify(body)});
-        const data = await response.json();
-        if (!response.ok || !data.success) throw new Error(data.error || 'File request failed');
-        return data;
+        const controller=new AbortController();
+        const timer=setTimeout(()=>controller.abort(),45000);
+        try {
+            const response=await fetch(endpoint,{method:'POST',headers:getAuthHeaders(),signal:controller.signal,
+                body:JSON.stringify({...body,userId:session.userId})});
+            const data=await response.json();
+            if (!response.ok || !data.success)throw Object.assign(Error(data.error || 'Fișier indisponibil.'),{code:data.code || 'FAILED'});
+            return data;
+        } catch(e) {
+            if(e.code && typeof e.code==='string')throw e;
+            throw Error('Conexiune întreruptă. Reîncercăm în curând.');
+        } finally {clearTimeout(timer);}
     }
     workspace = new EduWorkspace.WorkspaceState({
         storage:sessionStorage, userId:session.userId,
         read:async filePath => request('/api/fs/inspect', {filePath}),
-        write:async (filePath, content) => request('/api/fs/write', {filePath, content}),
+        probe:filePath=>request('/api/fs/version',{filePath}),
+        write:(filePath,content,baseVersion)=>request('/api/fs/write',{filePath,content,baseVersion}),
         createModel:(info, content) => {
             const model = monaco.editor.createModel(content, info.language, monaco.Uri.file(info.filePath));
             model.updateOptions({tabSize:editorSettings.tab_size || 4}); return model;
         },
         changed:() => renderWorkspaceTabs()
     });
+    renderConflict=EduConflict.controls(workspace,document,window.editor,monaco);
     await workspace.restore();
     try {
         const request = EduWorkspace.openRequest(window.location.search);
@@ -170,15 +186,27 @@ async function initWorkspace() {
         document.getElementById('status-pos').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
     });
     document.getElementById('status-indent').textContent = `Spaces: ${editorSettings.tab_size || 4}`;
-    setInterval(() => { for (const tab of workspace.tabs.values()) void workspace.save(tab); }, AUTOSAVE_INTERVAL);
+    let next=0;
+    function autosave(){
+        const tabs=[...workspace.tabs.values()].filter(t=>t.dirty && !t.conflict && t.retryAt<=Date.now());
+        if(tabs.length && !tabs.some(t=>t.saving))void workspace.auto(tabs[next++ % tabs.length]);
+    }
+    setInterval(autosave,Math.max(2000,Number(AUTOSAVE_INTERVAL)||5000));
+    function refresh(){
+        renderConflict();
+        if(document.visibilityState==='visible')void workspace.check(workspace.active);
+    }
+    setInterval(refresh,30000);
+    window.addEventListener('online',refresh);
+    window.addEventListener('focus',refresh);
     window.addEventListener('pagehide', persistWorkspace);
     window.addEventListener('beforeunload', e => {
         persistWorkspace();
-        if (workspace.storageError && [...workspace.tabs.values()].some(t => t.dirty)) { e.preventDefault(); e.returnValue = ''; }
+        if ([...workspace.tabs.values()].some(t => t.dirty || t.saving || t.conflict)) { e.preventDefault(); e.returnValue = ''; }
     });
     document.addEventListener('visibilitychange', () => {
         persistWorkspace();
-        if (document.visibilityState === 'hidden') for (const tab of workspace.tabs.values()) void workspace.save(tab);
+        if (document.visibilityState === 'hidden') autosave(); else refresh();
     });
     document.addEventListener('keydown', e => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void workspace.save(workspace.active); }

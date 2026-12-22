@@ -36,7 +36,7 @@ SUITES = {
         "tests/settings.test.js": 4, "tests/terminal-sessions.test.js": 3,
         "tests/workspace-state.test.js": 12, "tests/workspace-terminals.test.js": 3,
     },
-    "frontend": {"frontend/qa/regression.test.cjs": 3},
+    "frontend": {"frontend/qa/regression.test.cjs": 3, "frontend/qa/conflict.test.cjs": 7},
     "tooling": {"tools/test_hygiene.py": 2, "tools/test_lab.py": 3, "tools/test_selection.py": 3},
     "loopback": {
         "tests/publication.loopback.test.js": 5,

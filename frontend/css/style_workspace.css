@@ -464,3 +464,21 @@
 }
 .ws-file-tab.drop-before::after { left: -2px; }
 .ws-file-tab.drop-after::after { right: -2px; }
+
+/* Conditional saves and recovery */
+.revision-bar:not([hidden]) {
+    display:flex; flex-wrap:wrap; gap:6px; align-items:center;
+    padding:8px 12px; background:#171d29; color:#dce7f3;
+    border-bottom:1px solid #354050; max-height:45%; overflow:auto;
+    font:13px/1.45 Inter, sans-serif; flex-shrink:0;
+}
+.revision-bar button {
+    background:#212d3e; border:1px solid #485b72; color:#ecf5ff;
+    border-radius:5px; font:inherit; padding:5px 9px; cursor:pointer;
+}
+.revision-bar button:hover,.revision-bar button[aria-pressed=true] {background:#294f70}
+.revision-bar button:focus-visible,.revision-bar textarea:focus {outline:2px solid #7dd3fc;outline-offset:1px}
+.revision-bar textarea {width:100%; background:#111827; color:#f8fafc}
+#revision-message,.ws-status-autosave.pending {color:#ffd595}
+#revision-hint {color:#bae6fd}
+#revision-diff[hidden],.revision-bar [hidden],.revision-bar[hidden] {display:none}

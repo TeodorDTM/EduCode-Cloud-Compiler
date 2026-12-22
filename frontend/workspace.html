@@ -96,6 +96,23 @@
         <!-- EDITOR AREA -->
         <div class="ws-editor-area" id="ws-editor-area">
             <div class="ws-tabs-bar" id="ws-editor-tabs" role="tablist" aria-label="Open files"></div>
+            <section id="revision-bar" class="revision-bar" lang="ro" aria-label="Versiuni ale fișierului" hidden>
+                <span id="revision-message" role="status"></span>
+                <button id="revision-local" aria-keyshortcuts="Alt+Shift+S">Copiază textul meu</button>
+                <button id="revision-remote">Copiază de pe disc</button>
+                <button id="revision-compare" aria-pressed="false" aria-controls="revision-diff">Compară</button>
+                <button id="revision-mine">Păstrez versiunea mea</button>
+                <button id="revision-disk">Preiau de pe disc</button>
+                <button id="revision-retry">Verifică din nou</button>
+                <span id="revision-backups">
+                    <button id="revision-old-local">Copiază ciorna anterioară</button>
+                    <button id="revision-old-disk">Copiază discul anterior</button>
+                </span>
+                <button id="revision-return">Editor <kbd>Esc</kbd></button>
+                <span id="revision-hint" role="status"></span>
+                <textarea id="revision-text" readonly aria-label="Text pentru copiere" rows="3" hidden></textarea>
+            </section>
+            <div id="revision-diff" class="editor-container" hidden></div>
             <div id="ws-empty" class="ws-empty">
                 <h2>Open a Project</h2>
                 <p>Select a project or open a file from Explorer.</p>
@@ -179,7 +196,7 @@
     </div>
     <div class="ws-status-right">
         <span class="ws-status-item" id="status-intelligence" role="status" aria-live="polite" hidden></span>
-        <span class="ws-status-item ws-status-autosave" id="status-autosave">
+        <span class="ws-status-item ws-status-autosave" id="status-autosave" role="status" lang="ro" aria-live="polite">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:10px;height:10px;"><path d="M20 6L9 17l-5-5"/></svg>
             Autosaved
         </span>
@@ -214,6 +231,7 @@
 <script src="js/document-preview.js"></script>
 <script src="js/audio-preview.js"></script>
 <script src="js/file-preview.js"></script>
+<script src="js/workspace-conflict.js"></script>
 <script src="js/workspace-tabs.js"></script>
 <script src="js/code-completion.js"></script>
 <script src="js/semantic-editor.js"></script>
