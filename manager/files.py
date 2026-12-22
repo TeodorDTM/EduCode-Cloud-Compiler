@@ -125,7 +125,7 @@ def temporary():
     return PREFIX + token
 
 
-def publish(fd, name, fill, before=None, data=None):
+def publish(fd, name, fill, before=None, data=None, expected=None):
     """Only invoked with competing writers quiesced by the manager."""
     tmp = temporary()
     raw = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
@@ -137,6 +137,10 @@ def publish(fd, name, fill, before=None, data=None):
             target.flush()
             os.fsync(raw)
             staged = os.fstat(raw)
+            if staged.st_size != (len(data) if data is not None else expected):
+                raise Limit("INTERRUPTED")
+            if stat.S_IMODE(staged.st_mode) != 0o600:
+                raise Limit("UNSAFE")
         if signature(staged) != signature(info_at(fd, tmp)) or staged.st_uid != os.geteuid():
             raise Limit("UNSAFE")
         if before is None:
@@ -270,7 +274,8 @@ def recurse(src, name, depth, dest=None, new=None):
         partial = True
     elif stat.S_ISREG(mode):
         with regular(src, name) as source:
-            publish(dest, new, lambda target: transfer(source, target))
+            publish(dest, new, lambda target: transfer(source, target),
+                    expected=os.fstat(source.fileno()).st_size)
             partial = True
     else:
         raise ValueError()
@@ -391,7 +396,7 @@ def perform():
                 project = os.open(r["name"], D, dir_fd=fd)
                 fds.append(project)
                 try:
-                    publish(project, r["fileName"], lambda f: f.write(data))
+                    publish(project, r["fileName"], lambda f: f.write(data), expected=len(data))
                 except Exception:
                     if os.stat(r["name"], dir_fd=fd, follow_symlinks=False).st_ino == os.fstat(project).st_ino:
                         try:

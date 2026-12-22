@@ -39,7 +39,7 @@
             if(get('message').textContent!==message)get('message').textContent=message;
             for(const key of ['mine','disk','compare']) {
                 get(key).hidden=!available;
-                get(key).disabled=tab.checking || !!tab.saving;
+                get(key).disabled=!!tab.checking || !!tab.saving;
             }
             get('retry').hidden=!conflict || available;
             get('local').hidden=!conflict;

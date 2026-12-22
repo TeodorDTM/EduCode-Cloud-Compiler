@@ -128,6 +128,9 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible { outline:2px soli
     .ws-activity-top,.ws-activity-bottom { flex-direction:row; gap:clamp(2px,1vw,10px); }
     .ws-activity-btn { width:44px; height:44px; color:#a1a1aa; }
     .ws-statusbar { display:none; }
+    .ws-statusbar.has-unsaved { display:flex; height:auto; min-height:22px; padding-block:3px; }
+    .ws-statusbar.has-unsaved .ws-status-left,.ws-statusbar.has-unsaved #status-intelligence { display:none; }
+    .ws-statusbar.has-unsaved .ws-status-right { overflow-wrap:anywhere; }
     .ws-mobile-views { display:flex; gap:4px; padding:4px 8px; flex-shrink:0; background:#121317; border-bottom:1px solid #ffffff18; }
     .ws-mobile-views button { flex:1; min-height:40px; border:1px solid transparent; border-radius:7px; background:transparent; color:#a1a1aa; font:500 12px Inter,sans-serif; }
     .ws-mobile-views button[aria-pressed="true"] { color:#b4e6fa; background:#38bdf814; border-color:#38bdf83d; }

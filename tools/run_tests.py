@@ -24,7 +24,7 @@ SUITES = {
     "sandbox-host": {"infra/verify/test_sandbox_host.py": 33, "infra/verify/test_admin.py": 7,
                      "infra/verify/test_isolation_lab.py": 7, "infra/verify/test_containment.py": 11},
     "sandbox-node": {"tests/sandbox-verification.test.js": 106, "tests/sandbox-policy.test.js": 20},
-    "manager": {"infra/verify/test_operations.py": 6, "infra/verify/test_atomic_files.py": 10,
+    "manager": {"infra/verify/test_operations.py": 6, "infra/verify/test_atomic_files.py": 11,
                 "infra/verify/test_publication_lab.py": 2,
                 "tests/publication.test.js": 10, "tests/supervision.test.js": 25, "tests/workers.test.js": 22,
                 "tests/operation-limits.test.js": 14, "tests/manager.test.js": 15,
@@ -37,7 +37,7 @@ SUITES = {
         "tests/settings.test.js": 4, "tests/terminal-sessions.test.js": 3,
         "tests/workspace-state.test.js": 12, "tests/workspace-terminals.test.js": 3,
     },
-    "frontend": {"frontend/qa/regression.test.cjs": 3, "frontend/qa/conflict.test.cjs": 7,
+    "frontend": {"frontend/qa/regression.test.cjs": 3, "frontend/qa/conflict.test.cjs": 8,
                  "frontend/qa/upload.test.cjs": 4},
     "tooling": {"tools/test_hygiene.py": 2, "tools/test_lab.py": 3, "tools/test_selection.py": 3},
     "loopback": {

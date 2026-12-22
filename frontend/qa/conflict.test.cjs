@@ -161,3 +161,19 @@ test('editing during save, reverting and losing the acknowledgement never closes
     assert.equal(tab.model.getValue(),'A');
     assert.equal(tab.dirty,true);
 });
+test('a late probe cannot hide a manual save conflict or the latest disk version',async()=>{
+    const f=demo(),tab=await f.state.open(file);
+    tab.model.setValue('mine');
+    let finish;
+    f.state.probe=()=>new Promise(resolve=>finish=resolve);
+    const probing=f.state.check(tab);
+    Object.assign(f.disk,{version:'b',content:'disk'});
+    assert.equal(await f.state.save(tab),false);
+    assert.equal(tab.conflict.content,'disk');
+    assert.equal(await f.state.resolve(tab,'disk'),true);
+    finish({version:'a'});
+    await probing;
+    assert.equal(tab.model.getValue(),'disk');
+    assert.equal(tab.conflict,null);
+    assert.equal(f.state.recovery(file).local,'mine');
+});

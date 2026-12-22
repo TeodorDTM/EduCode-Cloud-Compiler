@@ -16,7 +16,7 @@ function journal(t) {
 test('only manager chooses temporary identity, valid versions and upload choice combinations',()=>{
     for(const q of [{baseVersion:undefined},{baseVersion:1},{baseVersion:'0'.repeat(65)},{token:'a'.repeat(32)},
         {choice:'keep'},{op:'upload',choice:'keep'},{op:'upload',choice:'replace',baseVersion:undefined},
-        {op:'reap'},{path:'/home/student/.synq-part-abc'},{path:path+'/..'},{path:path+'?'},{path:path+'\udfff'}])
+        {op:'reap'},{path:'/home/student/.synq-part-abc'},{path:path+'/..'},{path:path+'/.'},{path:path+'/'},{op:'upload',choice:'replace',path:path+'/.'},{path:path+'?'},{path:path+'\udfff'}])
         assert.throws(()=>job({...write,...q}));
     assert.equal(JSON.parse(job(write).prefix).baseVersion,write.baseVersion);
 });

@@ -198,3 +198,13 @@ publish = partial_write
         self.assertEqual(result["code"], "CONFLICT")
         self.assertEqual(result["version"], self.run_file("inspect")["version"])
         self.assertEqual(self.file.stat().st_size, 100 << 20)
+
+    def test_silent_short_write_never_publishes(self):
+        inject = """
+original = publish
+def short(fd, name, fill, before=None, data=None):
+    return original(fd, name, lambda f: f.write(b'x'), before, data)
+publish = short
+"""
+        self.assertFalse(self.run_file(choice="replace", baseVersion=self.version(), inject=inject)["success"])
+        self.intact()

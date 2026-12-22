@@ -35,8 +35,9 @@ function validate(r) {
         check(r.choice===undefined || ['new','keep','replace'].includes(r.choice));
         check(r.choice==='replace'?validVersion(r.baseVersion):r.baseVersion===undefined);
     }
-    if (fields.includes('path')) r.path=validateProjectDirectory(r.path);
-    if (['read','write','version','inspect','binary','snippet'].includes(op)) r.path=validateFilePath(r.path);
+    if (['read','write','version','inspect','binary','snippet','create','upload','copy','rename','delete'].includes(op))
+        r.path=validateFilePath(r.path);
+    else if (fields.includes('path')) r.path=validateProjectDirectory(r.path);
     if (op==='init' || r.expected!==undefined) check(fullId(r.expected));
     if (op==='resume') check(uuid(r.session));
     if (op==='mkdirWorkspace') check(r.path===WORKSPACE_ROOT || r.path.startsWith(WORKSPACE_ROOT+'/'));

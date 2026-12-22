@@ -142,13 +142,15 @@
         async check(tab,force=false) {
             if (!tab?.model || tab.checking || tab.saving || (tab.conflict && !force)) return;
             const base=tab.baseVersion;
-            const current=()=>this.tabs.get(tab.id)===tab && !tab.saving && tab.baseVersion===base;
-            tab.checking=true;
+            const probe=Symbol();
+            const current=()=>this.tabs.get(tab.id)===tab && tab.checking===probe && !tab.saving && tab.baseVersion===base;
+            tab.checking=probe;
             try {
                 if (!force && this.probe && base && (await this.probe(tab.filePath)).version===base) {
                     if(current() && !tab.dirty)tab.error=null;
                     return;
                 }
+                if(!current())return;
                 const disk=await this.read(tab.filePath);
                 if (!current())return;
                 if (disk.version!==base || !base || force) {
@@ -161,8 +163,10 @@
             } catch (e) {
                 if(current())tab.error=e.message;
             } finally {
-                tab.checking=false;
-                if(current())this.changed(tab);
+                if(tab.checking===probe) {
+                    tab.checking=false;
+                    if(this.tabs.get(tab.id)===tab)this.changed(tab);
+                }
             }
         }
         async resolve(tab,choice) {
@@ -200,6 +204,9 @@
                 return !tab.dirty && !tab.conflict;
             }
             const content=tab.model.getValue(),base=tab.baseVersion;
+            // Manual save supersedes a pending visibility/focus probe. Its response
+            // must never mask a new conflict or block the post-conflict read.
+            tab.checking=false;
             let conflict=false;
             tab.saving=(async()=>{
                 try {

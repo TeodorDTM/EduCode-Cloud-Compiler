@@ -95,6 +95,7 @@ function renderWorkspaceTabs() {
     if(status.textContent!==text)status.textContent=text;
     status.title=text;
     status.classList.toggle('pending',!!(tab?.dirty || tab?.error || tab?.conflict || workspace.storageError));
+    status.closest('.ws-statusbar').classList.toggle('has-unsaved',status.classList.contains('pending'));
     const runnable = !!tab?.model && /\.(py|cpp|c)$/.test(tab.fileName);
     for (const id of ['btn-run','btn-debug']) document.getElementById(id).disabled = !runnable;
     document.getElementById('btn-add-file').disabled = !tab;
