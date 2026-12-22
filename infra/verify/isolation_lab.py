@@ -16,9 +16,11 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import backup
 import checks
+import containment
 import egress
 import lab_preflight
 import manager_lab
+import sentry_lab
 import sandbox_host as host
 import storage
 from storage import require
@@ -226,6 +228,16 @@ def content(lab):
         header = root / "backups" / ("header-" + backup.now() + ".gpg")
         backup.crypt(root, key, guard, header)
         backup.export_set(root, root/"outside", key)
+    broken = root / "students/9"
+    broken.mkdir()
+    (broken/"home").symlink_to(home)
+    partial = backup.snapshot(root, key)
+    require(storage.coverage(root/"backups", partial) ==
+            dict(backup_status="partial", failed_homes={"9":"unverified"}))
+    restored = backup.restore(root, partial, key, "7")
+    require((restored/file.name).read_bytes() == b"sample")
+    denied(lambda: backup.restore(root, partial, key, "9"))
+    print("PASS set incomplet · home refuzat, vecin restaurat", flush=True)
     print("PASS conținut · backup, restaurare și export sintetice, legături, FIFO, socket, nume și xattr", flush=True)
     for n, (path, kind) in enumerate((("../guard", tarfile.REGTYPE), ("device", tarfile.CHRTYPE),
                                        ("pipe", tarfile.FIFOTYPE), ("mode", tarfile.REGTYPE))):
@@ -245,19 +257,37 @@ def content(lab):
     print("PASS restaurare · traversare și noduri speciale refuzate, mod privat, contorizare XFS", flush=True)
 
 
+def regression(_lab):
+    def observe_limit(label):
+        print("Control după limită ·", label, flush=True)
+        responsiveness()
+
+    def cleaned():
+        vacant()
+        print("PASS curățare · inventar gol", flush=True)
+
+    require(checks.run_suite("run-all", checks.TESTS, on_limit=observe_limit, after_cleanup=cleaned) == 0)
+    require(sentry_lab.execute(checks.Lab()) == 0)
+    cleaned()
+
+
+MODES = ("preflight", "regression", "profile", "observe", "nofile", "audit", "content")
+
+
 def run(mode):
     lab = checks.Lab()
     stage = "preflight"
     ok = False
     try:
-        signal.alarm(300)
+        signal.alarm(3600 if mode == "regression" else 300)
         gate()
         print("PASS preflight · laborator dedicat gol, LUKS2, XFS, runsc și egress", flush=True)
         stage = "disponibilitate"
         responsiveness()
         if mode != "preflight":
             stage = mode
-            {"profile": profile, "content": content}[mode](lab)
+            {"regression": regression, "profile": profile, "content": content,
+             "observe": containment.observe, "nofile": containment.nofile, "audit": containment.audit}[mode](lab)
             stage = "disponibilitate"
             responsiveness()
         ok = True
@@ -282,7 +312,7 @@ def run(mode):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("preflight", "profile", "content") or sys.argv[2] != "--apply":
+    if len(sys.argv) != 3 or sys.argv[1] not in MODES or sys.argv[2] != "--apply":
         sys.exit("Folosește isolation-04.sh.")
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGALRM):
         signal.signal(sig, signal.default_int_handler)

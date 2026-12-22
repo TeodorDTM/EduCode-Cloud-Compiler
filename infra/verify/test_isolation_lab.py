@@ -37,7 +37,7 @@ class IsolationLab(unittest.TestCase):
         self.enterContext(redirect_stderr(self.log))
 
     def test_explicit_mode_and_dry_run(self):
-        for mode in ("preflight", "profile", "content"):
+        for mode in ("preflight", "regression", "profile", "observe", "nofile", "audit", "content"):
             for args in ([], ["--dry-run"], ["--apply", "extra"], ["--app"]):
                 result = subprocess.run([HERE / "isolation-04.sh", mode, *args], capture_output=True, timeout=3)
                 self.assertEqual(result.returncode, 0 if args in ([], ["--dry-run"]) else 2)

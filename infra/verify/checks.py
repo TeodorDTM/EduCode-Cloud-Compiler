@@ -393,6 +393,13 @@ class Lab:
     def __init__(self):
         self.ids = []
         self.notes = []
+        self.on_limit = None
+
+    def checkpoint(self, label, cid=None):
+        if self.on_limit:
+            if cid:
+                guest(cid, "true", seconds=10, label="Răspuns după limită")
+            self.on_limit(label)
 
     def create(self, plan="free", start=True, *, infra=INFRA):
         sid = "zz-test-" + secrets.token_hex(10)
@@ -481,6 +488,7 @@ class Lab:
         healthy(row["container_id"])
         healthy(other["container_id"])
         guest(other["container_id"], "sudo -n touch /var/lib/educode-test")
+        self.checkpoint("sys-bytes")
 
     def home(self):
         row, peer = self.create(), self.create()
@@ -495,6 +503,7 @@ class Lab:
               "Schimbarea live nu a păstrat containerul și cota sys.")
         guest(cid, 'dd if=/dev/zero of="$HOME/after" bs=1M count=4 conv=fsync',
               label="Scriere după upgrade live")
+        self.checkpoint("home-bytes")
 
     def inodes(self):
         room(4 * MIB)
@@ -518,6 +527,7 @@ class Lab:
                 check(control[which]["used_inodes"] > peer[which]["used_inodes"],
                       f"Scrierea celui de-al doilea elev în {which} nu apare în XFS.")
                 self.notes.append(f"Al doilea elev a creat un fișier în {which} și a rulat comanda de control.")
+                self.checkpoint(which+"-inodes", cid)
 
             after = student("set-plan", sid, "plus", infra=fixture)
             check(after["container_id"] == cid and after["plan"] == "plus"
@@ -631,6 +641,7 @@ finally:
         self.notes.append("Procese: " + ("PASS" if bounded else "FAIL") + f" ({details}).")
         healthy(peer)
         check(inspect(cid)["State"]["Running"], "Containerul s-a oprit în proba de procese.")
+        self.checkpoint("pids", cid)
         # Bound guest allocation even if the kernel does not signal OOM.
         guest(cid, "python3 -c 'x=[bytearray(1048576) for _ in range(600)]'", optional=True)
         for _ in range(20):
@@ -640,6 +651,7 @@ finally:
             time.sleep(0.5)
         healthy(peer)
         check(not state["Running"] and state["OOMKilled"], "OOM nu a oprit doar containerul testat.")
+        self.checkpoint("memory")
         self.notes.append("OOM confirmat. Al doilea elev încă poate scrie.")
         check(bounded, "Cota de procese nu a fost demonstrată.")
 
@@ -723,6 +735,11 @@ def main():
     fcntl.flock(lock, fcntl.LOCK_EX)
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda number, _: sys.exit(128 + number))
+    return run_suite(name, selected)
+
+
+def run_suite(name, selected, *, on_limit=None, after_cleanup=None):
+    """Caller holds the lab lock. Task 04 also checks service health and vacancy."""
     lines = ["# EduCode · verificare locală", "", datetime.datetime.now().astimezone().isoformat(), ""]
     if name != "run-all" and (HERE / "RESULTS.md").is_file() and not (HERE / "RESULTS.md").is_symlink():
         lines.insert(0, (HERE / "RESULTS.md").read_text() + "\n")
@@ -734,6 +751,7 @@ def main():
         failed = True
     for test, fn in selected.items():
         lab = Lab()
+        lab.on_limit = on_limit
         success = False
         try:
             fn(lab)
@@ -753,6 +771,10 @@ def main():
                 print(test, status, flush=True)
                 lines.extend([f"## {test} — {status}", "", *lab.notes, ""])
                 write_report(lines)
+                if after_cleanup:
+                    after_cleanup()
+        if after_cleanup and failed:
+            break
     return int(failed)
 
 

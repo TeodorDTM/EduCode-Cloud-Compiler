@@ -2,8 +2,8 @@
 set -euo pipefail
 verify=$(cd -- "$(dirname -- "$0")" && pwd -P)
 case ${1:-} in
-    preflight|profile|content) ;;
-    *) echo "Utilizare: $0 preflight|profile|content [--dry-run|--apply]" >&2; exit 2 ;;
+    preflight|regression|profile|observe|nofile|audit|content) ;;
+    *) echo "Utilizare: $0 preflight|regression|profile|observe|nofile|audit|content [--dry-run|--apply]" >&2; exit 2 ;;
 esac
 if [[ $# == 1 || ( $# == 2 && $2 == --dry-run ) ]]; then
     echo "Simulare 04 · $1 · numai pe gazda marcată de laborator, fără conturi existente."
