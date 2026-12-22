@@ -6,9 +6,9 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, GNU tar, GnuPG 2.4 c
 
 | Comandă | Ce verifică |
 |---|---|
-| `npm test` | Indexul Git și 417 cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
+| `npm test` | Indexul Git și 446 cazuri offline, inclusiv cele 274 din [inventarul 02](TESTING-02.md) |
 | `npm run test:frontend` | Cele 3 regresii statice din `frontend/qa`, fără browser sau istoric Git |
-| `npm run test:sandbox` | 200 de cazuri, inclusiv managerul, cu gazda și Docker simulate |
+| `npm run test:sandbox` | 211 cazuri, inclusiv managerul, cu gazda și Docker simulate |
 | `npm run test:loopback` | Separat, 38 de cazuri HTTP și WebSocket. Cere porturi efemere pe 127.0.0.1. SQLite este în memorie, iar e-mailul, OAuth și Docker sunt simulate |
 | `npm run check:repo` | Verifică numele căilor și tipare de chei sau tokenuri în conținutul din index, inclusiv după `git add -f`. Afișează doar căile |
 
@@ -20,7 +20,7 @@ Suita offline cere Node 22, Python 3.11+ cu pip, Git, Bash, GNU tar, GnuPG 2.4 c
 
 ## Izolarea UID 0 · sarcina 04
 
-Cele 32 de regresii noi acoperă conținutul și recuperarea (18), administrarea (7) și simularea probelor de laborator (7). Testele folosesc directoare temporare pe Linux cu suport pentru atribute user, FIFO și hardlinkuri. Tipurile de dispozitive și socketul sunt simulate offline. [Validarea 04](VALIDATION-04.md) folosește un socket Unix real într-un cont sintetic oprit. Nu pornește din npm test.
+Cele 61 de regresii 04 acoperă conținutul și recuperarea (18), administrarea (7), simularea inițială a laboratorului (7), declarațiile din invitat și auditul (11), izolarea erorilor, exportul și retenția (12) și arhivele vechi (6). Testele folosesc directoare temporare pe Linux cu suport pentru atribute user, FIFO și hardlinkuri. Tipurile de dispozitive și socketul sunt simulate offline. [Validarea 04](VALIDATION-04.md) folosește un socket Unix real într-un cont sintetic oprit. Nu pornește din npm test. Pentru 04 folosește secvența din procedură, inclusiv `isolation-04.sh regression --apply`, care adaugă controale de disponibilitate și curățare la t01–t11.
 
 ## Laborator · numai operatorul
 
