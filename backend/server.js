@@ -45,7 +45,7 @@ const io = new Server(server, {maxHttpBufferSize: 6*1024*1024, connectTimeout:10
 
 app.use(protection.headers);
 app.use('/api',protection.apiGate);
-app.use('/api/fs/upload',protection.uploadGuard,express.json({limit:'201mb'}));
+app.use('/api/fs/upload',protection.uploadGuard,express.json({limit:'22mb'}));
 app.use(['/api/login','/api/register','/api/verify','/api/forgot-password','/api/reset-password','/api/resend-verification','/api/change-password','/api/oauth/complete'],express.json({limit:'16kb'}));
 app.use(express.json({limit:'6mb'}));
 app.use('/api',(req,res,next)=>{req.body ||= {};if(typeof req.body!=='object'||Array.isArray(req.body))return res.status(400).json({success:false,error:'Invalid request body.'});next();});

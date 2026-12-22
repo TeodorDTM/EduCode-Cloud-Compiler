@@ -2,6 +2,7 @@
 const {randomUUID}=require('node:crypto');
 const {once}=require('node:events');
 const {account}=require('./sandboxPolicy');
+const {Output}=require('./limits');
 const {known,job}=require('./jobs');
 const {headerLimit,MiB,SandboxError,frame,frames,READY,OUT,EXIT,DENY}=require('../shared/protocol');
 
@@ -95,13 +96,9 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             if (plan.prefix) stream.write(plan.prefix);
             ready=true;
             await send(READY,{session});
-            let bytes=0, window=Date.now(), burst=0;
+            const output=new Output(plan.limits);
             async function forward(tag,data) {
-                bytes+=data.length;
-                if (Date.now()-window>=10000) {window=Date.now();burst=0;}
-                burst+=data.length;
-                if (bytes>plan.output || (operation==='terminal' && burst>16*MiB))
-                    throw new SandboxError('TOO_LARGE');
+                output.add(tag,data);
                 for (let i=0;i<data.length;i+=65536) await send(tag,data.subarray(i,i+65536));
             }
             if (plan.spec.Tty) {
@@ -112,6 +109,10 @@ function createManager({runtime,credentials,identity,audit,maxActive=64,rate=300
             if (done) return;
             if (!plan.input && received!==plan.size) throw new SandboxError('INVALID_REQUEST');
             const status=await result.inspect();
+            if (plan.limits.kind==='file' || operation==='build') {
+                const code={70:'FILE_LIMIT',71:'ENTRY_LIMIT',72:'PATH_LIMIT',73:'TIMEOUT'}[status.ExitCode];
+                if (code) throw new SandboxError(code);
+            }
             finish(null,status.ExitCode);
         }
         function read(chunk) {

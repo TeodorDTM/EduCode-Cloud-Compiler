@@ -153,21 +153,10 @@ async function checkSyntaxInContainer(userId, projectName, code, lang, requested
     else await readWorkspaceFile(userId, filePath);
     const {stream,inspect} = await runtime.run(userId,
         {op:'build',path:filePath,lang,artifact:options.artifact || undefined},options.draft ? code : undefined);
-    return new Promise((resolve, reject) => {
-        const chunks = [];
-        const sink = {write:d => chunks.push(Buffer.from(d))};
-        runtime.demux(stream, sink, sink);
-        stream.on('error', reject);
-        stream.on('end', async () => {
-            stream.destroy();
-            try {
-                const output = Buffer.concat(chunks).toString('utf8');
-                const result = await inspect();
-                if (result.ExitCode && !output) throw new Error('Syntax check failed');
-                resolve(options.report ? {output, exitCode:result.ExitCode} : output);
-            } catch (e) { reject(e); }
-        });
-    });
+    const output=await require('./capture').capture(stream,512*1024,true);
+    const result=await inspect();
+    if (result.ExitCode && !output) throw new Error('Syntax check failed');
+    return options.report ? {output, exitCode:result.ExitCode} : output;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -199,7 +188,7 @@ module.exports = {
 
 async function uploadFileToContainer(userId,targetPath,fileName,base64Content){
  require('./projectDirectories').validateFolderName(fileName);
- if(typeof base64Content!=='string'||base64Content.length>200*1024*1024||base64Content.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64Content))throw Error('Invalid upload');
+ if(typeof base64Content!=='string'||base64Content.length>Math.ceil(16*1024*1024/3)*4||base64Content.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64Content))throw Error('Invalid upload');
  const bytes=Buffer.from(base64Content,'base64');
  return manage(userId,'upload',validateProjectDirectory(targetPath)+'/'+fileName,{size:bytes.length,bytes});
 }

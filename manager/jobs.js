@@ -4,6 +4,7 @@ const {MiB,SandboxError}=require('../shared/protocol');
 const {WORKSPACE_ROOT,CLOUD_ROOT,validateProjectDirectory,validateProjectName,
     validateFolderName,validateFilePath}=require('../shared/paths');
 const {account,fullId}=require('./sandboxPolicy');
+const {policy}=require('./limits');
 const guest=require('./guest');
 
 const schema={
@@ -55,32 +56,33 @@ function validate(r) {
     }
 }
 
-function job(request) {
+function job(request,tier='pro') {
     try {validate(request);}
     catch (error) {throw error instanceof SandboxError ? error : new SandboxError('INVALID_REQUEST');}
     const {op,path,lang,name,fileName,destination,size,artifact}=request;
-    const plan={size:size??0,output:32*MiB,ms:120000};
+    if (['open','remove','resume'].includes(op)) return null;
+    const limits=policy(op,tier);
+    if (size>limits.file) throw new SandboxError('FILE_LIMIT');
+    for (const value of [path,destination,name && posix.join(path,name,fileName||'')]) {
+        if (value && (Buffer.byteLength(value)>4095 || value.split('/').length-1>limits.depth ||
+            value.split('/').some(part=>Buffer.byteLength(part)>limits.name))) throw new SandboxError('PATH_LIMIT');
+    }
+    const plan={size:size??0,limits,output:limits.output,ms:limits.ms};
     function command(Cmd,WorkingDir,stdin=false,Tty=false,Env) {
         plan.spec={Cmd,WorkingDir,Env,AttachStdin:stdin,AttachStdout:true,AttachStderr:true,Tty};
         return plan;
     }
-    function helper(script,params) {
-        plan.prefix=Buffer.from(JSON.stringify(params)+'\n');
-        return command(script===guest.SCRIPT ? ['timeout','60','python3','-c',script] :
-            ['python3','-c',script],undefined,true);
-    }
     const binary=artifact?'/tmp/educode-run-'+artifact:'';
     switch (op) {
-    case 'open': case 'remove': case 'resume': return null;
     case 'init': case 'mkdirWorkspace':
-        return command(['/usr/bin/mkdir','-p','--',...(op==='init'?[WORKSPACE_ROOT,CLOUD_ROOT]:[path])],'/');
+        return command(['python3','-ISB','-c',guest.SCRIPT.replace('sys.stdin.buffer.readline(32768)','sys.argv[1]'),
+            JSON.stringify({operation:op,path:path||WORKSPACE_ROOT,limits})],'/');
     case 'projectList': case 'projectInspect': case 'projectCreate': case 'projectMkdir':
-        return helper(guest.PROJECT_DIRECTORY_SCRIPT,{operation:op.slice(7).toLowerCase(),path,name,fileName,size});
     case 'binary': case 'read': case 'inspect': case 'write': case 'snippet':
-        if (op==='binary') plan.output=201*MiB;
-        return helper(guest.FILE_SCRIPT,{operation:op,filePath:path,size});
     case 'create': case 'list': case 'mkdir': case 'delete': case 'rename': case 'copy': case 'upload':
-        return helper(guest.SCRIPT,{operation:op,path,destination,size});
+        plan.prefix=Buffer.from(JSON.stringify({operation:op,path,destination,name,fileName,size,limits,
+            filePath:['binary','read','inspect','write','snippet'].includes(op)?path:undefined})+'\n');
+        return command(['python3','-ISB','-c',guest.SCRIPT],'/',true);
     case 'language':
         Object.assign(plan,{input:64*MiB,output:128*MiB,ms:1800000});
         return command(['timeout','--kill-after=5s','1800','python3','-u','-c',guest.LANGUAGE_SUPERVISOR],path,true);
@@ -95,7 +97,7 @@ function job(request) {
             `out="\${3:-}"; if [ -z "$out" ]; then out=$(mktemp /tmp/educode-build-XXXXXX) || exit; fi; trap 'if [ -z "$3" ] || [ "$built" != yes ]; then rm -f -- "$out"; fi' EXIT; "$2" "$1" -o "$out" -Wall && built=yes`,
             'educode',path,lang==='cpp'?'g++':'gcc',binary],posix.dirname(path));
     case 'run':
-        Object.assign(plan,{input:8*MiB,output:5*MiB,ms:15*60*1000});
+        Object.assign(plan,{input:8*MiB});
         return command(['/bin/bash','-c',lang==='python'?'exec python3 -u "$1"':`trap 'rm -f -- "$1"' EXIT; "$1"`,
             'educode',binary||path],posix.dirname(path),true);
     case 'install':

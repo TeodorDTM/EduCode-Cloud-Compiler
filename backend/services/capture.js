@@ -1,0 +1,42 @@
+'use strict';
+const {SandboxError,runtime}=require('./containerRuntime');
+const {MiB}=require('../../shared/protocol');
+
+// Aggregate into fixed blocks, even when each frame contains only one byte.
+function capture(stream,limit,diagnostics=false) {
+    return new Promise((resolve,reject)=>{
+        let length=0;
+        const blocks=[];
+        const sink={write(chunk) {
+            if (stream.destroyed) return;
+            if (length+chunk.length>limit) return stream.destroy(new SandboxError('OUTPUT_LIMIT'));
+            for (let i=0;i<chunk.length;) {
+                const offset=length%65536;
+                if (!offset) blocks.push(Buffer.allocUnsafe(65536));
+                const n=chunk.copy(blocks.at(-1),offset,i);
+                i+=n;
+                length+=n;
+            }
+        }};
+        stream.once('error',reject);
+        stream.once('end',()=>{
+            stream.destroy();
+            resolve(Buffer.concat(blocks,length).toString('utf8'));
+        });
+        runtime.demux(stream,sink,diagnostics?sink:{write(){}});
+    });
+}
+
+async function reply(stream,op) {
+    const limit={inspect:31,read:31,binary:22,projectList:8,list:2}[op]||1;
+    const text=await capture(stream,limit*MiB);
+    let data;
+    try {data=JSON.parse(text);} catch {throw new SandboxError('PARTIAL');}
+    if (data?.success!==true) {
+        if (data?.partial) throw new SandboxError('PARTIAL');
+        if (data?.code==='EXISTS') throw Object.assign(Error('Există deja un fișier sau folder cu acest nume.'),{code:'EXISTS'});
+        throw Object.assign(Error('Fișierul sau folderul nu este disponibil.'),{code:'DESTINATION'});
+    }
+    return data;
+}
+module.exports={capture,reply};
