@@ -31,7 +31,7 @@
             xhr.send(JSON.stringify(body));
         });
     }
-    function ask(container,fileName,updated) {
+    function ask(container,fileName,updated,canReplace) {
         return new Promise(resolve=>{
             const group=document.createElement('div');
             group.className='upload-choices';
@@ -42,6 +42,7 @@
             label.textContent=prompt+' '+fileName;
             group.append(label);
             for(const [key,text] of [['keep','Păstrează ambele'],['replace','Înlocuiește'],['cancel','Anulează']]){
+                if(key==='replace' && !canReplace)continue;
                 const button=document.createElement('button');
                 button.type='button';
                 button.textContent=text;
@@ -77,7 +78,7 @@
             progress(0);
             const result=await send({userId,targetPath,fileName,fileContentBase64,choice,baseVersion},progress);
             if(result.success || !result.version || !['EXISTS','CONFLICT'].includes(result.code))return result;
-            choice=await choose(container,fileName,result.code==='CONFLICT');
+            choice=await choose(container,fileName,result.code==='CONFLICT',!result.version.startsWith('metadata-'));
             if(choice==='cancel')return {cancelled:true};
             baseVersion=choice==='replace'?result.version:undefined;
         }

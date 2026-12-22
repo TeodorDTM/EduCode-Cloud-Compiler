@@ -162,3 +162,39 @@ os.{method} = fail
         self.assertTrue(self.run_file("reap", target=self.home)["success"])
         self.assertFalse(own.exists())
         self.assertTrue(other.exists())
+
+    def test_partial_block_failure_unlinks_before_reply_and_failed_unlink_requests_reap(self):
+        for cleanup_error in (False, True):
+            with self.subTest(cleanup_error=cleanup_error):
+                original = os.unlink
+
+                def unlink(*args, **kwargs):
+                    if cleanup_error:
+                        raise OSError(5, "I/O")
+                    return original(*args, **kwargs)
+
+                inject = """
+original = publish
+def partial_write(fd, name, fill, before=None, data=None):
+    def interrupted(target):
+        target.write(data[:65536])
+        target.flush()
+        raise OSError(28, 'Space')
+    return original(fd, name, interrupted, before, data)
+publish = partial_write
+"""
+                with patch.object(os, "unlink", unlink):
+                    failure = self.run_file(data=b"x"*131072, choice="replace", baseVersion=self.version(), inject=inject)
+                self.assertEqual(failure["code"], "REAP_REQUIRED" if cleanup_error else "NO_SPACE")
+                if cleanup_error:
+                    self.assertTrue(self.run_file("reap", target=self.home)["success"])
+                self.intact()
+
+    def test_external_growth_conflicts_without_unbounded_read(self):
+        base = self.version()
+        with self.file.open("r+b") as output:
+            output.truncate(100 << 20)
+        result = self.run_file("write", baseVersion=base)
+        self.assertEqual(result["code"], "CONFLICT")
+        self.assertEqual(result["version"], self.run_file("inspect")["version"])
+        self.assertEqual(self.file.stat().st_size, 100 << 20)

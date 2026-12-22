@@ -29,7 +29,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         if(pending>=12) throw new SandboxError('BUSY');
         inFlight.set(student,pending+1);
     }
-    function health() {return {...scheduler.health(),cleanupBlocked:runtime.workers.blocked};}
+    function health() {return {...scheduler.health(),pendingPublications:journal?.pending().length??0,cleanupBlocked:runtime.workers.blocked};}
     function accept(socket) {
         const control=new AbortController();
         const {signal}=control;
@@ -70,12 +70,12 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             try {
                 // A verified exit permits immediate thaw. On cancellation, wait for
                 // confirmed removal so a late worker cannot publish after thaw.
-                if(completed && release) {await release();release=null;}
+                if(completed && release) {const thaw=release;release=null;await thaw();}
             } catch {reason='CLEANUP_FAILED';}
             try {
                 await result?.cleanup?.();
                 await release?.();
-                if(row && completed)await journal.end(row);
+                if(row && completed && reason!=='CLEANUP_FAILED')await journal.end(row);
             } catch {reason='CLEANUP_FAILED';}
             leave?.();
             if (counted) active--;
@@ -189,7 +189,9 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             plan=job(r,tier,artifact?.data.length);
             const {limits}=plan;
             timeout(120000);
-            ticket=scheduler.submit(student,limits,notify);
+            // All mutations share one slot per account. The existing global capacity
+            // and per-plan queue still apply, including while receiving an upload.
+            ticket=scheduler.submit(student,writes.has(operation)?{...limits,concurrent:1}:limits,notify);
             if(!await ticket.ready || done) return;
             timeout(12000);
             const worker=['terminal','install'].includes(operation)?null:limits;
@@ -266,8 +268,11 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             if (!plan.input && received!==plan.size) throw new SandboxError('INVALID_REQUEST');
             const status=await result.inspect();
             if (done) return;
-            completed=status.ExitCode===0 || status.ExitCode===1 || [70,71,72,73].includes(status.ExitCode);
+            // 75 is a handled refusal. Unexpected helper failures (including
+            // Python exit 1), termination or failed unlink leave the intent live.
+            completed=[0,70,71,72,73,75].includes(status.ExitCode);
             if (worker && status.ExitCode===74 && operation!=='run') throw new SandboxError();
+            if(mutation && !completed)throw new SandboxError('UNCERTAIN');
             if (limits.kind==='file' || operation==='build') {
                 const code={70:'FILE_LIMIT',71:'ENTRY_LIMIT',72:'PATH_LIMIT',73:'TIMEOUT'}[status.ExitCode];
                 if (code) throw new SandboxError(code);
@@ -337,8 +342,9 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
                 text+=data;
             }
             if((await worker.inspect()).ExitCode!==0 || JSON.parse(text).success!==true)throw new SandboxError();
-            await release();
+            const thaw=release;
             release=null;
+            await thaw();
             await journal.end(row);
             audit({event:'file_reap',student,result:'allow',timestamp:new Date().toISOString()});
         } finally {

@@ -1,5 +1,6 @@
 'use strict';
 const {SandboxError,runtime}=require('./containerRuntime');
+const {validVersion,metadataVersion}=require('../../shared/paths');
 const {MiB}=require('../../shared/protocol');
 
 // Aggregate into fixed blocks, even when each frame contains only one byte.
@@ -35,7 +36,7 @@ async function reply(stream,op) {
     if (data?.success!==true) {
         if (['EXISTS','CONFLICT','MISSING','NO_SPACE','INTERRUPTED','UNCERTAIN','INVALID_NAME','UNSAFE','BASE_REQUIRED'].includes(data?.code)) {
             const error=new SandboxError(data.code);
-            if (['EXISTS','CONFLICT'].includes(data.code) && require('../../shared/paths').validVersion(data.version))
+            if (['EXISTS','CONFLICT'].includes(data.code) && (validVersion(data.version) || metadataVersion(data.version)))
                 error.version=data.version;
             if (data.partial===true) error.partial=true;
             throw error;

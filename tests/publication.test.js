@@ -91,3 +91,59 @@ test('startup and periodic sweep go through the verified worker and retain faile
     assert.equal(f.workers.size,0);
     assert.deepEqual(audit.map(e=>e.result),['deny','allow']);
 });
+
+function transport(t) {
+    const {Duplex,PassThrough}=require('node:stream');
+    const f=fixture(),j=new Journal(journal(t)),rows=[];
+    const peer={uid:8,gid:9,pid:333};
+    const accept=require('../manager/server').createManager({runtime:f.runtime,identity:peer,credentials:()=>peer,
+        audit:row=>rows.push(row),journal:j,watchMs:25,streamMs:3000});
+    const client=require('../backend/services/containerRuntime').createClient(()=>{
+        const up=new PassThrough(),down=new PassThrough();
+        const channel=Duplex.from({readable:up,writable:down});
+        channel.on('error',()=>{});
+        accept(channel);
+        return Duplex.from({readable:down,writable:up});
+    });
+    let launched=0;
+    f.mocks.stream=()=>{
+        let header;
+        return new Duplex({read(){},write(data,enc,done) {
+            assert.equal(f.info.State.Paused,true);
+            if(!header){header=JSON.parse(data);launched++;return done();}
+            const record=j.pending()[0];
+            assert.equal(record.token,header.token);
+            const bytes=Buffer.from(JSON.stringify({success:true,version:'b'.repeat(64)}));
+            const h=Buffer.alloc(8);h[0]=1;h.writeUInt32BE(bytes.length,4);
+            this.push(Buffer.concat([h,bytes]));this.push(null);
+            done();
+        }});
+    };
+    return {...f,client,rows,j,launched:()=>launched};
+}
+for(const mode of ['disconnect','oversize','sandbox-restart'])test('no file helper input before exact body on '+mode,async t=>{
+    const f=transport(t);
+    const {stream}=await f.client.run(7,{op:'upload',path,size:2});
+    stream.resume();
+    stream.write(mode==='oversize'?'abc':'a');
+    if(mode==='disconnect')stream.destroy();
+    if(mode==='sandbox-restart')f.info.State.Pid++;
+    for(let i=0;i<100 && !f.rows.length;i++)await new Promise(r=>setTimeout(r,5));
+    assert.equal(f.rows[0].reason,{disconnect:'DISCONNECTED',oversize:'TOO_LARGE','sandbox-restart':'SANDBOX_RESTART'}[mode]);
+    assert.equal(f.launched(),0);
+    assert.equal(f.workers.size,0);
+    assert.equal(f.j.pending().length,0);
+});
+test('simultaneous writes pass through a single per-owner publication slot',async t=>{
+    const f=transport(t);
+    async function save(){
+        const {stream}=await f.client.run(7,write,'b');
+        const result=await require('../backend/services/capture').reply(stream,'write');
+        assert.equal(result.version,'b'.repeat(64));
+    }
+    await Promise.all([save(),save()]);
+    assert.equal(f.launched(),2);
+    assert.equal(f.j.pending().length,0);
+    assert.equal(f.count('pause'),2);
+    assert.equal(f.count('unpause'),2);
+});

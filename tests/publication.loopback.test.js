@@ -104,4 +104,13 @@ test('real HTTP and sessions, manager plans and isolated file script with a synt
         await post('fs/upload',{...upload,targetPath:path,fileName:'../escape'},first,400);
         assert.deepEqual(fs.readdirSync(temp+'/workspace/Test/folder'),['main.py']);
     });
+    await t.test('both save endpoints share a persistent per-student budget before dispatch',async()=>{
+        const before=calls;
+        for(let i=0;i<36;i++)await f.security.limit('save:1',36,60000);
+        for(const endpoint of ['save','fs/write']) {
+            const response=await post(endpoint,{filePath,baseVersion:'e'.repeat(64),content:'no'},second,429);
+            assert.equal(response.code,'RATE_LIMIT');
+        }
+        assert.equal(calls,before);
+    });
 });

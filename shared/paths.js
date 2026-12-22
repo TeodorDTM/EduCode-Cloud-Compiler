@@ -16,6 +16,10 @@ function validVersion(value) {
     return typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
 }
 
+function metadataVersion(value) {
+    return typeof value==='string' && /^metadata-[a-f0-9]{64}$/.test(value);
+}
+
 function validateFolderName(value) {
     if (typeof value !== 'string' || !value.trim() || value === '.' || value === '..' ||
         value.startsWith('.synq-part-') || !value.isWellFormed() || /[:*?"<>|]/.test(value) || /[/\\\x00-\x1f\x7f]/.test(value) || Buffer.byteLength(value, 'utf8') > 255) {
@@ -50,5 +54,5 @@ function mainFile(project, lang, projectPath) {
     return validateFilePath(`${directory}/main.${ext}`);
 }
 
-module.exports={validVersion,WORKSPACE_ROOT,CLOUD_ROOT,validateProjectDirectory,validateProjectName,
+module.exports={validVersion,metadataVersion,WORKSPACE_ROOT,CLOUD_ROOT,validateProjectDirectory,validateProjectName,
     validateFolderName,validateFilePath,mainFile};

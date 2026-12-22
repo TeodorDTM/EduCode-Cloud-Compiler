@@ -155,8 +155,11 @@ def publish(fd, name, fill, before=None, data=None):
         raise
     finally:
         if not moved:
-            os.unlink(tmp, dir_fd=fd)
-            os.fsync(fd)
+            try:
+                os.unlink(tmp, dir_fd=fd)
+                os.fsync(fd)
+            except OSError:
+                raise Limit("REAP_REQUIRED")
 
 
 def store(fd, name, data):
@@ -178,6 +181,8 @@ def store(fd, name, data):
             else:
                 raise Limit("EXISTS")
         else:
+            if before.st_size > limits["file"]:
+                return dict(code="CONFLICT" if overwrite else "EXISTS", version="metadata-" + version(b"", before))
             with regular(fd, name) as f:
                 disk, current = snapshot(fd, name, f)
             if not overwrite:
@@ -199,7 +204,7 @@ def reap(fd, depth):
         if meta.st_uid != os.geteuid() or stat.S_IMODE(meta.st_mode) != 0o600:
             raise Limit("UNSAFE")
         os.unlink(tmp, dir_fd=fd)
-        os.fsync(fd)
+    os.fsync(fd)
     if r.get("recursive") and depth > r["path"].count("/"):
         with os.scandir(fd) as entries:
             for entry in entries:
@@ -314,7 +319,7 @@ def workspace(path):
             if any(ord(c) < 32 and ord(c) not in (9, 10, 13) for c in text):
                 raise ValueError()
             return dict(content="\n".join(text.splitlines()[:14]))
-        if op == "inspect" and size > limits["file"]:
+        if op in ("inspect", "version") and size > limits["file"]:
             return dict(size=size, binary=True, version="metadata-" + version(b"", os.fstat(f.fileno())))
         data, token = snapshot(fd, name, f)
         if op == "version":
@@ -427,7 +432,7 @@ try:
     result = perform()
     print(json.dumps(dict(success="code" not in result, **result)))
     if "code" in result:
-        sys.exit(1)
+        sys.exit(75)
 except Exception as error:
     code = "DESTINATION"
     if isinstance(error, Limit):
@@ -437,7 +442,7 @@ except Exception as error:
     elif isinstance(error, OSError) and error.errno in (errno.EDQUOT, errno.ENOSPC):
         code = "NO_SPACE"
     print(json.dumps(dict(success=False, code=code, partial=partial)))
-    sys.exit({"FILE_LIMIT": 70, "ENTRY_LIMIT": 71, "PATH_LIMIT": 72, "TIMEOUT": 73}.get(code, 1))
+    sys.exit({"FILE_LIMIT": 70, "ENTRY_LIMIT": 71, "PATH_LIMIT": 72, "TIMEOUT": 73, "REAP_REQUIRED": 76}.get(code, 75))
 finally:
     for fd in reversed(fds):
         os.close(fd)

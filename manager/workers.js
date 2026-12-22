@@ -85,11 +85,16 @@ function createWorkers(docker,audit) {
         const paused=[];
         async function release() {
             let failed=false;
-            for(const [id,target] of paused.reverse()) {
+            for(const [id,target,pid,started] of paused.reverse()) {
                 try {
                     const info=await timed(800,target.inspect);
                     check(info.Id===id);
-                    if(info.State.Paused)await timed(1000,target.unpause);
+                    if(info.State.Paused) {
+                        check(info.State.Pid===pid && info.State.StartedAt===started);
+                        await timed(1000,target.unpause);
+                        const after=await timed(800,target.inspect);
+                        check(after.Id===id && after.State.Paused===false);
+                    }
                 } catch(e) {if(id===p.container || e.statusCode!==404) failed=true;}
             }
             if(failed) {
@@ -109,7 +114,7 @@ function createWorkers(docker,audit) {
                     (personal?before.State.Pid===p.pid && before.State.StartedAt===p.started:
                         before.Config.Labels['educode.parent']===p.container) &&
                     before.State.Running===true && before.State.Paused===false);
-                paused.push([id,target]);
+                paused.push([id,target,before.State.Pid,before.State.StartedAt]);
                 await timed(1200,target.pause);
                 const after=await timed(800,target.inspect);
                 check(after.Id===id && after.State.Pid===before.State.Pid && after.State.StartedAt===before.State.StartedAt &&
