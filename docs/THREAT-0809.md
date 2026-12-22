@@ -10,6 +10,12 @@ Extinde [03](THREAT-03.md), [04](THREAT-04.md) și [07](THREAT-07.md). Pilotul r
 | Mediu | La Stop în timpul pregătirii sau după deconectare, o operație asincronă putea continua și lansa ulterior programul. | Anulare pe durata cererii, inclusiv în coadă și la verificare. Stop se aplică exclusiv cererii de pe același socket. Test separat pentru reconectare și expirarea sesiunii. |
 | Ridicat, rezidual | Un worker nou partajează home cu terminalul. O ștergere administrativă sau un backup în paralel ar putea întâlni un scriitor. | Verificare a workerilor înainte de ștergerea unui cont numeric. Oprește webul, golește operațiile și confirmă lipsa workerilor înainte de mentenanță, inclusiv recuperare și schimbări de plan. |
 
+## Cazuri reproduse cu Docker simulat
+
+- **Ridicat.** După anulare, o creare confirmată târziu putea lăsa un worker rezervat. O reconciliere eșuată putea permite noi porniri. Testele cer eliminarea resursei și blocarea pornirilor la eșec.
+- **Mediu.** Un descendent putea păstra stdout deschis după ieșirea părintelui. Managerul verifică independent starea exec și identitatea. Rămâne de măsurat întârzierea cu care Docker raportează ieșirea.
+- **Mediu.** Un transfer întrerupt putea rămâne în așteptare după închiderea conexiunii. Testele pentru cititor lent și upload întrerupt cer eliberarea fluxului și a ascultătorilor.
+
 ## Riscuri reziduale
 
 - Un manager indisponibil nu poate solicita oprirea. Un daemon blocat poate păstra resurse după termen. Refuzul curățării blochează operațiile noi în workeri. Verifică jurnalul și procesele, apoi repornește managerul după remediere. Orice worker rămas, dovadă ambiguă sau depășire a bugetului în laborator blochează promovarea.
