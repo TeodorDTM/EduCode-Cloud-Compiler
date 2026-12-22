@@ -1,0 +1,146 @@
+"""Destructive fault injection exclusively for the empty, dedicated lab."""
+from pathlib import Path
+import os
+import pwd
+import re
+import secrets
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lab_preflight
+import manager_lab as lab
+from operations import expire, require, stopped_web
+
+
+def main():
+    require(sys.argv[1:] == ["--apply"] and os.geteuid() == 0)
+    stopped_web()
+    lab_preflight.verify()
+    ops = lab_preflight.host.ops
+    require(ops.plans()["free"].home_bytes == 256 << 20)
+    require(shutil.disk_usage(ops.ROOT).free >= 2 << 30)
+    backing = Path(os.environ["EDUCODE_LOOP_FILE"])
+    if backing.exists():
+        require(shutil.disk_usage(backing.parent).free >= 2 << 30)
+    web = pwd.getpwnam("educode-web")
+    helper = lab.BASE / "infra/verify/publication.js"
+    m = helper.lstat()
+    require(web.pw_uid > 0 and web.pw_gid > 0 and m.st_uid == 0 and stat.S_ISREG(m.st_mode)
+            and not m.st_mode & 0o022 and helper.resolve() == helper)
+    sid = "9" + str(secrets.randbelow(10**30)).zfill(30)
+    student = ops.Student(sid)
+    intents = ops.ROOT / "manager-intents"
+    require(not any(intents.iterdir()) and student.data is None and not student.base.exists()
+            and not ops.lookup("container", student.name) and not ops.lookup("network", student.network)
+            and not ops.lookup("container", "eccc-user-" + sid))
+
+    def inventory(expected):
+        stopped_web()
+        require({p.name for p in ops.STUDENTS.iterdir() if p.name != ".next"} == expected)
+        ids = ops.docker("ps", "-aq", "--no-trunc", "--filter", "label=educode.managed=true").splitlines()
+        require(set(ids) == ({ops.Student(sid).data["container"]} if expected else set()))
+
+    def workers():
+        return ops.docker("ps", "-aq", "--no-trunc", "--filter", "label=educode.worker=v1").splitlines()
+
+    def empty():
+        for _ in range(24):
+            if not workers():
+                return
+            time.sleep(.5)
+        raise ValueError()
+
+    def client(action, timeout=60):
+        require(re.fullmatch(r"9[0-9]{30}", sid))
+        args = ["/usr/bin/node", str(helper), action, sid]
+        opts = dict(user=web.pw_uid, group=web.pw_gid, extra_groups=[], env={"PATH": "/usr/bin:/bin"},
+                    cwd=lab.BASE, stdin=subprocess.DEVNULL)
+        if action == "stall":
+            return subprocess.Popen(args, stdout=subprocess.PIPE, **opts)
+        subprocess.run(args, check=True, timeout=timeout, **opts)
+
+    def verify_directory():
+        empty()
+        # Read names only, through pinned directories, independently of Explorer filtering.
+        flags = os.O_DIRECTORY | os.O_NOFOLLOW
+        home = os.open(student.home, flags)
+        try:
+            workspace = os.open("workspace", flags, dir_fd=home)
+            try:
+                with os.scandir(workspace) as entries:
+                    for n, entry in enumerate(entries):
+                        require(n < 64 and not entry.name.startswith(".synq-part-"))
+            finally:
+                os.close(workspace)
+        finally:
+            os.close(home)
+        require(not any(intents.iterdir()))
+
+    inventory(set())
+    empty()
+    print("Cont sintetic temporar", sid, flush=True)
+    try:
+        client("prepare")
+        inventory({sid})
+        require(ops.Student(sid).measure()["home"]["limit_bytes"] == 256 << 20)
+        for mode in ("manager", "sandbox"):
+            with client("stall") as child:
+                try:
+                    require(select.select([child.stdout], [], [], 40)[0] and child.stdout.read(1) == b"R")
+                    inventory({sid})
+                    live = ops.Student(sid).owned("container")
+                    require(live["State"]["Running"] and live["HostConfig"]["Runtime"] == "runsc")
+                    jobs = workers()
+                    require(len(jobs) == 1 and jobs == ops.docker("ps", "-q", "--no-trunc", "--filter",
+                            "label=educode.student=" + sid, "--filter", "label=educode.kind=file").splitlines())
+                    if mode == "manager":
+                        subprocess.run(["systemctl", "kill", "--kill-whom=main", "--signal=KILL",
+                                        "educode-manager.service"], check=True, timeout=8)
+                    else:
+                        require(re.fullmatch("[0-9a-f]{64}", live["Id"]))
+                        ops.docker("kill", "--signal=KILL", live["Id"])
+                    require(child.wait(timeout=20) == 0)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+            empty()
+            client("check")
+            verify_directory()
+            print("PASS", mode, flush=True)
+        for mode in ("race", "quota"):
+            inventory({sid})
+            client(mode, 300)
+            verify_directory()
+            print("PASS", mode, flush=True)
+    finally:
+        signal.alarm(100)
+        for i in range(3):
+            try:
+                if ops.Student(sid).data is not None:
+                    client("remove", 20)
+                break
+            except subprocess.SubprocessError:
+                if i == 2:
+                    raise
+                time.sleep(2)
+        require(not student.base.exists() and not ops.lookup("container", student.name)
+                and not ops.lookup("network", student.network) and not any(intents.iterdir()))
+        empty()
+        print("PASS curățare", flush=True)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGALRM, expire)
+    signal.signal(signal.SIGTERM, expire)
+    signal.alarm(900)
+    try:
+        main()
+        print("PASS 10+11")
+    except Exception as error:
+        sys.exit(f"FAIL 10+11 · {type(error).__name__}. Verifică jurnalul și curățarea contului sintetic.")
