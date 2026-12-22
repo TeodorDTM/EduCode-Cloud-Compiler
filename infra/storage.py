@@ -309,10 +309,11 @@ def service_paths():
     require(config.get("data-root") == str(ROOT/"docker") and config.get("storage-driver") == "overlay2"
             and config["features"].get("containerd-snapshotter") is False
             and not config.get("live-restore", False))
-    for name in ("students", "private", "web", "containerd", "docker", "runtime-tmp", "backups", "recovery"):
+    for name in ("students", "private", "web", "containerd", "docker", "runtime-tmp", "backups", "recovery", "manager-intents"):
         path = ROOT / name
         info = path.lstat()
-        owner = pwd.getpwnam("educode-web").pw_uid if name == "web" else 0
+        service = {"web": "educode-web", "manager-intents": "educode-manager"}.get(name)
+        owner = pwd.getpwnam(service).pw_uid if service else 0
         require(stat.S_ISDIR(info.st_mode) and info.st_uid == owner and path.resolve(strict=True) == path
                 and not info.st_mode & (0o022 if name == "docker" else 0o077)
                 and block(path) == block(ROOT))

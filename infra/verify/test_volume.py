@@ -19,6 +19,31 @@ class Volume(unittest.TestCase):
         self.query = self.enterContext(patch.object(v.s, "query"))
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "unused"
 
+    def test_manager_intents_owned_by_private_manager_uid_and_checked_on_volume(self):
+        from types import SimpleNamespace
+        import json
+        root=self.path.parent
+        owners={"web": 4001, "manager-intents": 4002}
+        accounts={"educode-web": 4001, "educode-manager": 4002}
+        config=json.dumps({"data-root":str(root/"docker"), "storage-driver":"overlay2",
+                           "features":{"containerd-snapshotter":False}})
+        actual=Path.lstat
+        def meta(path):
+            info=actual(path)
+            return SimpleNamespace(st_mode=info.st_mode, st_dev=info.st_dev, st_uid=owners.get(path.name,0))
+        with patch.object(v.s,"ROOT",root), patch.object(v,"trusted"), patch.object(v.os,"chown") as chown, \
+                patch.object(v.pwd,"getpwnam",side_effect=lambda n:SimpleNamespace(pw_uid=accounts[n],pw_gid=accounts[n])), \
+                patch.object(Path,"lstat",meta), patch.object(Path,"read_text",return_value=config), \
+                patch.object(v.s,"block",return_value="encrypted"):
+            v.layout()
+            chown.assert_any_call(root/"manager-intents",4002,4002)
+            v.s.service_paths()
+            owners["manager-intents"]=4001
+            with self.assertRaises(ValueError):
+                v.s.service_paths()
+            with self.assertRaises(ValueError):
+                v.layout()
+
     def test_simulation_no_privileges_or_state(self):
         with patch.object(v, "locked", side_effect=AssertionError), redirect_stdout(StringIO()):
             for op in ("create", "open", "close", "grow", "migrate"):

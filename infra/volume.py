@@ -143,15 +143,16 @@ def layout():
     root = s.ROOT
     trusted(root)
     root.chmod(0o711)
-    for name in ("students", "private", "docker", "containerd", "backups", "recovery", "runtime-tmp", "web"):
+    for name in ("students", "private", "docker", "containerd", "backups", "recovery", "runtime-tmp", "web", "manager-intents"):
         path = root / name
+        service = {"web": "educode-web", "manager-intents": "educode-manager"}.get(name)
         if not os.path.lexists(path):
             path.mkdir(mode=0o700)
-            if name == "web":
-                account = pwd.getpwnam("educode-web")
+            if service:
+                account = pwd.getpwnam(service)
                 os.chown(path, account.pw_uid, account.pw_gid)
         meta = path.lstat()
-        uid = pwd.getpwnam("educode-web").pw_uid if name == "web" else 0
+        uid = pwd.getpwnam(service).pw_uid if service else 0
         require(stat.S_ISDIR(meta.st_mode) and meta.st_uid == uid and meta.st_dev == root.stat().st_dev
                 and not meta.st_mode & (0o022 if name == "docker" else 0o077))
 
