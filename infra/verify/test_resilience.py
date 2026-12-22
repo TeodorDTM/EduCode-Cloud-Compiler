@@ -1,5 +1,5 @@
 """Authenticated local sets with one faulty home and a healthy neighbour."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
@@ -127,6 +127,37 @@ class Sets(unittest.TestCase):
             (self.vault/"last-coverage").write_text(json.dumps(record))
             with self.assertRaises(ValueError):
                 b.s.coverage(self.vault, name)
+
+    def test_partial_sets_never_count_towards_complete_retention(self):
+        first = b.snapshot(self.root, self.key)
+        previous = b.snapshot(self.root, self.key)
+        (self.bad/"large").write_bytes(b"abc")
+        partial = self.publish("size", size=2)
+        current = b.snapshot(self.root, self.key)
+        self.assertEqual(b.s.coverage(self.vault, current), dict(backup_status="complete", failed_homes={}))
+        with patch.object(b, "secret", return_value=self.key), patch.object(b,"trusted"), \
+                patch.object(b,"confirm") as confirm:
+            b.prune(self.root, 3)
+            confirm.assert_not_called()
+            b.prune(self.root, 2)
+            confirm.assert_called_once_with("PRUNE 1 KEEP 3")
+        self.assertFalse((self.vault/first).exists())
+        self.assertTrue(all((self.vault/name).is_dir() for name in (previous, partial, current)))
+
+    def test_export_preserves_authenticated_partial_coverage(self):
+        (self.bad/"large").write_bytes(b"abc")
+        name = self.publish("size", size=2)
+        header = self.vault / ("header-"+b.now()+".gpg")
+        b.crypt(self.root, self.key, self.good/"paper", header)
+        outside = self.root/"outside"
+        outside.mkdir()
+        with redirect_stderr(StringIO()) as log:
+            dest = b.export_set(self.root, outside, self.key)
+        self.assertIn("Export incomplet", log.getvalue())
+        self.assertNotIn("last-coverage", os.listdir(dest))
+        with tempfile.TemporaryDirectory(dir=self.root) as scratch:
+            data = b.read_index(dest/name, Path(scratch), self.key)
+        self.assertEqual(data["failed_homes"], {"7":"size"})
 
     def test_manifest_rejects_contradictory_outcomes(self):
         name = b.now()

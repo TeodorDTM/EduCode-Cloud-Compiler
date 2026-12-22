@@ -399,8 +399,27 @@ def prune(root,keep):
         return
     require(s.last_success(vault) == sets[-1].name)
     require(s.coverage(vault, sets[-1].name)["backup_status"] == "complete")
-    confirm(f"PRUNE {len(sets)-keep} KEEP {keep}")
-    for directory in sets[:-keep]:
+    # A run of partial sets followed by one complete set must not displace
+    # older complete recovery points. Never infer earlier coverage from dates.
+    key = secret()
+    complete = 0
+    for cutoff in range(len(sets)-1, -1, -1):
+        directory = sets[cutoff]
+        trusted(directory)
+        with tempfile.TemporaryDirectory(dir=vault) as scratch:
+            data = read_index(directory, Path(scratch), key)
+        if data.get("failed_homes"):
+            require(directory != sets[-1])
+            continue
+        for item in data["entries"].values():
+            s.private_file(directory / item["file"])
+        complete += 1
+        if complete == keep:
+            break
+    if not cutoff:
+        return
+    confirm(f"PRUNE {cutoff} KEEP {len(sets)-cutoff}")
+    for directory in sets[:cutoff]:
         trusted(directory)
         files = list(inventory(directory))
         for path in files:
