@@ -75,6 +75,16 @@ class IsolationLab(unittest.TestCase):
     def test_live_flags_and_unknown_platform(self):
         good = ["runsc", "--platform=systrap", *lab.PROFILE, "boot"]
         self.assertEqual(lab.check_flags(FLAGS, good), "systrap")
+        description = ("ENXIO (default and more secure); other policies. "
+                       "Values: emulated-only|prefer-emulated|passthrough, default: ")
+        def device_docs(value):
+            return FLAGS.replace("device (default emulated-only)", description + value)
+
+        self.assertEqual(lab.check_flags(device_docs("emulated-only"), good), "systrap")
+        for value in ("", "passthrough", "prefer-emulated", "emulated-only_extra",
+                      "emulated-only, default: passthrough"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                lab.check_flags(device_docs(value), good)
         for arg in ("--host-uds=all", "--host-fifo=open", "--directfs=true", "--network=host",
                     "--allow-flag-override", "--profile=true", "--character-device-policy=passthrough"):
             with self.subTest(arg=arg), self.assertRaises(ValueError):

@@ -8,6 +8,7 @@ import subprocess
 import time
 
 import checks
+from guest_profile import DEVICE_LABELS
 import sandbox_host as host
 from storage import require
 
@@ -83,15 +84,47 @@ def bounded(args, timeout=12, maximum=4096):
                 proc.kill()
 
 
+REASONS = {
+    "missing": "intrare absentă", "denied": "acces refuzat", "io": "eroare de citire",
+    "format": "format neconfirmat", "mismatch": "valoare diferită",
+    "required_missing": "lipsește o intrare obligatorie în /dev",
+    "unexpected_entry": "intrare neaprobată în /dev",
+}
+
+
+def diagnostic(key, code):
+    require(type(code) is str)
+    if key == "devices" and code.startswith("dev:"):
+        names = code[4:].split(",")
+        require(names == sorted(set(names)) and set(names) <= DEVICE_LABELS | {"unknown"})
+        return "intrări neaprobate în /dev: " + ", ".join(
+            "alte intrări necunoscute" if n == "unknown" else n for n in names)
+    if key.startswith("ns_") and code in ("self_missing", "init_missing"):
+        return "legătură absentă la " + ("procesul curent" if code == "self_missing" else "PID 1")
+    if key == "pids" and re.fullmatch("pids_v[12]_(max|below|above)", code):
+        _, version, category = code.split("_")
+        return "cgroup " + version + " · " + {"max": "max", "below": "sub 256", "above": "peste 256"}[category]
+    require(code in REASONS)
+    return REASONS[code]
+
+
 def render(raw):
+    reasons = {}
     try:
         results = json.loads(raw, object_pairs_hook=unique)
+        if type(results) is dict and results.keys() == {"results", "reasons"}:
+            reasons, results = results["reasons"], results["results"]
+            require(type(reasons) is dict and reasons and type(results) is dict
+                    and reasons.keys() == {k for k, v in results.items() if v is False})
+            reasons = {k: diagnostic(k, v) for k, v in reasons.items()}
         require(type(results) is dict and results.keys() == ITEMS.keys()
                 and all(type(value) is bool for value in results.values()))
     except (ValueError, RecursionError):
+        reasons = {}
         results = dict.fromkeys(ITEMS, False)
     for key, expectation in ITEMS.items():
-        print("PASS" if results[key] else "FAIL", key, "·", expectation, flush=True)
+        detail = " · " + reasons[key] if key in reasons else ""
+        print("PASS" if results[key] else "FAIL", key, "·", expectation + detail, flush=True)
     require(all(results.values()))
 
 
@@ -109,14 +142,18 @@ def observe(lab):
         hostname = cid[:12]
         require(info["Config"]["Hostname"] == hostname and hostname != os.uname().nodename
                 and not os.uname().release.endswith("-gvisor"))
-        script = (HERE / "guest_profile.py").read_text() + "\nimport sys\nprint(json.dumps(observe(*sys.argv[1:])))"
+        script = (HERE / "guest_profile.py").read_text() + "\nimport sys\nprint(json.dumps(report(*sys.argv[1:])))"
         raw = bounded([*checks.DOCKER, "exec", cid, "sudo", "-n", "/usr/bin/python3", "-ISB",
                        "-c", script, hostname, peer["id"]])
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         raw = ""
-    render(raw)
-    verified(row)
-    verified(peer)
+    try:
+        render(raw)
+    finally:
+        # Compare host evidence even when a guest observation fails.
+        verified(row)
+        verified(peer)
+        print("Gazdă după observe · ambele medii reverificate", flush=True)
 
 
 def nofile(lab):

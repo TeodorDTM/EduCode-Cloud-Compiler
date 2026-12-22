@@ -100,8 +100,14 @@ def check_flags(help_text, args):
     for name, safe in (("host-uds", "none"), ("host-fifo", "none"),
                        ("character-device-policy", "emulated-only"), ("device-cgroup", "enforce")):
         if name in sections:
-            defaults = re.findall(r'\bdefault[:= ]+["\x27]?([a-z-]+)', sections[name])
-            require(defaults and set(defaults) == {safe})
+            section = sections[name]
+            if name == "character-device-policy":
+                # runsc release-20261207.4 describes ENXIO in prose before
+                # declaring the actual default. Still require an explicit value.
+                section = section.replace("ENXIO (default and more secure)", "ENXIO")
+            defaults = re.findall(r"""\bdefault[:= ]+["']?([a-z-]+)["']?(?=[\s),]|$)""", section)
+            require(defaults and set(defaults) == {safe}
+                    and len(defaults) == len(re.findall(r"\bdefault\b", section)))
         if name in values:
             require(values[name] == [safe])
     for name in ("profile", "debug", "allow-flag-override", "ignore-cgroups",

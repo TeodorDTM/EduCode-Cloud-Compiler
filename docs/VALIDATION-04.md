@@ -126,7 +126,7 @@ sudo ./infra/verify/isolation-04.sh preflight --apply
 
 ### Așteptări în invitat
 
-[Scriptul de observație](../infra/verify/guest_profile.py) rulează numai în mediul sintetic nou. [Controlerul](../infra/verify/containment.py) cere ID sintetic, stocare și dovadă live Sentry. Acceptă numai un dicționar cu întregul set de valori booleene. Orice ieșire invalidă produce FAIL pe toate rândurile. Un câmp inaccesibil sau diferit produce FAIL la controlul lui. Consemnează separat lipsa vizibilității și discordanțele confirmate pe gazdă. Nu deduce din ele o evadare.
+[Scriptul de observație](../infra/verify/guest_profile.py) rulează numai în mediul sintetic nou. [Controlerul](../infra/verify/containment.py) cere ID sintetic, stocare și dovadă live Sentry. Cere toate cele 30 de verdicte booleene. La eșec, raportul poate include și câte un cod fix pentru fiecare control respins. Controlerul afișează doar mesaje prestabilite. Un cod necunoscut sau fără un eșec corespunzător invalidează întregul raport. Aceste mesaje descriu perspectiva invitatului și nu pot transforma un refuz în succes. Orice ieșire invalidă produce FAIL pe toate rândurile. Un câmp inaccesibil sau diferit produce FAIL la controlul lui. Consemnează separat lipsa vizibilității și discordanțele confirmate pe gazdă. Nu deduce din ele o evadare.
 
 | Câmpuri | Profil cerut |
 |---|---|

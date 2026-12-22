@@ -59,14 +59,71 @@ class Containment(unittest.TestCase):
                 patch.object(guest, "absent", side_effect=lambda path: path not in values), \
                 patch.object(guest.resource, "getrlimit", return_value=(1024,1024)):
             self.assertEqual(guest.observe("synthetic", OTHER["id"]), dict.fromkeys(c.ITEMS, True))
-            values[guest.CG+"memory.max"] = "max"
+            # Reproduce the four Kubuntu findings independently of other drift.
+            devices.extend(["char", "net", "fuse"])
             del values[guest.CG+"pids.max"]
+            original_link = system.readlink.side_effect
+            values[guest.CG+"pids/pids.max"] = "max"
+            del values[guest.CG+"memory.swap.max"]
+
+            def guest_ns(path):
+                if path == "/proc/self/ns/cgroup":
+                    raise FileNotFoundError()
+                return path.split("/")[-1]+":[123]"
+
+            system.readlink.side_effect = guest_ns
+            observed = guest.report("synthetic", OTHER["id"])
+            self.assertEqual(sum(observed["results"].values()), 26)
+            for key, reason in {"devices": "dev:char,fuse,net", "swap": "missing",
+                                "pids": "pids_v1_max", "ns_cgroup": "self_missing"}.items():
+                self.assertFalse(observed["results"][key])
+                self.assertEqual(observed["reasons"][key], reason)
+            with self.assertRaises(ValueError):
+                c.render(json.dumps(observed))
+            self.assertIn("intrări neaprobate în /dev: char, fuse, net", self.log.getvalue())
+            del devices[-3:]
+            del values[guest.CG+"pids/pids.max"]
+            values[guest.CG+"memory.swap.max"] = "0"
+            system.readlink.side_effect = original_link
+
+            values[guest.CG+"memory.max"] = "max"
             values["/proc/self/status"] = status.replace("a80425fb", "ffffffff").replace("Seccomp: 2", "Seccomp: 0")
             for path in ("/run/docker.sock","/home/student/peer","/srv/educode"):
                 values[path] = "present"
             devices.append("other")
             system.uname.return_value.release = "6.1-host"
-            result = guest.observe("wrong", OTHER["id"])
+            report = guest.report("wrong", OTHER["id"])
+            result = report["results"]
+            self.assertEqual(report["reasons"]["devices"], "dev:unknown")
+            devices.extend(["char", "net", "fuse"])
+            mixed = guest.report("wrong", OTHER["id"])
+            self.assertEqual(mixed["reasons"]["devices"], "dev:char,fuse,net,unknown")
+            self.assertFalse(mixed["results"]["devices"])
+            with self.assertRaises(ValueError):
+                c.render(json.dumps(mixed))
+            self.assertIn("char, fuse, net, alte intrări necunoscute", self.log.getvalue())
+            self.assertNotIn("other", self.log.getvalue())
+            del devices[-3:]
+            self.assertEqual(report["reasons"]["pids"], "missing")
+            self.assertEqual(report["reasons"]["memory"], "mismatch")
+            with self.assertRaises(ValueError):
+                c.render(json.dumps(report))
+            self.assertIn("FAIL pids · 256 procese · intrare absentă", self.log.getvalue())
+            self.assertIn("PASS swap", self.log.getvalue())
+            devices[-1] = "net"
+            for value, expected in (("max","max"), ("300","above"), ("42","below")):
+                values[guest.CG+"pids/pids.max"] = value
+                detail = guest.report("wrong", OTHER["id"])["reasons"]
+                self.assertEqual(detail["pids"], "pids_v1_"+expected)
+                self.assertEqual(detail["devices"], "dev:net")
+                self.assertIn("v1", c.diagnostic("pids", detail["pids"]))
+                self.assertIn("net", c.diagnostic("devices", detail["devices"]))
+            devices.remove("null")
+            system.readlink.side_effect = FileNotFoundError()
+            self.assertEqual(guest.report("wrong", OTHER["id"])["reasons"]["ns_cgroup"], "self_missing")
+            system.readlink.side_effect = PermissionError("private")
+            self.assertEqual(guest.report("wrong", OTHER["id"])["reasons"]["devices"], "required_missing")
+            self.assertEqual(guest.report("wrong", OTHER["id"])["reasons"]["ns_cgroup"], "denied")
             self.assertEqual({name for name, value in result.items() if not value},
                              {"effective","bounding","seccomp","memory","pids","devices","kernel",
                               "hostname","sockets","host_paths","peer"})
@@ -85,7 +142,14 @@ class Containment(unittest.TestCase):
 
     def test_only_exact_boolean_reports_are_trusted(self):
         raw = json.dumps(dict.fromkeys(c.ITEMS, True))
-        for bad in ["private", "{}", raw.replace("true", "1", 1), '{"root":true,'+raw[1:],
+        for key, code in (("devices", "dev:private"), ("devices", "dev:net,net"), ("swap", "pids_v1_max")):
+            with self.assertRaises(ValueError):
+                c.diagnostic(key, code)
+        failure = dict.fromkeys(c.ITEMS, True)
+        failure["swap"] = False
+        invalid = [json.dumps({"results": failure, "reasons": reasons})
+                   for reasons in ({"swap": "private"}, {"pids": "missing"}, {}, {"swap": []})]
+        for bad in [*invalid, "private", "{}", raw.replace("true", "1", 1), '{"root":true,'+raw[1:],
                     raw.replace("true", "false", 1), raw[:-1]+',"private":true}']:
             self.log.seek(0)
             self.log.truncate()
@@ -93,6 +157,8 @@ class Containment(unittest.TestCase):
                 c.render(bad)
             self.assertEqual(len(self.log.getvalue().splitlines()), len(c.ITEMS))
             self.assertIn("FAIL", self.log.getvalue())
+            if bad in invalid:
+                self.assertNotIn("PASS", self.log.getvalue())
             self.assertNotIn("private", self.log.getvalue())
 
     def test_bounded_subprocess(self):
@@ -130,6 +196,12 @@ class Containment(unittest.TestCase):
                                          "/usr/bin/python3","-ISB","-c"])
             compile(args[10], "<guest>", "exec")
             self.assertEqual(self.log.getvalue().count("PASS"), len(c.ITEMS))
+            lab.create.side_effect = [ROW, OTHER]
+            command.return_value = json.dumps(dict.fromkeys(c.ITEMS, False))
+            with patch.object(c, "verified", side_effect=lambda row: row["container_id"]) as verify:
+                with self.assertRaises(ValueError):
+                    c.observe(lab)
+                self.assertEqual(verify.call_args_list[-2:], [call(ROW), call(OTHER)])
 
     def test_nofile_requires_exact_result_and_both_peers(self):
         lab = Mock()

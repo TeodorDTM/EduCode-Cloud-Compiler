@@ -57,19 +57,47 @@ def mount_profile(rows):
             and points.get("/proc") == "proc" and points.get("/sys") == "sysfs")
 
 
+class EvidenceError(ValueError):
+    """Fixed diagnostic only. Never include a path or a guest value."""
+
+
+# Only classify fixed names, never send unknown names to the host.
+DEVICE_LABELS = {"char", "block", "net", "fuse", "tun", "shmfs", "kmsg", "log",
+                 "ptp0", "rtc", "rtc0", "tty0", "ttyS0", "vhost-net", "gpu", "dri",
+                 "hugepages", "mqueuefs"}
+
+
 def devices():
     names = set(os.listdir("/dev"))
     allowed = {"null","zero","random","urandom","full","tty","ptmx","pts","fd","stdin","stdout",
                "stderr","shm","mqueue","core","console"}
-    return ({"null","zero","random","urandom","pts"} <= names <= allowed
-            and all(stat.S_ISCHR(os.stat("/dev/"+name).st_mode)
-                    for name in ("null","zero","random","urandom")))
+    if not {"null","zero","random","urandom","pts"} <= names:
+        raise EvidenceError("required_missing")
+    extra = names - allowed
+    if extra:
+        # Diagnostic categories only. None of these entries is approved.
+        labels = extra & DEVICE_LABELS
+        if extra - DEVICE_LABELS:
+            labels.add("unknown")
+        raise EvidenceError("dev:" + ",".join(sorted(labels)))
+    return all(stat.S_ISCHR(os.stat("/dev/"+name).st_mode)
+               for name in ("null","zero","random","urandom"))
 
 
 def namespace(name):
-    value = os.readlink("/proc/self/ns/" + name)
-    return (bool(re.fullmatch(name+r":\[[1-9][0-9]*\]", value))
-            and value == os.readlink("/proc/1/ns/" + name))
+    try:
+        value = os.readlink("/proc/self/ns/" + name)
+    except FileNotFoundError:
+        raise EvidenceError("self_missing") from None
+    if not re.fullmatch(name+r":\[[1-9][0-9]*\]", value):
+        raise EvidenceError("format")
+    try:
+        init = os.readlink("/proc/1/ns/" + name)
+    except FileNotFoundError:
+        raise EvidenceError("init_missing") from None
+    if not re.fullmatch(name+r":\[[1-9][0-9]*\]", init):
+        raise EvidenceError("format")
+    return value == init
 
 
 def field(name):
@@ -89,7 +117,21 @@ def limit(v2, v1, expected):
     return read(CG + (v1 if absent(CG+v2) else v2)) == expected
 
 
-def observe(hostname, peer):
+def pid_limit():
+    version = "v1" if absent(CG+"pids.max") else "v2"
+    value = read(CG+("pids/pids.max" if version == "v1" else "pids.max"))
+    if value == "256":
+        return True
+    if value == "max":
+        category = "max"
+    elif re.fullmatch(r"0|[1-9][0-9]{0,19}", value):
+        category = "below" if int(value) < 256 else "above"
+    else:
+        raise EvidenceError("format")
+    raise EvidenceError("pids_" + version + "_" + category)
+
+
+def observe(hostname, peer, reasons=None):
     functions = {
         "root": lambda: os.getuid() == os.geteuid() == 0,
         "effective": lambda: int(field("CapEff"), 16) in CAPS,
@@ -114,7 +156,7 @@ def observe(hostname, peer):
         "memory": lambda: limit("memory.max", "memory/memory.limit_in_bytes", "536870912"),
         "swap": lambda: (read(CG+"memory.swap.max") == "0" if not absent(CG+"memory.swap.max")
                          else read(CG+"memory/memory.memsw.limit_in_bytes") == "536870912"),
-        "pids": lambda: limit("pids.max", "pids/pids.max", "256"),
+        "pids": pid_limit,
         "cpu": lambda: (read(CG+"cpu.max").split() == ["50000","100000"] if not absent(CG+"cpu.max")
                         else read(CG+"cpu/cpu.cfs_quota_us") == "50000"
                         and read(CG+"cpu/cpu.cfs_period_us") == "100000"),
@@ -131,6 +173,26 @@ def observe(hostname, peer):
     for item, check in functions.items():
         try:
             results[item] = check() is True
-        except (OSError, ValueError, IndexError, AttributeError):
-            results[item] = False
+            if results[item]:
+                continue
+            reason = "mismatch"
+        except EvidenceError as exc:
+            reason = str(exc)
+        except FileNotFoundError:
+            reason = "missing"
+        except PermissionError:
+            reason = "denied"
+        except OSError:
+            reason = "io"
+        except (ValueError, IndexError, AttributeError):
+            reason = "format"
+        results[item] = False
+        if reasons is not None:
+            reasons[item] = reason
     return results
+
+
+def report(hostname, peer):
+    reasons = {}
+    results = observe(hostname, peer, reasons)
+    return {"results": results, "reasons": reasons} if reasons else results
