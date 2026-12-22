@@ -2,6 +2,8 @@
 import base64
 import codecs
 import ctypes
+import errno
+import hashlib
 import json
 import os
 import stat
@@ -17,6 +19,7 @@ budget = limits["bytes"]
 partial = False
 D = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 fds = []
+PREFIX = ".synq-part-"
 
 
 class Limit(Exception):
@@ -41,6 +44,7 @@ def directory(path, create=False):
         if create:
             try:
                 os.mkdir(part, 0o700, dir_fd=fd)
+                os.fsync(fd)
             except FileExistsError:
                 pass
         fd = os.open(part, D, dir_fd=fd)
@@ -55,16 +59,161 @@ def parent(path):
     return directory(base), name
 
 
-def regular(fd, name, flags):
-    target = os.open(name, flags | os.O_NONBLOCK | os.O_NOFOLLOW, 0o600, dir_fd=fd)
-    if not stat.S_ISREG(os.fstat(target).st_mode):
-        os.close(target)
+def component(name):
+    if (not name.strip() or name in (".", "..") or name.startswith(PREFIX)
+            or any(c in '/\\:*?"<>|' or ord(c) < 32 or ord(c) == 127 for c in name)
+            or len(name.encode()) > 255):
+        raise Limit("INVALID_NAME")
+    return name
+
+
+def info_at(fd, name):
+    try:
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise Limit("UNSAFE")
+    return info
+
+
+def regular(fd, name):
+    # Pin without opening a device or FIFO, as in recovery_tree.py.
+    pin = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=fd)
+    try:
+        info = os.fstat(pin)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise Limit("UNSAFE")
+        return open("/proc/self/fd/" + str(pin), "rb")
+    finally:
+        os.close(pin)
+
+
+def signature(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns,
+            info.st_nlink, info.st_mode)
+
+
+def version(data, info):
+    # Device/inode numbers may belong to a different runsc instance on the next read.
+    digest = hashlib.sha256(data)
+    digest.update(f":{info.st_size}:{info.st_mtime_ns}:{info.st_mode}".encode())
+    return digest.hexdigest()
+
+
+def snapshot(fd, name, source):
+    before = os.fstat(source.fileno())
+    length(before.st_size)
+    data = source.read(limits["file"] + 1)
+    length(len(data))
+    if len(data) != before.st_size or signature(before) != signature(info_at(fd, name)):
+        raise Limit("BUSY")
+    return data, version(data, before)
+
+
+def move(src, name, dest, new):
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(src, os.fsencode(name), dest, os.fsencode(new), 1):
+        err = ctypes.get_errno()
+        raise OSError(err, "rename")
+
+
+def temporary():
+    token = r.get("token") or os.urandom(16).hex()
+    if len(token) != 32 or any(c not in "0123456789abcdef" for c in token):
         raise ValueError()
-    return os.fdopen(target, 'rb' if flags == os.O_RDONLY else 'r+b' if flags & os.O_RDWR else 'wb')
+    return PREFIX + token
+
+
+def publish(fd, name, fill, before=None, data=None):
+    """Only invoked with competing writers quiesced by the manager."""
+    tmp = temporary()
+    raw = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+    moved = False
+    try:
+        with os.fdopen(raw, "wb") as target:
+            os.fchmod(raw, 0o600)
+            fill(target)
+            target.flush()
+            os.fsync(raw)
+            staged = os.fstat(raw)
+        if signature(staged) != signature(info_at(fd, tmp)) or staged.st_uid != os.geteuid():
+            raise Limit("UNSAFE")
+        if before is None:
+            move(fd, tmp, fd, name)
+        else:
+            if signature(before) != signature(info_at(fd, name)):
+                raise Limit("BUSY")
+            os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+        moved = True
+        os.fsync(fd)
+        if data is not None:
+            return version(data, info_at(fd, name))
+    except OSError:
+        if moved:
+            raise Limit("UNCERTAIN")
+        raise
+    finally:
+        if not moved:
+            os.unlink(tmp, dir_fd=fd)
+            os.fsync(fd)
+
+
+def store(fd, name, data):
+    before = info_at(fd, name)
+    choice = r.get("choice", "new")
+    overwrite = op == "write" or choice == "replace"
+    if overwrite and not r.get("baseVersion"):
+        raise Limit("BASE_REQUIRED")
+    if overwrite and before is None:
+        raise Limit("MISSING")
+    if before is not None:
+        if choice == "keep":
+            stem, ext = os.path.splitext(name)
+            for i in range(1, 101):
+                candidate = component(f"{stem} ({i}){ext}")
+                if info_at(fd, candidate) is None:
+                    name, before = candidate, None
+                    break
+            else:
+                raise Limit("EXISTS")
+        else:
+            with regular(fd, name) as f:
+                disk, current = snapshot(fd, name, f)
+            if not overwrite:
+                return dict(code="EXISTS", version=current)
+            if op == "write" and disk == data:
+                # Lost acknowledgement or convergent edits. No second rename.
+                return dict(version=current, unchanged=True)
+            if r["baseVersion"] != current:
+                return dict(code="CONFLICT", version=current)
+    token = publish(fd, name, lambda f: f.write(data), before, data)
+    return dict(result=True, fileName=name, version=token)
+
+
+def reap(fd, depth):
+    # Only the exact manager-issued name, never a wildcard or a student-supplied path.
+    tmp = temporary()
+    meta = info_at(fd, tmp)
+    if meta:
+        if meta.st_uid != os.geteuid() or stat.S_IMODE(meta.st_mode) != 0o600:
+            raise Limit("UNSAFE")
+        os.unlink(tmp, dir_fd=fd)
+        os.fsync(fd)
+    if r.get("recursive") and depth > r["path"].count("/"):
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                visit(entry.name, depth + 1)
+                if entry.is_dir(follow_symlinks=False):
+                    child = os.open(entry.name, D, dir_fd=fd)
+                    try:
+                        reap(child, depth + 1)
+                    finally:
+                        os.close(child)
 
 
 def length(size):
-    if size > limits["file"]:
+    if type(size) is not int or not 0 <= size <= limits["file"]:
         raise Limit("FILE_LIMIT")
     return size
 
@@ -88,6 +237,9 @@ def transfer(src, target):
 def recurse(src, name, depth, dest=None, new=None):
     global partial
     visit(name, depth)
+    if dest is not None:
+        component(name)
+        component(new)
     mode = os.stat(name, dir_fd=src, follow_symlinks=False).st_mode
     if stat.S_ISDIR(mode):
         a = os.open(name, D, dir_fd=src)
@@ -96,6 +248,7 @@ def recurse(src, name, depth, dest=None, new=None):
             if dest is not None:
                 os.mkdir(new, 0o700, dir_fd=dest)
                 partial = True
+                os.fsync(dest)
                 b = os.open(new, D, dir_fd=dest)
             with os.scandir(a) as entries:
                 for entry in entries:
@@ -111,11 +264,9 @@ def recurse(src, name, depth, dest=None, new=None):
         os.unlink(name, dir_fd=src)
         partial = True
     elif stat.S_ISREG(mode):
-        with regular(src, name, os.O_RDONLY) as source:
-            length(os.fstat(source.fileno()).st_size)
-            with regular(dest, new, os.O_CREAT | os.O_EXCL | os.O_WRONLY) as target:
-                partial = True
-                transfer(source, target)
+        with regular(src, name) as source:
+            publish(dest, new, lambda target: transfer(source, target))
+            partial = True
     else:
         raise ValueError()
 
@@ -128,6 +279,8 @@ def listing(path, projects):
             if index >= limits["listing"]:
                 raise Limit("ENTRY_LIMIT")
             visit(item.name, path.rstrip('/').count('/') + 1)
+            if item.name.startswith(PREFIX):
+                continue
             info = item.stat(follow_symlinks=False)
             folder = stat.S_ISDIR(info.st_mode)
             if projects:
@@ -145,20 +298,16 @@ def payload():
     size = length(r["size"])
     data = sys.stdin.buffer.read(size)
     if len(data) != size:
-        raise ValueError()
+        raise Limit("INTERRUPTED")
     return data
 
 
 def workspace(path):
     fd, name = parent(path)
-    with regular(fd, name, os.O_RDWR if op == "write" else os.O_RDONLY) as f:
+    if op == "write":
+        return store(fd, name, payload())
+    with regular(fd, name) as f:
         size = os.fstat(f.fileno()).st_size
-        if op == "write":
-            f.write(payload())
-            f.truncate()
-            f.flush()
-            os.fsync(f.fileno())
-            return {}
         if op == "snippet":
             data = f.read(4096)
             text = codecs.getincrementaldecoder("utf-8-sig")("strict").decode(data, final=size <= len(data))
@@ -166,21 +315,21 @@ def workspace(path):
                 raise ValueError()
             return dict(content="\n".join(text.splitlines()[:14]))
         if op == "inspect" and size > limits["file"]:
-            return dict(size=size, binary=True)
-        length(size)
-        data = f.read(limits["file"] + 1)
-        length(len(data))
+            return dict(size=size, binary=True, version="metadata-" + version(b"", os.fstat(f.fileno())))
+        data, token = snapshot(fd, name, f)
+        if op == "version":
+            return dict(version=token)
         if op == "binary":
             return dict(content=base64.b64encode(data).decode("ascii"))
         if op == "inspect":
             try:
                 text = data.decode()
                 if all(ord(c) >= 32 or ord(c) in (9, 10, 13) for c in text):
-                    return dict(size=size, binary=False, content=text)
+                    return dict(size=size, binary=False, content=text, version=token)
             except UnicodeDecodeError:
                 pass
-            return dict(size=size, binary=True)
-        return dict(content=data.decode())
+            return dict(size=size, binary=True, version=token)
+        return dict(content=data.decode(), version=token)
 
 
 def perform():
@@ -188,9 +337,33 @@ def perform():
     # Only the student home is persistent across workers. Reject operations
     # elsewhere instead of reporting success on a disposable directory.
     if "home" in r:
-        for path in (r["path"], r.get("destination", r["path"])):
+        for key in ("path", "filePath", "destination"):
+            if key not in r:
+                continue
+            path = r[key]
             if not (path == r["home"] or path.startswith(r["home"] + "/")):
                 raise ValueError()
+            if len(path.encode()) > 4095 or path.count("/") > limits["depth"]:
+                raise Limit("PATH_LIMIT")
+            for part in path.split("/")[1:]:
+                component(part)
+        for key in ("name", "fileName"):
+            if key in r:
+                component(r[key])
+    if op == "reap":
+        try:
+            fd = directory(r["path"])
+        except FileNotFoundError:
+            return {}
+        reap(fd, r["path"].count("/"))
+        if r.get("recursive"):
+            try:
+                child = os.open(component(r["recursive"]), D, dir_fd=fd)
+            except (FileNotFoundError, NotADirectoryError):
+                return {}
+            fds.append(child)
+            reap(child, r["path"].count("/") + 1)
+        return {}
     if "filePath" in r:
         return workspace(r["filePath"])
     path = r["path"]
@@ -205,55 +378,64 @@ def perform():
         fd = directory(path)
         if op != "projectInspect":
             data = payload() if op == "projectCreate" else None
-            os.mkdir(r["name"], 0o755, dir_fd=fd)
+            os.mkdir(r["name"], 0o700, dir_fd=fd)
+            os.fsync(fd)
             partial = True
             path = os.path.join(path, r["name"])
             if data is not None:
                 project = os.open(r["name"], D, dir_fd=fd)
                 fds.append(project)
                 try:
-                    with regular(project, r["fileName"], os.O_CREAT | os.O_WRONLY | os.O_EXCL) as target:
-                        target.write(data)
+                    publish(project, r["fileName"], lambda f: f.write(data))
                 except Exception:
                     if os.stat(r["name"], dir_fd=fd, follow_symlinks=False).st_ino == os.fstat(project).st_ino:
-                        os.rmdir(r["name"], dir_fd=fd)
+                        try:
+                            os.rmdir(r["name"], dir_fd=fd)
+                            os.fsync(fd)
+                            partial = False
+                        except OSError:
+                            pass
                     raise
         return dict(path=path)
     fd, name = parent(path)
     if op == "mkdir":
         os.mkdir(name, 0o700, dir_fd=fd)
-    elif op == "create":
-        data = payload()
-        with regular(fd, name, os.O_CREAT | os.O_WRONLY | os.O_EXCL) as f:
-            f.write(data)
-    elif op == "upload":
-        left = length(r["size"])
-        with regular(fd, name, os.O_WRONLY | os.O_CREAT) as f:
-            f.truncate(0)
-            partial = True
-            while left:
-                chunk = sys.stdin.buffer.read(min(65536, left))
-                if not chunk:
-                    raise ValueError()
-                f.write(chunk)
-                left -= len(chunk)
+        os.fsync(fd)
+    elif op in ("create", "upload"):
+        if op == "create" and info_at(fd, name):
+            raise FileExistsError()
+        return store(fd, name, payload())
     elif op == "delete":
         recurse(fd, name, path.count("/"))
     elif op in ("rename", "copy"):
         dest, new = parent(r["destination"])
         if op == "copy":
             recurse(fd, name, max(path.count("/"), r["destination"].count("/")), dest, new)
-        elif ctypes.CDLL(None).renameat2(fd, os.fsencode(name), dest, os.fsencode(new), 1):
-            raise OSError()
+        else:
+            if not stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                info_at(fd, name)
+            move(fd, name, dest, new)
+            partial = True
+            os.fsync(dest)
+            os.fsync(fd)
     else:
         raise ValueError()
     return dict(result=True)
 
 
 try:
-    print(json.dumps(dict(success=True, **perform())))
+    result = perform()
+    print(json.dumps(dict(success="code" not in result, **result)))
+    if "code" in result:
+        sys.exit(1)
 except Exception as error:
-    code = str(error) if isinstance(error, Limit) else "EXISTS" if isinstance(error, FileExistsError) else "DESTINATION"
+    code = "DESTINATION"
+    if isinstance(error, Limit):
+        code = str(error)
+    elif isinstance(error, FileExistsError):
+        code = "EXISTS"
+    elif isinstance(error, OSError) and error.errno in (errno.EDQUOT, errno.ENOSPC):
+        code = "NO_SPACE"
     print(json.dumps(dict(success=False, code=code, partial=partial)))
     sys.exit({"FILE_LIMIT": 70, "ENTRY_LIMIT": 71, "PATH_LIMIT": 72, "TIMEOUT": 73}.get(code, 1))
 finally:

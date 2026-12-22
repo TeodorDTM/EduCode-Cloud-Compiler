@@ -1,0 +1,164 @@
+"""Run the actual isolated helper against synthetic files, never a daemon."""
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import sys
+
+SOURCE = (Path(__file__).resolve().parents[2] / "manager/files.py").read_text()
+LIMITS = dict(ms=15000, entries=2048, bytes=16 << 20, file=8 << 20, name=255, depth=32, listing=512)
+TOKEN = 'a' * 32
+
+
+class AtomicFiles(unittest.TestCase):
+    def setUp(self):
+        work = self.enterContext(tempfile.TemporaryDirectory())
+        self.home = Path(work) / "student"
+        self.home.mkdir()
+        self.file = self.home / "main.py"
+        self.file.write_bytes(b"old")
+
+    def run_file(self, op="upload", data=b"new", target=None, inject="", **args):
+        path = str(target or self.file)
+        request = dict(operation=op, home=str(self.home), path=path, token=TOKEN, limits=LIMITS, size=len(data))
+        if op in ("inspect", "read", "write", "version"):
+            request["filePath"] = path
+        request.update(args)
+        body = json.dumps(request).encode() + b'\n' + data
+        out = io.StringIO()
+        source = SOURCE.replace("try:\n    result = perform()", inject + "\ntry:\n    result = perform()")
+        with patch.object(sys, "argv", ["guest"]), patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(body))), \
+                patch.object(sys, "stdout", out):
+            try:
+                exec(compile(source, "guest", "exec"), {})
+            except SystemExit:
+                pass
+        return json.loads(out.getvalue())
+
+    def version(self):
+        return self.run_file("inspect")["version"]
+
+    def intact(self, content=b"old"):
+        self.assertEqual(self.file.read_bytes(), content)
+        self.assertEqual(list(self.home.iterdir()), [self.file])
+
+    def test_explicit_upload_choices_and_conditional_replace(self):
+        v = self.version()
+        self.assertEqual(self.run_file()["code"], "EXISTS")
+        self.intact()
+        self.assertEqual(self.run_file(choice="replace", baseVersion=v)["version"], self.version())
+        self.assertEqual(self.run_file(choice="replace", baseVersion=v)["code"], "CONFLICT")
+        self.intact(b"new")
+        other = self.run_file(data=b"other", choice="keep")["fileName"]
+        self.assertEqual((self.home / other).read_bytes(), b"other")
+        self.assertEqual(other, "main (1).py")
+
+    def test_failed_or_retried_save_and_same_mtime_external_edit(self):
+        v = self.version()
+        self.assertFalse(self.run_file("write")["success"])
+        w = self.run_file("write", baseVersion=v)["version"]
+        inode = self.file.stat().st_ino
+        self.assertEqual(self.run_file("write", baseVersion=v)["version"], w)
+        self.assertEqual(self.file.stat().st_ino, inode)
+        t = self.file.stat().st_mtime_ns
+        self.file.write_bytes(b"ext")
+        os.utime(self.file, ns=(t, t))
+        conflict = self.run_file("write", baseVersion=w)
+        self.assertEqual(conflict["code"], "CONFLICT")
+        self.assertEqual(conflict["version"], self.version())
+        self.assertNotIn("content", conflict)
+        self.intact(b"ext")
+
+    def test_short_request_abort_disconnect_size_and_zero_bytes(self):
+        for size in (4, 65537, LIMITS["file"] + 1):
+            self.assertFalse(self.run_file(size=size, choice="replace", baseVersion=self.version())["success"])
+            self.intact()
+        self.assertTrue(self.run_file(data=b"", choice="replace", baseVersion=self.version())["success"])
+        self.intact(b"")
+
+    def test_data_flush_rename_space_inode_and_post_rename_directory_failure(self):
+        for method, code, after in (("open", 122, False), ("fsync", 28, False), ("replace", 5, False),
+                                    ("fsync", 5, True)):
+            with self.subTest(method=method, after=after):
+                inject = f"""
+original = os.{method}
+def fail(*a, **k):
+    if ('{method}' == 'open' and not a[1] & os.O_CREAT or
+            '{method}' == 'fsync' and stat.S_ISDIR(os.fstat(a[0]).st_mode) != {after}):
+        return original(*a, **k)
+    raise OSError({code}, 'private details')
+os.{method} = fail
+"""
+                with patch.object(os, method, getattr(os, method)):
+                    result = self.run_file(choice="replace", baseVersion=self.version(), inject=inject)
+                self.assertFalse(result["success"])
+                self.assertNotIn("private", str(result))
+                if code in (28, 122):
+                    self.assertEqual(result["code"], "NO_SPACE")
+                self.intact(b"new" if after else b"old")
+
+    def test_power_manager_and_sandbox_loss_model_before_and_after_publish(self):
+        for method, after in (("fsync", False), ("replace", False), ("fsync", True)):
+            self.file.write_bytes(b"old")
+            # Simulate the persisted directory after loss of all finally handlers.
+            def snapshot(*a, **kw):
+                if method == "fsync" and stat_is_dir(a[0]) != after:
+                    return original(*a, **kw)
+                snapshots.append({p.name: p.read_bytes() for p in self.home.iterdir()})
+                raise OSError()
+            def stat_is_dir(fd):
+                import stat
+                return stat.S_ISDIR(os.fstat(fd).st_mode)
+            snapshots = []
+            original = getattr(os, method)
+            with patch.object(os, method, snapshot):
+                self.run_file(choice="replace", baseVersion=self.version())
+            state, = snapshots
+            for name, content in state.items():
+                (self.home / name).write_bytes(content)
+                (self.home / name).chmod(0o600)
+            self.assertEqual([x["name"] for x in self.run_file("list", target=self.home)["result"]], ["main.py"])
+            self.assertTrue(self.run_file("reap", target=self.home)["success"])
+            self.intact(b"new" if after else b"old")
+
+    def test_links_fifo_traversal_and_invalid_names(self):
+        for name in ("../outside", "bad:name", "bad\nname", "a" * 256, ".synq-part-" + TOKEN):
+            self.assertFalse(self.run_file(target=self.home/name)["success"])
+        alias = self.home / 'alias'
+        alias.symlink_to(self.home)
+        self.assertFalse(self.run_file(target=alias/"new")["success"])
+        alias.unlink()
+        for create in (lambda: alias.symlink_to(self.file), lambda: os.link(self.file, alias), lambda: os.mkfifo(alias)):
+            create()
+            for op in ("write", "upload", "copy", "rename", "create"):
+                self.assertFalse(self.run_file(op, target=alias, destination=str(self.home/"dst"))["success"])
+            alias.unlink()
+            self.intact()
+
+    def test_create_template_copy_and_move_preserve_complete_files_only(self):
+        for op in ("create", "copy", "rename"):
+            self.assertFalse(self.run_file(op, destination=str(self.file))["success"])
+        template = self.run_file("projectCreate", target=self.home, name="Test", fileName="main.py")
+        self.assertTrue(template["success"])
+        target = self.home / "Test" / "main.py"
+        self.assertEqual(target.read_bytes(), b"new")
+        self.assertEqual(target.stat().st_mode & 0o7777, 0o600)
+        self.assertTrue(self.run_file("copy", destination=str(self.home/"copy"))["success"])
+        self.assertEqual((self.home/"copy").read_bytes(), b"old")
+
+    def test_reap_only_own_exact_regular_single_link(self):
+        own = self.home / (".synq-part-" + TOKEN)
+        other = self.home / (".synq-part-" + 'b'*32)
+        other.write_bytes(b"other")
+        own.symlink_to(self.file)
+        self.assertFalse(self.run_file("reap", target=self.home)["success"])
+        self.assertTrue(own.is_symlink())
+        own.unlink()
+        own.write_bytes(b"debris")
+        own.chmod(0o600)
+        self.assertTrue(self.run_file("reap", target=self.home)["success"])
+        self.assertFalse(own.exists())
+        self.assertTrue(other.exists())
