@@ -36,7 +36,7 @@ tar -cf - node_modules manager/build/peer.node |
   sudo tar -x --no-same-owner -C /opt/educode
 sudo install -d -o root -g root -m 0755 /opt/educode/infra/verify
 sudo install -o root -g root -m 0644 infra/{educode.env,plans.conf,student.py,storage.py,egress.py,sandbox_host.py} /opt/educode/infra/
-sudo install -o root -g root -m 0644 infra/verify/manager_flow.js /opt/educode/infra/verify/
+sudo install -o root -g root -m 0644 infra/verify/{manager_flow,operations}.js /opt/educode/infra/verify/
 sudo chmod -R go-w /opt/educode/{backend,shared,manager,frontend,node_modules,infra}
 sudo install -o root -g root -m 0644 infra/educode-{verify,manager}.{socket,service} infra/educode-web.service /etc/systemd/system/
 ```

@@ -1,5 +1,7 @@
 # Managerul mediilor · sarcina 03
 
+**Actualizare 08–09.** Referința de mai jos descrie protocolul inițial. [Limitele, workerii, stdin Run și cadrele de stare](LIMITS-0809.md) înlocuiesc valorile istorice. Actualizează managerul, verificatorul și clientul împreună.
+
 [Model de amenințări](THREAT-03.md) · [Instalare și probe Kubuntu](DEPLOY-03.md) · [Verificări obligatorii](SANDBOX-01.md)
 
 Express rulează ca `educode-web`. Clientul [containerRuntime.js](../backend/services/containerRuntime.js) deschide exclusiv `/run/educode-manager.sock`. Nu există configurare de adresă, mod direct sau fallback. Socketul, deținut de root cu grupul privat al webului, are modul 0660. [Managerul](../manager/main.js) primește un singur descriptor de la systemd. [Modulul Linux](../manager/peer.c) validează AF_UNIX, calea ascultătorului și contul de serviciu. La fiecare conexiune, înainte de citire, verifică PID pozitiv, UID și GID efective din SO_PEERCRED față de contul web. Niciun câmp din mesaj nu autentifică procesul. Dacă Node nu expune descriptorul intern, cererea se refuză.
