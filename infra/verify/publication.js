@@ -8,6 +8,94 @@ const service=require('../../backend/services/dockerService');
 const [action,id]=process.argv.slice(2);
 const home='/home/student/workspace',path=home+'/synthetic.txt',size=8*1024**2;
 const read=()=>service.readWorkspaceFile(id,path,'inspect');
+let step='setup';
+// Fixed markers only. Never print terminal output or interpret it as code.
+function marker(stream,expected,input) {
+    return new Promise((resolve,reject)=>{
+        let tail='';
+        const timer=setTimeout(failed,10000);
+        function stop(){
+            clearTimeout(timer);
+            stream.off('data',data);
+            for(const event of ['error','close','end'])stream.off(event,failed);
+        }
+        function failed(){stop();reject(Error());}
+        function data(chunk){
+            tail=(tail+chunk.toString()).slice(-1024);
+            if(tail.includes(expected)){stop();resolve();}
+            else if(tail.includes('ec-failed'))failed();
+        }
+        for(const event of ['error','close','end'])stream.once(event,failed);
+        stream.on('data',data);
+        if(input)stream.write(input);
+    });
+}
+async function external(){
+    const original=await read();
+    assert.equal(original.content,'old');
+    const terminal=await service.getContainerStream(id,'',home);
+    const shell=command=>marker(terminal,'ec-ok',
+        command+" && printf 'ec-%s\\n' ok || printf 'ec-%s\\n' failed\n");
+    let run;
+    async function stale(base,expected){
+        const disk=await read();
+        assert.equal(disk.content,expected);
+        assert.notEqual(disk.version,base.version);
+        await assert.rejects(service.writeWorkspaceFile(id,path,'stale',base.version),
+            {code:'CONFLICT',version:disk.version});
+        const after=await read();
+        assert.equal(after.content,expected);
+        assert.equal(after.version,disk.version);
+        return disk;
+    }
+    try {
+        step='terminal';
+        // Simulate an external editor in the newly created guest only.
+        await shell('test "$PWD" = /home/student/workspace && test ! -e .git && '+
+            'printf terminal > synthetic.txt && git init -q && git add -- synthetic.txt');
+        const fromShell=await stale(original,'terminal');
+        console.log('PASS terminal');
+
+        step='run';
+        const source=[
+            'from pathlib import Path',
+            'target = Path("synthetic.txt")',
+            'assert target.read_text() == "terminal"',
+            'target.write_text("run")',
+            'print("ready", flush=True)',
+            'assert input() == "continue"',
+            'assert target.read_text() == "editor"',
+            'print("resumed", flush=True)'
+        ].join('\n');
+        const program=home+'/external.py';
+        await service.createFileInContainer(id,home,'external.py',source);
+        const build=await service.checkSyntaxInContainer(id,'',null,'python',program,{report:true});
+        assert.equal(build.exitCode,0);
+        const result=await runtime.run(id,{op:'run',lang:'python',path:program});
+        run=result.stream;
+        const end=finished(run,{writable:false}).then(()=>true,()=>false);
+        await marker(run,'ready\n');
+        const fromRun=await stale(fromShell,'run');
+        console.log('PASS run');
+
+        step='resume';
+        // The Run process is waiting on stdin and the original shell is live.
+        const start=performance.now();
+        const saved=await service.writeWorkspaceFile(id,path,'editor',fromRun.version);
+        const duration=Math.round(performance.now()-start);
+        await marker(run,'resumed\n','continue\n');
+        assert.ok(await end);
+        assert.equal((await result.inspect()).ExitCode,0);
+        await runtime.reattach(id,terminal);
+        await shell('test "$(cat synthetic.txt)" = editor');
+        console.log('PASS resume · save_ms',duration);
+
+        step='git';
+        await shell('git checkout-index -f -- synthetic.txt');
+        await stale(saved,'terminal');
+        console.log('PASS git');
+    } finally {run?.destroy();terminal.destroy();}
+}
 async function upload(file,data,version) {
     const {stream}=await runtime.run(id,{op:'upload',path:file,choice:version?'replace':'new',baseVersion:version},data);
     return reply(stream,'upload');
@@ -17,6 +105,8 @@ async function main(){
     if(action==='prepare'){
         await service.createContainerForUser(id);
         await service.createFileInContainer(id,home,'synthetic.txt','old');
+    }else if(action==='external'){
+        await external();
     }else if(action==='stall'){
         const {version}=await read();
         const {stream}=await runtime.run(id,{op:'upload',path,size,choice:'replace',baseVersion:version});
@@ -57,6 +147,6 @@ async function main(){
 }
 main().catch(e=>{
     const code=['BUSY','NO_SPACE','CONFLICT','CLEANUP_FAILED','TIMEOUT','SANDBOX_UNVERIFIED'].includes(e.code)?e.code:'FAILED';
-    console.error('FAIL · client sintetic',code);
+    console.error('FAIL · client sintetic',action==='external'?step:'publication',code);
     process.exitCode=1;
 });

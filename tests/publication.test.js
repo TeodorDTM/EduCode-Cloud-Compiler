@@ -193,3 +193,73 @@ test('simultaneous writes pass through a single per-owner publication slot',asyn
     assert.equal(f.count('pause'),2);
     assert.equal(f.count('unpause'),2);
 });
+
+test('external lab probe keeps terminal and Run live and fails on a silent stale write',async()=>{
+    const source=fs.readFileSync('infra/verify/publication.js','utf8');
+    const {Duplex}=require('node:stream');
+    for (const broken of [false,true]) {
+        let content='old',revision=1,conflicts=0,terminal,run;
+        const version=()=>String(revision).padStart(64,'0');
+        const change=text=>{content=text;revision++;};
+        const log=[],process={getuid:()=>101,argv:['node','publication.js','external','9'.repeat(31)]};
+        const service={
+            async getContainerStream(){
+                return terminal=new Duplex({read(){},write(input,encoding,done){
+                    const command=input.toString();
+                    if(command.includes('git init'))change('terminal');
+                    else if(command.includes('checkout-index'))change('terminal');
+                    else assert.equal(content,'editor');
+                    this.push('ec-');this.push('ok\r\n');done();
+                }});
+            },
+            async readWorkspaceFile(){return {content,version:version()};},
+            async writeWorkspaceFile(id,file,text,base){
+                if(!broken && base!==version()){
+                    conflicts++;
+                    throw Object.assign(Error('private'),{code:'CONFLICT',version:version()});
+                }
+                if(!broken)assert.ok(!terminal.destroyed && run && !run.destroyed);
+                change(text);
+                return {version:version()};
+            },
+            async createFileInContainer(id,folder,name,text){
+                assert.equal(name,'external.py');
+                assert.match(text,/synthetic\.txt/);
+            },
+            async checkSyntaxInContainer(){return {exitCode:0};}
+        };
+        const runtime={
+            async reattach(){assert.ok(!terminal.destroyed);},
+            async run(id,job){
+                assert.equal(job.op,'run');
+                assert.equal(job.lang,'python');
+                assert.equal(content,'terminal');
+                change('run');
+                run=new Duplex({read(){},write(input,encoding,done){
+                    assert.equal(content,'editor');
+                    this.push('resumed\n');this.push(null);done();
+                }});
+                run.push('ready\n');
+                return {stream:run,inspect:async()=>({ExitCode:0})};
+            }
+        };
+        const output=(...args)=>log.push(args.join(' '));
+        await require('node:vm').runInNewContext(source,{process,performance,setTimeout,clearTimeout,
+            console:{log:output,error:output},require:key=>{
+                if(key.endsWith('/dockerService'))return service;
+                if(key.endsWith('/containerRuntime'))return {runtime};
+                if(key.endsWith('/capture'))return {};
+                assert.ok(key.startsWith('node:'));
+                return require(key);
+            }});
+        assert.ok(terminal?.destroyed);
+        assert.doesNotMatch(log.join(' '),/private|synthetic\.txt/);
+        if(broken)assert.equal(process.exitCode,1);
+        else {
+            assert.equal(process.exitCode,undefined);
+            assert.equal(conflicts,3);
+            assert.ok(run.destroyed);
+            assert.equal(content,'terminal');
+        }
+    }
+});

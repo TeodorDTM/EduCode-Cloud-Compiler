@@ -55,7 +55,8 @@ def check_install():
 
 
 def main():
-    require(sys.argv[1:] == ["--apply"] and os.geteuid() == 0)
+    external = sys.argv[1:] == ["--external", "--apply"]
+    require((external or sys.argv[1:] == ["--apply"]) and os.geteuid() == 0)
     check_install()
     stopped_web()
     lab_preflight.verify()
@@ -126,6 +127,11 @@ def main():
         client("prepare")
         inventory({sid})
         require(ops.Student(sid).measure()["home"]["limit_bytes"] == 256 << 20)
+        if external:
+            client("external", 120)
+            verify_directory()
+            print("PASS external", flush=True)
+            return
         for mode in ("manager", "sandbox"):
             with client("stall") as child:
                 try:
@@ -183,6 +189,6 @@ if __name__ == "__main__":
             print("PASS · codul verificat și unitățile manager și web corespund checkout-ului")
             sys.exit(0)
         main()
-        print("PASS 10+11")
+        print("PASS 10+11 external" if "--external" in sys.argv else "PASS 10+11")
     except Exception as error:
         sys.exit(f"FAIL 10+11 · {type(error).__name__}. Verifică jurnalul și curățarea contului sintetic.")
