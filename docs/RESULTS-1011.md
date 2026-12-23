@@ -4,7 +4,7 @@
 
 ## Sinteza livrării
 
-[Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut de două ori. [Repetarea după corecția de audit](#repetarea-confirmată-pe-kubuntu) a trecut fără avertismentul inițial. [Proba Chrome](#chrome-cu-două-file-și-stocare-simulată) a verificat separat interfața. [Proba modificărilor externe](#rezultatul-probei-externe-pe-kubuntu) a trecut după redeschiderea volumului. Rămân scrierile externe deja în curs, verificările integrate prin HTTPS și probele manuale din pașii 8–9.
+[Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut de două ori. [Repetarea după corecția de audit](#repetarea-confirmată-pe-kubuntu) a trecut fără avertismentul inițial. [Proba Chrome](#chrome-cu-două-file-și-stocare-simulată) a verificat separat interfața. [Proba modificărilor externe](#rezultatul-probei-externe-pe-kubuntu) a trecut după redeschiderea volumului. Vezi [concluziile pentru dezvoltare](#concluzii-pentru-dezvoltare). Rămân scrierile externe deja în curs, verificările integrate prin HTTPS și probele manuale din pașii 8–9.
 
 Ramura `feat/atomic-versioned-files` modifică 65 de fișiere față de `c1230f3`. Lista completă se obține cu `git diff --name-only c1230f3 HEAD`.
 
@@ -26,7 +26,7 @@ Baza este `c1230f3`. Node 22.22.1, teste sintetice fără Docker, runsc, XFS sau
 | Comandă | Rezultat |
 |---|---|
 | npm run build:manager | Compilare reușită |
-| npm test | 570/570 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 133, 4, 47, 16, 9 |
+| npm test | 572/572 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 135, 4, 47, 16, 9 |
 | npm run test:frontend | 16/16, incluse în offline. Modele, DOM și Monaco simulate |
 | npm run test:loopback | 46/46 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
 | bash -n, shellcheck -x și --dry-run pentru publication.sh | Au trecut. Fără --apply |
@@ -214,6 +214,37 @@ La refuz oprește procedura. Verificarea preliminară poate adăuga [coduri fixe
 
 Proba confirmă modificări încheiate înainte de fiecare salvare. Nu acoperă o scriere aflată în curs la suspendare, o pană de curent sau traseul complet din browser.
 
+### Concluzii pentru dezvoltare
+
+1. **Păstrăm verificarea bazei în manager.** Cele trei conflicte și recitirile confirmă protecția pentru schimbări încheiate între deschidere și salvare pe această combinație de runsc, Gofer și XFS. Un terminal sau un Run deschis nu impune închiderea editorului. Verificarea periodică din browser ajută elevul să afle mai repede despre schimbare. Decizia se ia din nou la fiecare salvare.
+2. **Prioritatea de integritate rămâne suprapunerea cu scrierile externe.** Urmează [proba cu un descriptor deschis](#scriere-concurentă-din-run) și verificarea separată a operațiilor de intrare și ieșire în curs la suspendare. Rezultatul din 23 decembrie nu acoperă aceste cazuri sau pierderea alimentării.
+3. **Păstrăm limitele și ritmul de autosalvare.** Cei 445 ms includ costurile managerului și workerului. Măsoară separat timpul de la browser la confirmare și durata suspendării, pe mai multe salvări, cu și fără Run. Compară p50 și p95 pe echipamentul țintă înainte de ajustări. Cozile goale după curățare confirmă starea finală, fără să măsoare capacitatea unei clase.
+4. **Validarea integrată rămâne deschisă.** Verifică prin HTTPS cu două sesiuni sintetice că 409 păstrează ciorna, ambele versiuni sunt recuperabile și reconcilierea după reconectare cere alegerea elevului. Verifică separat [acoperirea ultimei copii](STORAGE-07.md). La redeschidere, `backup_status=unknown` și `failed_homes=null` indică lipsa informațiilor de acoperire. Nu deduce că backupul este complet sau că a eșuat.
+
+### Scriere concurentă din Run
+
+**publication.sh --writer --apply · result: not run.** Proba opțională din `cd0d2a5` folosește aceleași condiții, cont sintetic, verificări ale directorului și curățare ca --external. Clientul are termen de 120 s, Run păstrează limita de 30 s pe planul free. Scriptul nu cere întreruperea serviciilor sau umplerea cotei.
+
+1. Un program Python păstrează deschis fișierul sintetic și rescrie șapte octeți per pas, cel mult 2048 de pași cu așteptare de 5 ms între scrieri. Păstrează în memorie reviziile produse. După primele două scrieri clientul încearcă o salvare cu baza anterioară.
+2. Se cere CONFLICT cu o revizie produsă de program. Acesta verifică dacă textul curent îi aparține și oprește bucla. Clientul recitește fișierul și salvează condiționat pe baza curentă.
+3. Programul verifică vechiul conținut prin descriptorul păstrat, scrie și sincronizează încă o dată prin el, apoi redeschide calea. Clientul verifică textul nou și revizia publicată. Descoperirea unei rescrieri în loc, a unei revizii străine sau a unui succes al salvării vechi oprește proba.
+
+[Testul offline](../tests/publication.test.js) execută programul Python fix într-un director temporar cu manager simulat. Verifică succesul și cele trei erori injectate. [Testele de laborator simulate](../infra/verify/test_publication_lab.py) acoperă refuzul preliminar și curățarea inclusiv după eșec. Chiar dacă proba trece în laborator, momentul exact al suspendării în raport cu un apel de sistem rămâne necunoscut.
+
+Pe același laborator dedicat gol, cu volumul deschis, filtrul activ, webul oprit și managerul disponibil, singura diferență față de instalarea confirmată la `d124b0b` este clientul de laborator. Dacă instalarea diferă și în alte puncte, verifică pasul 4. Pentru actualizarea clientului și proba opțională folosește un checkout curat.
+
+```bash
+cd /home/teodor/EduCode &&
+git diff --quiet HEAD -- &&
+./infra/verify/publication.sh --writer --dry-run &&
+sudo install -o root -g root -m 0644 infra/verify/publication.js /opt/educode/infra/verify/publication.js &&
+./infra/verify/publication.sh --check-install &&
+sudo ./infra/verify/publication.sh --writer --apply &&
+sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
+```
+
+Așteaptă în ordine `PASS conflict`, `PASS descriptor`, `PASS writer`, `PASS curățare` și `PASS 10+11 writer`. Aplică verificările de la pasul 7. La eroare păstrează webul oprit și notează etapa și codul fix. Nu publica identificatori, conținut sau jurnale brute.
+
 ### Accesul din browser pe instalarea de laborator
 
 La verificarea în citire după proba externă, webul era oprit, portul TCP 443 nu avea ascultător local și systemd nu a găsit unitățile nginx, caddy sau apache2. [Profilul de laborator 07](../infra/verify/storage_lab.py) propune `https://localhost` la crearea configurației. O configurație existentă poate avea altă origine. Înainte de pasul 8 confirmă local originea HTTPS, certificatul, proxy-ul autorizat, transmiterea schemei HTTPS și conexiunile WebSocket conform [07](DEPLOY-07.md). Nu transmite web.env și nu dezactiva validările HTTPS. Folosește numai un cont sintetic verificat al aplicației. Contul temporar din script a fost șters și nu are sesiune web.
@@ -239,7 +270,8 @@ La verificarea în citire după proba externă, webul era oprit, portul TCP 443 
 | Instalarea pentru --external și verificarea codului | result: passed · confirmată de operator |
 | Prima verificare preliminară --external după reboot | result: failed · volum închis și swap activ, fără cont creat |
 | Modificări din terminal, Run și git, coerență după reluare și timp de salvare | result: passed · trei conflicte, o salvare de 445 ms, curățare și health confirmate |
-| Scrieri externe în curs la suspendare și durata efectivă a pauzei | result: not run |
+| Buclă de scrieri din Run și descriptor vechi după publicare (--writer) | result: not run |
+| Operație de intrare sau ieșire în curs la suspendare și durata efectivă a pauzei | result: not run |
 | Chrome local, Monaco, două file, reconectare și tastatură cu stocare simulată | result: passed · probă separată de laborator |
 | Browser prin HTTPS cu gVisor, cititor de ecran și dispozitiv slab | result: not run |
 | Durabilitate pe suportul țintă după oprire necontrolată | result: not run |
