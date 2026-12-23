@@ -20,6 +20,9 @@ from operations import expire, require, stopped_web
 CHECKOUT = Path(__file__).resolve().parents[2]
 UNITS = Path("/etc/systemd/system")
 REQUIRED = (
+    "manager/uploads.js", "backend/services/transfers.js", "backend/services/downloads.js",
+    "frontend/js/file-download.js", "frontend/js/transfer-hash.js", "frontend/js/file-preview.js",
+    "frontend/js/audio-preview.js", "frontend/css/file-upload.css", "infra/verify/transfers.js",
     "manager/health.js", "manager/publication.js", "manager/main.js", "manager/jobs.js",
     "manager/server.js", "manager/containerRuntime.js", "manager/engine.js", "manager/workers.js",
     "manager/limits.js", "manager/files.py", "manager/source.py", "manager/scheduler.js",
@@ -55,7 +58,7 @@ def check_install():
 
 
 def main():
-    probe = {("--external", "--apply"): "external", ("--writer", "--apply"): "writer"}.get(tuple(sys.argv[1:]))
+    probe = {("--transfers", "--apply"): "transfers", ("--external", "--apply"): "external", ("--writer", "--apply"): "writer"}.get(tuple(sys.argv[1:]))
     require((probe or sys.argv[1:] == ["--apply"]) and os.geteuid() == 0)
     check_install()
     stopped_web()
@@ -71,6 +74,12 @@ def main():
     m = helper.lstat()
     require(web.pw_uid > 0 and web.pw_gid > 0 and m.st_uid == 0 and stat.S_ISREG(m.st_mode)
             and not m.st_mode & 0o022 and helper.resolve() == helper)
+    transfers = probe == "transfers"
+    if transfers:
+        client_path = lab.BASE / "infra/verify/transfers.js"
+        meta = client_path.lstat()
+        require(client_path.resolve() == client_path and stat.S_ISREG(meta.st_mode)
+                and meta.st_uid == 0 and not meta.st_mode & 0o022)
     sid = "9" + str(secrets.randbelow(10**30)).zfill(30)
     student = ops.Student(sid)
     intents = ops.ROOT / "manager-intents"
@@ -99,6 +108,21 @@ def main():
         args = ["/usr/bin/node", str(helper), action, sid]
         opts = dict(user=web.pw_uid, group=web.pw_gid, extra_groups=[], env={"PATH": "/usr/bin:/bin"},
                     cwd=lab.BASE, stdin=subprocess.DEVNULL)
+        if transfers and action in ("stall", "resume", "slow", "quota"):
+            args[1] = str(client_path)
+            opts["stdin"] = subprocess.PIPE
+            child = subprocess.Popen(args, stdout=subprocess.PIPE if action == "stall" else None, **opts)
+            try:
+                child.stdin.write(("!" + sid).encode())
+                child.stdin.close()
+                if action == "stall":
+                    return child
+                require(child.wait(timeout=timeout) == 0)
+                return
+            finally:
+                if action != "stall" and child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
         if action == "stall":
             return subprocess.Popen(args, stdout=subprocess.PIPE, **opts)
         subprocess.run(args, check=True, timeout=timeout, **opts)
@@ -127,12 +151,12 @@ def main():
         client("prepare")
         inventory({sid})
         require(ops.Student(sid).measure()["home"]["limit_bytes"] == 256 << 20)
-        if probe:
+        if probe and not transfers:
             client(probe, 120)
             verify_directory()
             print("PASS", probe, flush=True)
             return probe
-        for mode in ("manager", "sandbox"):
+        for mode in (("manager",) if transfers else ("manager", "sandbox")):
             with client("stall") as child:
                 try:
                     require(select.select([child.stdout], [], [], 40)[0] and child.stdout.read(1) == b"R")
@@ -154,6 +178,20 @@ def main():
                         child.kill()
             empty()
             client("check")
+            if transfers:
+                print("PASS conexiune și manager întrerupte", flush=True)
+                inventory({sid})
+                client("resume", 180)
+                inventory({sid})
+                client("slow", 90)
+                peak = subprocess.check_output(["systemctl", "show", "educode-manager.service",
+                                                "-p", "MemoryPeak", "--value"], timeout=5, text=True).strip()
+                require(peak.isdecimal() and 0 < int(peak) < 384 << 20)
+                print("PASS manager MemoryPeak", peak, flush=True)
+                inventory({sid})
+                client("quota", 420)
+                empty()
+                return probe
             verify_directory()
             print("PASS", mode, flush=True)
         for mode in ("race", "quota"):
@@ -189,6 +227,6 @@ if __name__ == "__main__":
             print("PASS · codul verificat și unitățile manager și web corespund checkout-ului")
             sys.exit(0)
         scenario = main()
-        print("PASS 10+11" + (" " + scenario if scenario else ""))
+        print("PASS 12+13" if scenario == "transfers" else "PASS 10+11" + (" " + scenario if scenario else ""))
     except Exception as error:
-        sys.exit(f"FAIL 10+11 · {type(error).__name__}. Verifică jurnalul și curățarea contului sintetic.")
+        sys.exit(f"FAIL publicare · {type(error).__name__}. Verifică jurnalul și curățarea contului sintetic.")
