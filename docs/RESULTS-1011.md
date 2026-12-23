@@ -22,6 +22,10 @@ Operatorul a obținut simularea din rădăcina checkout-ului. Deschiderea volumu
 
 La open, verificarea swapului precede citirea registrului și solicitarea parolei. Refuzul în această etapă nu permite concluzii despre parolă sau integritatea volumului. Actualizarea raportează coduri fixe pentru swap, core_pattern, registru, suport, deblocare și montare. Verificarea locală `./infra/verify/publication.sh --check-install` a semnalat codul vechi. Extracția într-un director temporar a confirmat conținutul arhivei de actualizare. Serviciile și volumul se verifică separat de operator.
 
+## Redeschidere pe Kubuntu · 23 decembrie 2026
+
+La 13:24 UTC operatorul a confirmat că, după oprirea serviciilor și reaplicarea profilului 07, `open` și `health` au dat `ok`. Maparea este activă și criptarea confirmată. Starea `backup_status: unknown` indică lipsa informațiilor despre acoperirea ultimului set. Nu stabilește dacă setul este complet. Verificarea `--check-install` a semnalat că în /opt/educode sunt încă fișiere lipsă sau diferite, iar unitatea managerului diferă. Următorul pas este actualizarea de la punctul 4, cu serviciile oprite și volumul deschis.
+
 ## Fișă de completat de operator
 
 **Laborator 10–11 · result: not run**
@@ -96,7 +100,8 @@ git -c tar.umask=0022 archive HEAD backend shared manager frontend infra/{studen
 sudo install -o root -g root -m 0755 manager/build/peer.node /opt/educode/manager/build/peer.node &&
 sudo install -o root -g root -m 0644 infra/educode-manager.service /etc/systemd/system/educode-manager.service &&
 ./infra/verify/publication.sh --check-install &&
-sudo /usr/bin/python3 -IB /opt/educode/infra/storage.py
+sudo /usr/bin/python3 -IB /opt/educode/infra/storage.py &&
+echo "PASS · verificarea instalată a stocării"
 ```
 
 Verificarea --check-install este doar de citire și se poate rula separat înainte de actualizare. Compară fișierele de cod necesare probelor și unitatea managerului. Nu pornește servicii și nu confirmă starea runtime. Dacă actualizarea a fost întreruptă, lasă serviciile oprite și repetă blocul complet din aceeași revizie după remediere.
