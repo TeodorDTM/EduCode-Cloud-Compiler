@@ -31,7 +31,7 @@ async function sample(owner,path,client=runtime){
 
 function parseRange(value){
     if(value===undefined)return;
-    const match=/^bytes=(\d{0,15})-(\d{0,15})$/i.exec(value);
+    const match=value.match(/^bytes=(\d{0,15})-(\d{0,15})$/i);
     // A zero length suffix is always unsatisfiable, even on an empty file.
     if(!match || !(match[1]||match[2]))return [null,0];
     return match.slice(1).map(s=>s===''?null:Number(s));
@@ -55,7 +55,7 @@ function verify(header,range,validator){
 // block on the same iterator. Never turn a truncated stream into HTTP success.
 async function openDownload(owner,path,rangeHeader,ifRange,client=runtime){
     const range=parseRange(rangeHeader);
-    const validator=ifRange===undefined?undefined:/^"([a-f0-9]{64})"$/.exec(ifRange)?.[1]??false;
+    const validator=ifRange===undefined?undefined:ifRange.match(/^"([a-f0-9]{64})"$/)?.[1]??false;
     const {stream,inspect}=await client.run(owner,{op:'download',path:target(path),range,ifRange:validator});
     const chunks=stream[Symbol.asyncIterator]();
     try{

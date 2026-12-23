@@ -61,7 +61,11 @@ test('descriptor policy for samples and downloads rejects symlinks, hardlinks, f
     const f=reader(t);
     fs.writeFileSync(f.home+'/other','secret');
     for(const make of [()=>fs.mkdirSync(f.local),()=>fs.symlinkSync(f.home+'/other',f.local),
-        ()=>fs.linkSync(f.home+'/other',f.local),()=>require('node:child_process').execFileSync('mkfifo',[f.local],{stdio:'pipe'})]){
+        ()=>fs.linkSync(f.home+'/other',f.local),()=>{
+            const created=require('node:child_process').spawnSync('mkfifo',[f.local],{timeout:3000});
+            assert.equal(created.status,0);
+            assert.ok(fs.lstatSync(f.local).isFIFO());
+        }]){
         make();
         await assert.rejects(f.open(),{code:'UNSAFE'});
         await assert.rejects(f.sample(),{code:'UNSAFE'});
