@@ -102,10 +102,12 @@ Ordinea propusă ține cont de impact și dependențe. Fiecare rând descrie o s
 
 ### P1 · Workspace, Explorer și operare
 
+**12–13.** [Limite](LIMITS-0809.md#transferuri-12-și-13) și [amenințări](THREAT-1213.md). Plafoanele individuale rămân 8/12/16 MiB. [Punctele de reutilizare](TRANSFERS-1213.md#puncte-de-reutilizare) pentru 16, 29 și 30 sunt cheia sessionStorage și tichetele de sesiune, manifestul cu confirmări și hash, respectiv keep și înlocuirea condiționată. Curățarea globală la logout, sincronizarea desktop și restaurarea rămân deschise.
+
 | Ordine | Sarcină | Criteriu de acceptare |
 |---|---|---|
-| 12 · R6 | Adaugă transfer pe bucăți cu ID asociat contului, progres confirmat și hash final. | După întrerupere se trimit doar bucățile lipsă. Repetarea unei bucăți nu dublează datele. Un alt cont nu poate relua transferul. |
-| 13 · R6 | Oferă descărcare directă în Explorer, prin flux cu reluare, și un eșantion text/hex limitat. | Fișiere goale, UTF-8, binare necunoscute, corupte și peste pragul actual afișează metadate. Originalul descărcat are același hash, fără preîncărcare integrală. |
+| 12 · R6 | **Implementată și verificată local.** [Protocol](TRANSFERS-1213.md) cu ID de cont și sesiune, progres confirmat, SHA-256 și publicare 10–11. Rămân întreruperea managerului și cota în [laborator](RESULTS-1213.md). | După întrerupere se trimit doar bucățile lipsă. Repetarea unei bucăți nu dublează datele. Un alt cont nu poate relua transferul. |
+| 13 · R6 | **Implementată și verificată local.** [Flux cu Range și eșantion de 4 KiB](TRANSFERS-1213.md) în Explorer și Workspace. Rămân memoria pe legătură lentă, hash-urile pe gVisor și browserul integrat în [laborator](RESULTS-1213.md). | Fișiere goale, UTF-8, binare necunoscute, corupte și peste pragul actual afișează metadate. Originalul descărcat are același hash, fără preîncărcare integrală. |
 | 14 · R7 | Adaugă ID de rulare și reconcilierea stării Run după reconectare. | Întreruperea conexiunii în timpul rulării nu dublează execuția și nu lasă butonul blocat. |
 | 15 · R7 | Separă durata shell-ului de procesul web și semnalizează sesiunile expirate. | După căderea rețelei și restartul web se păstrează directorul și variabilele shell-ului încă valid. Ieșirea nu se dublează. Expirarea este vizibilă. |
 | 16 · R8 | Redu profilul trimis paginilor, elimină datele personale din loguri și izolează cache-ul contului. | Pe un PC partajat, după logout și schimbarea contului, istoricul, ciornele și profilul anterior nu sunt vizibile. Elevul este avertizat înainte de abandonarea modificărilor nesalvate. |
