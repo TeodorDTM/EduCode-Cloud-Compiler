@@ -54,6 +54,20 @@ sudo systemctl stop docker.socket docker.service containerd.service educode-egre
 sudo ./infra/setup-storage.sh close --apply
 ```
 
+### Diagnostic la deschidere
+
+La un refuz, oprește succesiunea de comenzi. Păstrează codul `stage` și numele operației. Nu trimite parole, registrul volumului, configurația web, ieșiri din invitat sau istoricul terminalului.
+
+| Cod | Ce verifici înainte de reluare |
+|---|---|
+| swap_active, swap_status, core_pattern | Verifică `free -h`, `cat /proc/swaps` și `cat /proc/sys/kernel/core_pattern`. Sunt necesare doar antetul listei de swap și `\|/bin/false`. Reaplică profilul 07 după reboot |
+| setup_context, setup_lock | Verifică ruta de operare, identitatea operatorului și eventualele operații administrative concurente. Nu elimina blocarea |
+| volume_record, mountpoint, backing_device | Verifică instalarea 07, proprietarii, registrul existent, montările și suportul dedicat. Nu recrea volumul și nu suprascrie registrul |
+| luks_open, luks_open_exit, luks_open_timeout | Confirmă local identitatea suportului și diagnosticul cryptsetup. Codul singur nu identifică o parolă greșită |
+| xfs_identity, xfs_mount, xfs_quotas, layout | Verifică identitatea XFS, montarea, prjquota și directoarele private. Păstrează serviciile oprite până la confirmarea completă |
+
+La actualizarea din 03/07 către 10–11 urmează [reluarea cu serviciile oprite](RESULTS-1011.md#reluarea-pe-instalarea-existentă-03-și-07) înainte de repornirea Docker.
+
 ### Pornirea obișnuită pe Kubuntu
 
 După fiecare reboot al laboratorului dedicat verifică memoria cu `free -h`. Continuă numai dacă există suficientă memorie pentru dezactivarea swapului și [profilul gazdei](DEPLOY-07.md#profilul-gazdei-dedicate) este deja instalat. Introdu parola LUKS a volumului activ la promptul cryptsetup. Oprește-te la primul refuz și păstrează imaginea. Comanda open verifică volumul deja înregistrat. Nu relua crearea, migrarea sau activarea copiei.

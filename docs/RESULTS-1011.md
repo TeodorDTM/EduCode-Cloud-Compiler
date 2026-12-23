@@ -9,12 +9,18 @@ Baza este `c1230f3`. Node 22.22.1, teste sintetice fără Docker, runsc, XFS sau
 | Comandă | Rezultat |
 |---|---|
 | npm run build:manager | Compilare reușită |
-| npm test | 550/550 offline, anterior 514. Grupe în ordinea runnerului 56, 119, 58, 126, 117, 4, 47, 15, 8 |
+| npm test | 553/553 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 118, 4, 47, 15, 8 |
 | npm run test:frontend | 15/15, incluse în offline. Modele, DOM și Monaco simulate |
 | npm run test:loopback | 44/44 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
 | bash -n, shellcheck -x și --dry-run pentru publication.sh | Au trecut. Fără --apply |
 
 [Fișierele sintetice](../infra/verify/test_atomic_files.py) exercită helperul real pe disc, inclusiv scriere scurtă, defecțiune după un bloc, linkuri, FIFO, quota, fsync, rename, curățare și instantanee înainte și după publicare. [Testele managerului](../tests/publication.test.js) simulează conexiunile, operații simultane, restart, suspendare și reconciliere. [Testele HTTP](../tests/publication.loopback.test.js) trec prin autentificare, rutele aplicației, serviciile de fișiere, validarea planului și helperul Python într-un home temporar. Nu pornesc daemonul managerului. [Conflictele](../frontend/qa/conflict.test.cjs) și [încărcările](../frontend/qa/upload.test.cjs) acoperă recuperare, tastatură, stare offline, reconectare, alegeri și loturi.
+
+## Încercare blocată pe Kubuntu · 23 decembrie 2026
+
+Operatorul a obținut simularea din rădăcina checkout-ului. Deschiderea volumului a fost refuzată cu `stage: null`. A lipsit socketul managerului, verificarea LUKS a oprit manager-flow și publication înainte de crearea contului, iar health.js nu era instalat. În timpul diagnosticării, /proc/swaps indica un swap activ, core_pattern era cel cerut, montarea și maparea lipseau. Instalarea 03 din /opt/educode era mai veche decât codul din checkout. Nu există un rezultat al probelor de întrerupere, concurență sau cotă din această încercare.
+
+La open, verificarea swapului precede citirea registrului și solicitarea parolei. Refuzul în această etapă nu permite concluzii despre parolă sau integritatea volumului. Actualizarea raportează coduri fixe pentru swap, core_pattern, registru, suport, deblocare și montare. Verificarea locală `./infra/verify/publication.sh --check-install` a semnalat codul vechi. Extracția într-un director temporar a confirmat conținutul arhivei de actualizare. Serviciile și volumul se verifică separat de operator.
 
 ## Fișă de completat de operator
 
@@ -49,23 +55,69 @@ git status --short
 ./infra/verify/publication.sh --dry-run
 ```
 
-3. Confirmă că nu există operații active. La actualizare oprește webul, apoi serviciile și socketurile vechi 03. Actualizează ca un ansamblu codul, modulul nativ, storage.py, clienții de verificare inclusiv publication.js și unitățile din [instalarea 03](DEPLOY-03.md#instalare-de-laborator). Păstrează configurația locală verificată și conturile de serviciu. Pe volumul existent 07, din același checkout, pregătește directorul privat, verifică stocarea și pornește serviciile după ce dependențele 07 sunt satisfăcute. Nu folosi create sau migrate la actualizare.
+### Reluarea pe instalarea existentă 03 și 07
+
+3. Acest traseu se aplică laboratorului Kubuntu deja instalat, după reboot, cu volumul închis, profilul 07 instalat, servicii fără activitate și fără alte containere în lucru. Pentru o instalare nouă urmează [03](DEPLOY-03.md#instalare-de-laborator) și [07](DEPLOY-07.md). Oprește-te la primul refuz din oricare bloc. Înainte de swapoff verifică memoria disponibilă. Salvează lucrul deschis. Dezactivarea swapului este globală și poate epuiza memoria unei gazde încărcate. Nu șterge fișierul de swap.
 
 ```bash
-sudo ./infra/setup-storage.sh open --apply
+cd /home/teodor/EduCode &&
+free -h &&
+cat /proc/swaps /proc/sys/kernel/core_pattern
+```
+
+Dacă memoria permite, aplică [profilul după reboot](STORAGE-07.md#pornirea-obișnuită-pe-kubuntu). Introdu parola volumului existent numai la promptul local cryptsetup. Nu rula create, provision, activate, migrate sau grow pentru această actualizare.
+
+```bash
+cd /home/teodor/EduCode &&
+sudo systemctl stop educode-web.service educode-{manager,verify}.{socket,service} docker.socket docker.service containerd.service &&
+sudo swapoff --all &&
+sudo systemctl mask --runtime hibernate.target hybrid-sleep.target suspend-then-hibernate.target &&
+sudo sysctl -p /etc/sysctl.d/99-educode-core.conf &&
+sudo ./infra/setup-storage.sh open --apply &&
+sudo ./infra/setup-storage.sh health
+```
+
+Așteaptă `encrypted: true`, `mapping: active` și rezultat ok. Open pregătește inclusiv manager-intents pe volumul verificat. La refuz păstrează imaginea și registrul. Consultă [codurile de refuz](STORAGE-07.md#diagnostic-la-deschidere).
+
+4. Actualizează codul dintr-o revizie curată și revizuită. Blocul Bash este pentru instalarea 03 existentă cu directoare de cod controlate de root, fără legături simbolice sau acces la scriere pentru web. Presupune că pachetele, configurația locală, egress și restul unităților corespund deja reviziei. Comenzile cmp opresc procedura la diferențe. În acel caz verifică instalarea din [03](DEPLOY-03.md) înainte de a continua. Păstrează configurația locală, node_modules și datele. Nu recrea utilizatorii.
+
+```bash
+cd /home/teodor/EduCode &&
+set -o pipefail &&
+git diff --quiet HEAD -- &&
+npm run build:manager &&
+cmp package.json /opt/educode/package.json &&
+cmp package-lock.json /opt/educode/package-lock.json &&
+cmp infra/educode.env /opt/educode/infra/educode.env &&
+cmp infra/plans.conf /opt/educode/infra/plans.conf &&
+cmp infra/egress.py /opt/educode/infra/egress.py &&
+git -c tar.umask=0022 archive HEAD backend shared manager frontend infra/{student,storage,sandbox_host}.py infra/verify/{manager_flow,operations,publication}.js |
+  sudo tar -x --no-same-owner --no-overwrite-dir -C /opt/educode &&
+sudo install -o root -g root -m 0755 manager/build/peer.node /opt/educode/manager/build/peer.node &&
+sudo install -o root -g root -m 0644 infra/educode-manager.service /etc/systemd/system/educode-manager.service &&
+./infra/verify/publication.sh --check-install &&
 sudo /usr/bin/python3 -IB /opt/educode/infra/storage.py
-sudo systemctl daemon-reload
-sudo systemctl start educode-verify.socket educode-manager.socket educode-web.service
-sudo ./infra/verify/manager-access.sh --apply
-sudo ./infra/verify/manager-flow.sh --apply
+```
+
+Verificarea --check-install este doar de citire și se poate rula separat înainte de actualizare. Compară fișierele de cod necesare probelor și unitatea managerului. Nu pornește servicii și nu confirmă starea runtime. Dacă actualizarea a fost întreruptă, lasă serviciile oprite și repetă blocul complet din aceeași revizie după remediere.
+
+5. După PASS la verificarea instalării și succesul controlului de stocare, reîncarcă unitățile, inclusiv serviciul egress de pe volumul montat. Pornește dependențele 07 înainte de manager și web.
+
+```bash
+sudo systemctl daemon-reload &&
+sudo systemctl start educode-egress.service containerd.service docker.service &&
+sudo ./infra/setup-egress.sh --apply &&
+sudo systemctl start educode-verify.socket educode-manager.socket educode-web.service &&
+sudo ./infra/verify/manager-access.sh --apply &&
+sudo ./infra/verify/manager-flow.sh --apply &&
 sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
 ```
 
-4. După PASS la 03 și curățare completă, oprește webul. Rulează [scriptul](../infra/verify/publication.sh) din checkout. Fără argument sau cu --dry-run descrie doar proba. Numai --apply permite execuția.
+6. După PASS la 03 și curățare completă, oprește webul. Rulează [scriptul](../infra/verify/publication.sh) din checkout. Fără argument sau cu --dry-run descrie doar proba. Numai --apply permite execuția.
 
 ```bash
-sudo systemctl stop educode-web.service
-sudo ./infra/verify/publication.sh --apply
+sudo systemctl stop educode-web.service &&
+sudo ./infra/verify/publication.sh --apply &&
 sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
 ```
 
@@ -86,6 +138,6 @@ PASS curățare
 PASS 10+11
 ```
 
-5. Verifică în health că toate cozile și operațiile active sunt la zero, pendingPublications=0 și cleanupBlocked=false. Confirmă lipsa workerilor, a proceselor orfane, a resurselor temporare ale contului și a erorilor de reluare. La eșec păstrează webul oprit. Consultă local jurnalul managerului și verificatorului. Folosește [recuperarea 03](DEPLOY-03.md#probe-manuale-pe-kubuntu) numai după confirmarea ID-ului sintetic și proprietarului. Nu șterge manual intenții sau fișiere după prefix. La blocarea daemonului ori pierderea gazdei, curățarea automată trebuie verificată din nou.
-6. După curățare, pornește webul numai în laborator. Folosește două sesiuni sintetice cu baza A. Salvează B într-una și editează C în cealaltă, inclusiv offline. Verifică „Nesalvat”, refuzul după reconnect, Alt+Shift+S, copierea ambelor texte cu clipboard blocat, Compară, Esc, fiecare alegere, recuperarea și expirarea. Modifică din nou discul înainte de „Păstrez versiunea mea” și cere un nou conflict. Repetă cu modificări din terminal, git și Run, inclusiv în timpul salvării. Măsoară pauzele și confirmă reluarea shell-ului și a celorlalți workeri. Repetă cu folder, coliziune, anulare, fișier prea mare și rezultat parțial pe un ecran mic. Elimină conturile sintetice conform procedurii 03.
-7. Repetă verificările de izolare și supraveghere în condițiile 04 și 08–09. Confirmă separat pe infrastructura țintă semantica de persistență, coerența Gofer/XFS și comportamentul după restart. Repetă pe Ubuntu Server înainte de pilot. Nu deduce durabilitatea la pierderea alimentării doar din teste cu semnale sau reboot controlat.
+7. Verifică în health că toate cozile și operațiile active sunt la zero, pendingPublications=0 și cleanupBlocked=false. Confirmă lipsa workerilor, a proceselor orfane, a resurselor temporare ale contului și a erorilor de reluare. La eșec păstrează webul oprit. Consultă local jurnalul managerului și verificatorului. Folosește [recuperarea 03](DEPLOY-03.md#probe-manuale-pe-kubuntu) numai după confirmarea ID-ului sintetic și proprietarului. Nu șterge manual intenții sau fișiere după prefix. La blocarea daemonului ori pierderea gazdei, curățarea automată trebuie verificată din nou.
+8. După curățare, pornește webul numai în laborator. Folosește două sesiuni sintetice cu baza A. Salvează B într-una și editează C în cealaltă, inclusiv offline. Verifică „Nesalvat”, refuzul după reconnect, Alt+Shift+S, copierea ambelor texte cu clipboard blocat, Compară, Esc, fiecare alegere, recuperarea și expirarea. Modifică din nou discul înainte de „Păstrez versiunea mea” și cere un nou conflict. Repetă cu modificări din terminal, git și Run, inclusiv în timpul salvării. Măsoară pauzele și confirmă reluarea shell-ului și a celorlalți workeri. Repetă cu folder, coliziune, anulare, fișier prea mare și rezultat parțial pe un ecran mic. Elimină conturile sintetice conform procedurii 03.
+9. Repetă verificările de izolare și supraveghere în condițiile 04 și 08–09. Confirmă separat pe infrastructura țintă semantica de persistență, coerența Gofer/XFS și comportamentul după restart. Repetă pe Ubuntu Server înainte de pilot. Nu deduce durabilitatea la pierderea alimentării doar din teste cu semnale sau reboot controlat.
