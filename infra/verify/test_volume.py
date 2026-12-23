@@ -1,6 +1,7 @@
 """Refusal paths never access a real device or run a system utility."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -21,7 +22,6 @@ class Volume(unittest.TestCase):
 
     def test_manager_intents_owned_by_private_manager_uid_and_checked_on_volume(self):
         from types import SimpleNamespace
-        import json
         root=self.path.parent
         owners={"web": 4001, "manager-intents": 4002}
         accounts={"educode-web": 4001, "educode-manager": 4002}
@@ -50,6 +50,38 @@ class Volume(unittest.TestCase):
                 v.main([op] + (["--size-gib", "33"] if op == "grow" else []))
         self.command.assert_not_called()
         self.query.assert_not_called()
+
+    def test_open_reports_active_swap_and_bad_core_before_reading_any_volume(self):
+        proc = self.path.parent
+        (proc / "sys/kernel").mkdir(parents=True)
+        header = "Filename Type Size Used Priority\n"
+        for extra, core, code in (("/private-swap file 128 0 -1\n", "|/bin/false", "swap_active"),
+                                  ("", "private-handler", "core_pattern")):
+            (proc / "swaps").write_text(header + extra)
+            (proc / "sys/kernel/core_pattern").write_text(core)
+            log = StringIO()
+            with self.subTest(stage=code), patch.object(v.s, "PROC", proc), patch.object(v, "locked"), \
+                    patch.object(v, "trusted") as trusted, redirect_stderr(log):
+                with self.assertRaises(SystemExit) as failure:
+                    v.main(["open", "--apply"])
+                event = json.loads(log.getvalue())
+                self.assertEqual((event["result"], event["stage"]), ("deny", code))
+                self.assertNotIn("private", log.getvalue() + str(failure.exception))
+                trusted.assert_not_called()
+        self.command.assert_not_called()
+        self.query.assert_not_called()
+
+    def test_open_reports_missing_record_or_unlock_failure_without_fallback(self):
+        with patch.object(v.s, "no_spill"), patch.object(v, "trusted"), patch.object(v, "create") as create, \
+                patch.object(v, "bare"), patch.object(v.s, "mounts", return_value=[]), \
+                patch.object(v.s, "pin", return_value={"kind":"loop"}), patch.object(v, "attach"), \
+                patch.object(v, "unlock", side_effect=subprocess.CalledProcessError(2, ["private"])):
+            with patch.object(v.os.path, "lexists", return_value=False), self.assertRaisesRegex(v.s.Failure, "^volume_record$"):
+                v.mount_volume("open", "loop", 32)
+            with patch.object(v.os.path, "lexists", side_effect=[True, False]), self.assertRaisesRegex(v.s.Failure, "^luks_open_exit$"):
+                v.mount_volume("open", "loop", 32)
+            create.assert_not_called()
+        self.command.assert_not_called()
 
     def test_cli_dry_run_and_reject_arbitrary_devices(self):
         for args,ok in [([],True), (["create","--dev"],True), (["create","--new-lv",str(v.s.LV)],True),

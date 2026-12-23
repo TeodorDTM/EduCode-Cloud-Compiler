@@ -38,12 +38,14 @@ def confirm(operation):
 
 @contextmanager
 def locked():
-    require(os.geteuid() == 0 and s.ROOT == Path("/srv/educode")
-            and s.LOOP == Path("/srv/educode-vault/data.luks"))
-    os.umask(0o077)
-    fd = os.open("/run/educode-setup.lock", os.O_NOFOLLOW | os.O_CREAT | os.O_RDONLY, 0o600)
+    with s.stage("setup_context"):
+        require(os.geteuid() == 0 and s.ROOT == Path("/srv/educode")
+                and s.LOOP == Path("/srv/educode-vault/data.luks"))
+        os.umask(0o077)
+        fd = os.open("/run/educode-setup.lock", os.O_NOFOLLOW | os.O_CREAT | os.O_RDONLY, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with s.stage("setup_lock"):
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
     finally:
         os.close(fd)
@@ -159,27 +161,41 @@ def layout():
 
 def mount_volume(action, kind, size):
     s.no_spill()
-    trusted(s.PIN.parent)
-    if os.path.lexists(s.PIN):
-        record = s.pin()
-        require(action == "open" or record["kind"] == kind)
-        if any(path == s.ROOT for path, *_ in s.mounts("1")):
+    with s.stage("volume_record"):
+        trusted(s.PIN.parent)
+        registered = os.path.lexists(s.PIN)
+        if registered:
+            record = s.pin()
+            require(action == "open" or record["kind"] == kind)
+        else:
+            require(action == "create")
+    if registered:
+        with s.stage("mount_identity"):
+            mounted = any(path == s.ROOT for path, *_ in s.mounts("1"))
+        if mounted:
             s.verify()
             with s.stage("layout"):
                 layout()
             return
-        bare()
+        with s.stage("mountpoint"):
+            bare()
         if os.path.lexists(s.MAPPER):
-            s.mapping(s.SYS / s.node_id(s.MAPPER), record, mounted=False)
+            with s.stage("mapper_node"):
+                s.mapping(s.SYS / s.node_id(s.MAPPER), record, mounted=False)
         else:
-            unlock(attach() if record["kind"] == "loop" else s.LV, record)
+            with s.stage("backing_device"):
+                raw = attach() if record["kind"] == "loop" else s.LV
+            with s.stage("luks_open"):
+                unlock(raw, record)
     else:
-        require(action == "create")
-        bare()
+        with s.stage("mountpoint"):
+            bare()
         create(kind, size)
-    require(s.query("blkid", "-p", "-s", "TYPE", "-o", "value", s.MAPPER) == "xfs"
-            and s.query("blkid", "-p", "-s", "LABEL", "-o", "value", s.MAPPER) == "EDUCODE")
-    run("mount", "-t", "xfs", "-o", "prjquota", s.MAPPER, s.ROOT)
+    with s.stage("xfs_identity"):
+        require(s.query("blkid", "-p", "-s", "TYPE", "-o", "value", s.MAPPER) == "xfs"
+                and s.query("blkid", "-p", "-s", "LABEL", "-o", "value", s.MAPPER) == "EDUCODE")
+    with s.stage("xfs_mount"):
+        run("mount", "-t", "xfs", "-o", "prjquota", s.MAPPER, s.ROOT)
     s.verify()
     with s.stage("layout"):
         layout()
@@ -318,6 +334,10 @@ def main(argv):
                 s.verify()
     except Exception as error:
         s.audit(action, "deny", error)
+        if isinstance(error, s.Failure) and str(error) == "swap_active":
+            sys.exit("Swap activ. Verifică memoria cu free -h și urmează pornirea din docs/STORAGE-07.md.")
+        if isinstance(error, s.Failure) and str(error) == "core_pattern":
+            sys.exit("Protecția pentru core dump nu este confirmată. Verifică profilul din docs/DEPLOY-07.md.")
         sys.exit("Operație refuzată. Verifică docs/STORAGE-07.md.")
     s.audit(action, "ok")
 

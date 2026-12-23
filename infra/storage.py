@@ -169,9 +169,13 @@ def mount_proof(namespace, number):
 
 
 def no_spill():
-    swaps = (PROC / "swaps").read_text().splitlines()
-    require(len(swaps) == 1 and swaps[0].split() == ["Filename", "Type", "Size", "Used", "Priority"])
-    require((PROC / "sys/kernel/core_pattern").read_text().strip() == "|/bin/false")
+    with stage("swap_status"):
+        swaps = (PROC / "swaps").read_text().splitlines()
+        require(swaps and swaps[0].split() == ["Filename", "Type", "Size", "Used", "Priority"])
+        if len(swaps) != 1:
+            raise Failure("swap_active")
+    with stage("core_pattern"):
+        require((PROC / "sys/kernel/core_pattern").read_text().strip() == "|/bin/false")
 
 
 def check_loop(raw, loop_file=None):
@@ -275,8 +279,7 @@ def project_quotas(number, *, root=None, mapper=None):
 
 
 def verify(device=None):
-    with stage("swap_or_core"):
-        no_spill()
+    no_spill()
     with stage("mapper_node"):
         actual = SYS / node_id(MAPPER)
         require(device is None or device == actual)
