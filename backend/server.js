@@ -27,7 +27,7 @@ const {
 const {SandboxError} = require('./services/containerRuntime');
 function sandboxFailure(res,error) {
     if (!(error instanceof SandboxError)) return false;
-    const status={CONFLICT:409,EXISTS:409,MISSING:409,BASE_REQUIRED:428,NO_SPACE:507,FILE_LIMIT:413,
+    const status={UPLOAD_GONE:404,CHUNK_CONFLICT:409,INCOMPLETE:409,HASH_MISMATCH:422,DESTINATION:400,CONFLICT:409,EXISTS:409,MISSING:409,BASE_REQUIRED:428,NO_SPACE:507,FILE_LIMIT:413,
         UNSAFE:400,INVALID_REQUEST:400,INVALID_NAME:400,INTERRUPTED:400,RATE_LIMIT:429}[error.code]||503;
     res.status(status).json({success:false,code:error.code,error:error.message,version:error.version,partial:error.partial});
     return true;
@@ -64,6 +64,8 @@ app.use(['/api/save','/api/fs/write'],async(req,res,next)=>{
     if(retry)return res.set('Retry-After',String(retry)).status(429).json({success:false,code:'RATE_LIMIT',error:'Prea multe salvări. Reîncercăm în curând.'});
     next();
 });
+const transfers=require('./services/transfers');
+app.use('/api/fs/transfers',transfers.router(sandboxFailure,security,authMiddleware,protection.uploadGuard));
 app.use('/api/fs/upload',protection.uploadGuard,express.json({limit:'22mb'}));
 app.use(['/api/login','/api/register','/api/verify','/api/forgot-password','/api/reset-password','/api/resend-verification','/api/change-password','/api/oauth/complete'],express.json({limit:'16kb'}));
 app.use(express.json({limit:'6mb'}));
@@ -317,7 +319,7 @@ app.post('/api/fs/inspect', authMiddleware, async (req, res) => {
 app.post('/api/fs/content', authMiddleware, async (req, res) => {
     try {
         const content = await readWorkspaceFile(req.user.userId, req.body.filePath, 'binary');
-        res.set({'Content-Type':'application/octet-stream', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'});
+        res.set(transfers.safeHeaders);
         res.send(Buffer.from(content, 'base64'));
     } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
 });

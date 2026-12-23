@@ -38,7 +38,7 @@ async function reply(stream,op) {
     if (diagnostics.hasSubscribers) diagnostics.publish({stage:data?.stage,errno:data?.errno,
         linked:data?.success===true && data.publication==='linkat'});
     if (data?.success!==true) {
-        if (['EXISTS','CONFLICT','MISSING','NO_SPACE','INTERRUPTED','UNCERTAIN','INVALID_NAME','UNSAFE','BASE_REQUIRED'].includes(data?.code)) {
+        if (['HASH_MISMATCH','BUSY','EXISTS','CONFLICT','MISSING','NO_SPACE','INTERRUPTED','UNCERTAIN','INVALID_NAME','UNSAFE','BASE_REQUIRED'].includes(data?.code)) {
             const error=new SandboxError(data.code);
             if (['EXISTS','CONFLICT'].includes(data.code) && (validVersion(data.version) || metadataVersion(data.version)))
                 error.version=data.version;

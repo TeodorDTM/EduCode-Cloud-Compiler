@@ -41,7 +41,7 @@ SUITES = {
                  "frontend/qa/upload.test.cjs": 4},
     "tooling": {"tools/test_hygiene.py": 2, "tools/test_lab.py": 4, "tools/test_selection.py": 3},
     "loopback": {
-        "tests/publication.loopback.test.js": 7,
+        "tests/transfers.loopback.test.js": 6, "tests/publication.loopback.test.js": 7,
         "tests/browser-fixtures.loopback.test.js": 2,
         "tests/account-settings.loopback.test.js": 6, "tests/security.loopback.test.js": 13,
         "tests/oauth.loopback.test.js": 7, "tests/project-destinations.loopback.test.js": 6,

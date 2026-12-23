@@ -33,11 +33,12 @@ async function accountLimits(req,res,next){
  next();
 }
 let uploads=0;
-async function uploadGuard(req,res,next){
+async function uploadGuard(req,res,next,part=false){
  if(req.method!=='POST')return next();
- if(uploads>=1||await security.limit('upload:'+req.user.userId,20,300000))return res.set('Retry-After','10').status(429).json({success:false,error:'Încărcare indisponibilă. Reîncearcă mai târziu.'});
+ if(uploads>=1||!part && await security.limit('upload:'+req.user.userId,20,300000))return res.set('Retry-After','10').status(429).json({success:false,error:'Încărcare indisponibilă. Reîncearcă mai târziu.'});
  // Recheck after the asynchronous limiter so concurrent requests cannot bypass the cap.
  if(uploads>=1)return res.set('Retry-After','10').status(429).json({success:false,error:'Încărcare indisponibilă. Reîncearcă mai târziu.'});
+ if(res.destroyed)return;
  uploads++;let released=false;const release=()=>{if(!released){released=true;uploads--;}};res.once('close',release);res.once('finish',release);next();
 }
 function pages(app){
