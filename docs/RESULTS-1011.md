@@ -4,7 +4,7 @@
 
 ## Sinteza livrării
 
-[Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut de două ori. [Repetarea după corecția de audit](#repetarea-confirmată-pe-kubuntu) a trecut fără avertismentul inițial. [Proba Chrome](#chrome-cu-două-file-și-stocare-simulată) a verificat separat interfața. Rămân verificările integrate prin HTTPS și probele manuale din pașii 8–9.
+[Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut de două ori. [Repetarea după corecția de audit](#repetarea-confirmată-pe-kubuntu) a trecut fără avertismentul inițial. [Proba Chrome](#chrome-cu-două-file-și-stocare-simulată) a verificat separat interfața. Urmează [proba modificărilor externe](#modificări-din-terminal-run-și-git), apoi verificările integrate prin HTTPS și probele manuale din pașii 8–9.
 
 Ramura `feat/atomic-versioned-files` modifică 63 de fișiere față de `c1230f3`. Lista completă se obține cu `git diff --name-only c1230f3 HEAD`.
 
@@ -26,7 +26,7 @@ Baza este `c1230f3`. Node 22.22.1, teste sintetice fără Docker, runsc, XFS sau
 | Comandă | Rezultat |
 |---|---|
 | npm run build:manager | Compilare reușită |
-| npm test | 566/566 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 130, 4, 47, 16, 8 |
+| npm test | 569/569 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 133, 4, 47, 16, 8 |
 | npm run test:frontend | 16/16, incluse în offline. Modele, DOM și Monaco simulate |
 | npm run test:loopback | 46/46 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
 | bash -n, shellcheck -x și --dry-run pentru publication.sh | Au trecut. Fără --apply |
@@ -155,16 +155,31 @@ Reverifică rezultatele și jurnalul conform pasului 7 înainte de repornirea we
 
 Cele 153 de evenimente filtrate pentru acest cont sintetic în 23 decembrie 2026, 14:53:15–14:53:54 UTC, includ eliminarea workerului după restart, 31 de încărcări acceptate și eliminarea contului. Nu s-a repetat `file_reap · CLEANUP_FAILED`. Momentul suprapunerii rămâne acoperit determinist prin testul offline.
 
-### Actualizarea interfeței după repetare
+### Modificări din terminal, Run și git
 
-Corecția `da3402e` privește doar mesajul de reconectare. Dacă webul este încă oprit și singura diferență instalată este `frontend/js/workspace-state.js`, actualizează acest fișier din checkout-ul curat. Nu este necesară repetarea întreruperilor managerului.
+**publication.sh --external --apply · result: not run.** Proba suplimentară rulează cu webul oprit, independent de proxy. Folosește aceleași verificări de instalare, laborator dedicat gol, stocare, imagine, limite, inventar și curățare ca la pasul 6. Creează un singur cont sintetic nou. Clientul folosește exclusiv managerul sub UID web, cu termen de 120 s pentru scenariu. Nu repetă opririle și umplerea cotei. Fără --apply, modul --external rămâne o simulare.
+
+Pentru instalarea care a trecut proba la `7ec9ad3`, verificarea ar trebui să indice doar `frontend/js/workspace-state.js` pentru mesajul de reconectare și `infra/verify/publication.js` pentru clientul sintetic. Pe același laborator gol, cu serviciul web inactiv și managerul disponibil, rulează din checkout-ul curat.
 
 ```bash
 cd /home/teodor/EduCode &&
 git diff --quiet HEAD -- &&
+./infra/verify/publication.sh --external --dry-run &&
 sudo install -o root -g root -m 0644 frontend/js/workspace-state.js /opt/educode/frontend/js/workspace-state.js &&
-./infra/verify/publication.sh --check-install
+sudo install -o root -g root -m 0644 infra/verify/publication.js /opt/educode/infra/verify/publication.js &&
+./infra/verify/publication.sh --check-install &&
+sudo ./infra/verify/publication.sh --external --apply &&
+sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
 ```
+
+1. Terminalul schimbă fișierul de test și pregătește indexul git local. O încercare de salvare cu baza anterioară trebuie să întoarcă CONFLICT cu versiunea corectă și să păstreze textul.
+2. Run Python citește textul scris din terminal, modifică fișierul și așteaptă pe stdin. Se repetă verificarea conflictului.
+3. Clientul salvează pe baza actuală, cu terminalul și Run deschise. După reluare ambele trebuie să citească textul nou. Durata save_ms include întreaga cerere de salvare. Pauza izolată poate fi mai scurtă.
+4. Git restaurează fișierul din indexul local. Se cere al treilea conflict. Proba nu folosește repo-ul operatorului sau un server git. Controlează absența temporarelor și a workerilor înainte de ștergerea resurselor sintetice. Se verifică schimbări ordonate între citire și salvare. O scriere în zbor în momentul suspendării rămâne un caz separat.
+
+Ieșirea așteptată include `PASS terminal`, `PASS run`, `PASS resume · save_ms` cu un număr, `PASS git`, `PASS external`, `PASS curățare` și `PASS 10+11 external`. Verifică health conform pasului 7. La refuz, păstrează webul oprit.
+
+### Accesul din browser pe instalarea de laborator
 
 La verificarea în citire după repetare, webul era oprit și portul TCP 443 nu avea ascultător local. [Profilul de laborator 07](../infra/verify/storage_lab.py) propune `https://localhost` la crearea configurației. O configurație existentă poate avea altă origine. Înainte de pasul 8 confirmă local originea HTTPS, certificatul, proxy-ul autorizat, transmiterea schemei HTTPS și conexiunile WebSocket conform [07](DEPLOY-07.md). Nu transmite web.env și nu dezactiva validările HTTPS. Folosește numai un cont sintetic verificat al aplicației. Contul temporar din script a fost șters și nu are sesiune web.
 
@@ -186,7 +201,8 @@ La verificarea în citire după repetare, webul era oprit și portul TCP 443 nu 
 | Curățare finală și health | result: passed · avertisment de audit investigat separat |
 | Repetare după corecția de audit din 6ee57bd | result: passed · confirmată de operator, fără avertismentul anterior |
 | Întrerupere între linkat și unlink sau în timpul fsync pe gazdă | result: not run |
-| Modificări concurente din terminal, Run sau git, coerență între instanțe și latență la suspendare | result: not run |
+| Modificări din terminal, Run și git, coerență după reluare și timp de salvare | result: not run |
+| Scrieri externe în curs la suspendare și durata efectivă a pauzei | result: not run |
 | Chrome local, Monaco, două file, reconectare și tastatură cu stocare simulată | result: passed · probă separată de laborator |
 | Browser prin HTTPS cu gVisor, cititor de ecran și dispozitiv slab | result: not run |
 | Durabilitate pe suportul țintă după oprire necontrolată | result: not run |
