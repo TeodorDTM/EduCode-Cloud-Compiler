@@ -6,7 +6,7 @@ const {account,fullId}=require('./sandboxPolicy');
 const {SandboxError}=require('../shared/protocol');
 const {validateProjectDirectory,validateFolderName}=require('../shared/paths');
 
-const writes=new Set(['write','upload','create','projectCreate','copy','rename','delete','mkdir','projectMkdir']);
+const writes=new Set(['uploadStart','uploadChunk','uploadFinish','uploadAbort','write','upload','create','projectCreate','copy','rename','delete','mkdir','projectMkdir']);
 function check(ok) { if(!ok) throw new SandboxError('CLEANUP_FAILED'); }
 function recordFor(r,binding) {
     const path=r.op==='projectCreate'?posix.join(r.path,r.name):posix.dirname(r.destination||r.path);
@@ -29,8 +29,10 @@ class Journal {
         const meta=fs.lstatSync(dir);
         check(meta.isDirectory() && meta.uid===process.getuid() && (meta.mode&0o7777)===0o700);
         const files=fs.readdirSync(dir);
-        check(files.length<=128);
+        this.uploadFiles=files.filter(name=>/^upload-[a-f0-9]{64}$/.test(name));
+        check(this.uploadFiles.length<=256 && files.length-this.uploadFiles.length<=128);
         for(const name of files) {
+            if(this.uploadFiles.includes(name))continue;
             if (/^\.[a-f0-9]{32}$/.test(name)) {
                 fs.unlinkSync(dir+'/'+name); // never committed, no worker could publish
                 continue;

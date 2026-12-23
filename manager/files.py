@@ -79,7 +79,7 @@ def info_at(fd, name):
     return info
 
 
-def regular(fd, name):
+def regular(fd, name, writable=False):
     # Pin without opening a device or FIFO, as in recovery_tree.py.
     global stage
     stage = "pin"
@@ -89,7 +89,7 @@ def regular(fd, name):
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise Limit("UNSAFE")
         stage = "reopen"
-        return open("/proc/self/fd/" + str(pin), "rb")
+        return open("/proc/self/fd/" + str(pin), "r+b" if writable else "rb")
     finally:
         os.close(pin)
 
@@ -101,7 +101,10 @@ def signature(info):
 
 def version(data, info):
     # Device/inode numbers may belong to a different runsc instance on the next read.
-    digest = hashlib.sha256(data)
+    return revision(hashlib.sha256(data), info)
+
+
+def revision(digest, info):
     digest.update(f":{info.st_size}:{info.st_mtime_ns}:{info.st_mode}".encode())
     return digest.hexdigest()
 
@@ -209,7 +212,97 @@ def alternatives(name):
         yield component(f"{stem} ({i}){ext}")
 
 
-def store(fd, name, data):
+def digest_file(fd, name, source):
+    before = os.fstat(source.fileno())
+    left = length(before.st_size)
+    digest = hashlib.sha256()
+    while left:
+        block = source.read(min(left, 65536))
+        if not block:
+            raise Limit("BUSY")
+        digest.update(block)
+        left -= len(block)
+    if signature(before) != signature(info_at(fd, name)):
+        raise Limit("BUSY")
+    return digest, before
+
+
+def staged_upload():
+    home = directory(r["home"])
+    token = r["stageToken"]
+    if len(token) != 32 or any(c not in "0123456789abcdef" for c in token):
+        raise ValueError()
+    tmp = PREFIX + token
+    if op == "uploadAbort":
+        r["token"] = token
+        reap(home, r["home"].count("/"))
+        return {}
+
+    total = length(r["total"])
+    if op == "uploadStart":
+        fd, name = parent(r["path"])
+        info_at(fd, name)
+        if os.fstat(fd).st_dev != os.fstat(home).st_dev:
+            raise Limit("UNSAFE")
+        raw = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=home)
+        try:
+            # Charge real blocks and an inode now, including on Gofer without fallocate.
+            with os.fdopen(raw, "wb") as target:
+                os.fchmod(raw, 0o600)
+                zero = bytes(65536)
+                for offset in range(0, total, len(zero)):
+                    target.write(zero[:total - offset])
+                target.flush()
+                os.fsync(raw)
+                if os.fstat(raw).st_size != total:
+                    raise Limit("INTERRUPTED")
+            os.fsync(home)
+        except Exception:
+            os.unlink(tmp, dir_fd=home)
+            os.fsync(home)
+            raise
+        return {}
+
+    with regular(home, tmp, writable=op == "uploadChunk") as source:
+        info = os.fstat(source.fileno())
+        if (info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size != total
+                or signature(info) != signature(info_at(home, tmp))):
+            raise Limit("UNSAFE")
+        if op == "uploadChunk":
+            offset = r["index"] * r["chunkSize"]
+            if offset < 0 or r["size"] != min(r["chunkSize"], total - offset):
+                raise Limit("INTERRUPTED")
+            data = payload()
+            if os.pwrite(source.fileno(), data, offset) != len(data):
+                raise Limit("INTERRUPTED")
+            os.fsync(source.fileno())
+            return {}
+        if op != "uploadFinish":
+            raise ValueError()
+        digest = hashlib.sha256()
+
+        def fill(target):
+            for offset in range(0, total, 65536):
+                block = source.read(min(total - offset, 65536))
+                digest.update(block)
+                target.write(block)
+            if signature(info) != signature(info_at(home, tmp)) or digest.hexdigest() != r["sha256"]:
+                raise Limit("HASH_MISMATCH")
+
+        fd, name = parent(r["path"])
+        result = store(fd, name, None, fill)
+        if "code" in result:
+            return result
+        try:
+            result.update(size=total, sha256=digest.hexdigest(), version=revision(digest, info_at(fd, result["fileName"])))
+            os.unlink(tmp, dir_fd=home)
+            os.fsync(home)
+        except Exception:
+            raise Limit("UNCERTAIN")
+        return result
+
+
+def store(fd, name, data, fill=None):
     global stage
     stage = "target"
     before = info_at(fd, name)
@@ -231,7 +324,10 @@ def store(fd, name, data):
             if before.st_size > limits["file"]:
                 return dict(code="CONFLICT" if overwrite else "EXISTS", version="metadata-" + version(b"", before))
             with regular(fd, name) as f:
-                disk, current = snapshot(fd, name, f)
+                if fill:
+                    current = revision(*digest_file(fd, name, f))
+                else:
+                    disk, current = snapshot(fd, name, f)
             if not overwrite:
                 return dict(code="EXISTS", version=current)
             if op == "write" and disk == data:
@@ -239,7 +335,10 @@ def store(fd, name, data):
                 return dict(version=current, unchanged=True)
             if r["baseVersion"] != current:
                 return dict(code="CONFLICT", version=current)
-    token = publish(fd, name, lambda f: f.write(data), before, data)
+    if fill:
+        token = publish(fd, name, fill, before, expected=r["total"])
+    else:
+        token = publish(fd, name, lambda f: f.write(data), before, data)
     return dict(result=True, fileName=name, version=token)
 
 
@@ -440,6 +539,8 @@ def perform():
         for key in ("name", "fileName"):
             if key in r:
                 component(r[key])
+    if op in ("uploadStart", "uploadChunk", "uploadFinish", "uploadAbort"):
+        return staged_upload()
     if op == "reap":
         try:
             fd = directory(r["path"])

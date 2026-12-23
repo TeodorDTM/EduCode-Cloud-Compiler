@@ -9,8 +9,9 @@ const {Artifacts}=require('./artifacts');
 const {known,job}=require('./jobs');
 const {headerLimit,MiB,SandboxError,frame,frames,READY,OUT,EXIT,DENY,STATE}=require('../shared/protocol');
 
-function createManager({runtime,journal,credentials,identity,audit,maxActive=64,rate=300,streamMs,idleMs,watchMs=1000,capacity}) {
+function createManager({runtime,journal,credentials,identity,audit,maxActive=64,rate=300,streamMs,idleMs,watchMs=1000,capacity,now}) {
     const gate=new Gate();
+    const uploads=journal?.uploadFiles && new (require('./uploads').Uploads)(journal,now);
     const sessions=new Map(), buckets=new Map(), inFlight=new Map(), scheduler=new Scheduler(capacity), artifacts=new Artifacts();
     let active=0;
     function consume(student) {
@@ -29,7 +30,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         if(pending>=12) throw new SandboxError('BUSY');
         inFlight.set(student,pending+1);
     }
-    function health() {return {...scheduler.health(),pendingPublications:journal?.pending().length??0,cleanupBlocked:runtime.workers.blocked};}
+    function health() {return {...scheduler.health(),pendingUploads:uploads?.rows.size??0,pendingPublications:journal?.pending().length??0,cleanupBlocked:runtime.workers.blocked};}
     function accept(socket) {
         const control=new AbortController();
         const {signal}=control;
@@ -84,10 +85,10 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
                 if (remaining) inFlight.set(student,remaining);
                 else inFlight.delete(student);
             }
-            ticket?.close(reason,value);
+            ticket?.close(reason,Number.isInteger(value)?value:0);
             if (reason && !['STOP','DISCONNECTED','SANDBOX_UNVERIFIED'].includes(reason)) scheduler.hit(reason);
             audit({event:'manager',timestamp:new Date().toISOString(),student,operation,
-                id:ticket?.id,state:ticket?.state,result:reason || (plan?.limits.kind==='file' && value!==0)?'deny':'allow',reason:ticket?.reason??reason});
+                id:ticket?.id,state:ticket?.state,result:reason || (plan?.limits.kind==='file' && Number.isInteger(value) && value!==0)?'deny':'allow',reason:ticket?.reason??reason});
             if (socket.destroyed) return;
             if (reason==='DISCONNECTED') return socket.destroy();
             const linger=setTimeout(()=>socket.destroy(),1000);
@@ -172,6 +173,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
                 const removed=await runtime.remove(student,signal);
                 const old=journal?.pending().find(entry=>entry.student===student);
                 if(removed && old)await journal.end(old);
+                if(removed && uploads)for(const u of uploads.owned(student))await uploads.drop(u);
                 return finish(null,removed);
             }
             if (operation==='resume') {
@@ -193,10 +195,20 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             // and per-plan queue still apply, including while receiving an upload.
             ticket=scheduler.submit(student,writes.has(operation)?{...limits,concurrent:1}:limits,notify);
             if(!await ticket.ready || done) return;
+            const transfer=Object.hasOwn(r,'scope');
+            let upload;
+            if(transfer){
+                if(!uploads)throw new SandboxError('CLEANUP_FAILED');
+                leave=gate.enter(student,true);
+                const found=uploads.lookup(r,limits,tier);
+                if(found.reply)return finish(null,found.reply);
+                upload=found.u;
+                leave();
+            }
             timeout(12000);
             const worker=['terminal','install'].includes(operation)?null:limits;
             leave=gate.enter(student,false);
-            result=await runtime.run(student,plan.spec,{tier,worker,id:ticket.id},artifact?.binding??r.expected,signal);
+            result=await runtime.run(student,plan.spec,{tier,worker,id:ticket.id},upload?.binding??artifact?.binding??r.expected,signal);
             stream=result.stream;
             if (done) return stream.destroy();
             stream.on('error',fail);
@@ -224,11 +236,25 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
                     if(done)return;
                 }
                 leave=gate.enter(student,true);
-                row=await journal.begin(r,result.binding);
+                if(transfer){
+                    if(journal.pending().some(j=>j.student===student))throw new SandboxError('BUSY');
+                    upload=await uploads.begin(r,upload,result.binding,payload);
+                    const {token:stageToken,total,chunkSize,sha256,choice,baseVersion}=upload;
+                    const path=operation==='uploadAbort'?'/home/student':upload.path;
+                    plan.prefix=Buffer.from(JSON.stringify({...JSON.parse(plan.prefix),path,stageToken,total,
+                        chunkSize,index:r.index,sha256,choice,baseVersion})+'\n');
+                    if(operation==='uploadFinish')
+                        row=await journal.begin({student,op:'upload',path,choice},result.binding);
+                } else row=await journal.begin(r,result.binding);
                 if(done)return;
                 release=await result.freeze();
                 if(done)return;
-                plan.prefix=Buffer.from(JSON.stringify({...JSON.parse(plan.prefix),token:row.token})+'\n');
+                if(operation==='uploadFinish'){
+                    upload={...upload,state:'committing'};
+                    await uploads.save(upload);
+                    if(done)return;
+                }
+                if(row)plan.prefix=Buffer.from(JSON.stringify({...JSON.parse(plan.prefix),token:row.token})+'\n');
             }
             if (plan.prefix) stream.write(plan.prefix);
             if(payload) {
@@ -246,6 +272,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
                 await send(READY,{session});
             }
             const output=new Output(limits);
+            const report=transfer?[]:null;
             const executable=operation==='build' && r.artifact?[]:null;
             let size=0;
             async function forward(tag,data) {
@@ -256,6 +283,10 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
                     return;
                 }
                 output.add(tag,data);
+                if(report){
+                    if(tag===OUT)report.push(data);
+                    return;
+                }
                 if(data.length)activity();
                 for (let i=0;i<data.length;i+=65536) await send(tag,data.subarray(i,i+65536));
             }
@@ -276,6 +307,10 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             if (limits.kind==='file' || operation==='build') {
                 const code={70:'FILE_LIMIT',71:'ENTRY_LIMIT',72:'PATH_LIMIT',73:'TIMEOUT'}[status.ExitCode];
                 if (code) throw new SandboxError(code);
+            }
+            if(report){
+                const reply=await uploads.complete(r,upload,JSON.parse(Buffer.concat(report)),status.ExitCode);
+                await send(OUT,Buffer.from(JSON.stringify(reply)));
             }
             if(executable && status.ExitCode===0) artifacts.save(r,Buffer.concat(executable,size),result.binding);
             finish(null,status.ExitCode);
@@ -313,7 +348,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
     }
     // One bounded retry per sweep. Stopped sandboxes wait for a verified login.
     let cursor=0;
-    async function recover(row) {
+    async function recover(row,staged) {
         const {student,path,token,recursive,binding,newName,keep}=row;
         let leave,ticket,worker,release;
         const signal=AbortSignal.timeout(20000);
@@ -325,6 +360,10 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             throw error;
         }
         try {
+            if(staged){
+                if(scheduler.busy(student) || uploads.rows.get(staged.uploadId)!==staged)return;
+                if(staged.state==='done')return await uploads.drop(staged);
+            }
             if(runtime.workers.blocked || !await runtime.recoverable(row))return;
             const tier=await runtime.tier(student,signal);
             const plan=job({student,op:'list',path},tier);
@@ -351,7 +390,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             const thaw=release;
             release=null;
             await thaw();
-            await journal.end(row);
+            if(staged)await uploads.drop(staged);else await journal.end(row);
             audit({event:'file_reap',student,result:'allow',timestamp:new Date().toISOString()});
         } finally {
             try {
@@ -361,7 +400,14 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             } finally {ticket?.close();leave?.();}
         }
     }
+    let uploadCursor=0;
     accept.sweep=async()=>{
+        const stale=uploads?.expired();
+        if(stale?.length){
+            const u=stale[uploadCursor++%stale.length];
+            try {await recover({student:u.student,binding:u.binding,path:'/home/student',token:u.token},u);}
+            catch {audit({event:'upload_reap',student:u.student,result:'deny',reason:'CLEANUP_FAILED',timestamp:new Date().toISOString()});}
+        }
         const rows=journal.pending();
         if(!rows.length)return;
         const row=rows[cursor++%rows.length];

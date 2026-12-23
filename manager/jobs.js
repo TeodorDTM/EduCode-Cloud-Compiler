@@ -14,6 +14,10 @@ const schema={
     projectCreate:['path','name','fileName','size'],
     read:['path'],inspect:['path'],snippet:['path'],binary:['path'],version:['path'],write:['path','size','baseVersion'],
     list:['path'],mkdir:['path'],delete:['path'],copy:['path','destination'],rename:['path','destination'],
+    uploadStart:['path','scope','key','total','chunkSize','sha256','choice','baseVersion'],
+    uploadChunk:['scope','uploadId','index','size','sha256'],
+    uploadStatus:['scope','uploadId'],uploadAbort:['scope','uploadId'],
+    uploadFinish:['scope','uploadId','sha256','choice','baseVersion'],
     create:['path','size'],upload:['path','size','choice','baseVersion'],
     build:['path','lang','size','artifact'],run:['path','lang','artifact']
 };
@@ -31,7 +35,20 @@ function validate(r) {
     const fields=schema[op];
     check(Object.keys(r).every(k=>k==='student'||k==='op'||fields.includes(k)));
     if (op==='write') check(validVersion(r.baseVersion));
-    if (op==='upload') {
+    if (fields.includes('scope')) {
+        check(validVersion(r.scope));
+        if(fields.includes('uploadId'))check(validVersion(r.uploadId));
+        if(fields.includes('sha256'))check(validVersion(r.sha256));
+        if(op==='uploadStart'){
+            check(validVersion(r.key) && [65536,131072,262144,524288].includes(r.chunkSize));
+            check(Number.isSafeInteger(r.total) && r.total>=0 && r.total<=16*MiB);
+            check(validateFilePath(r.path)===r.path && r.path.startsWith('/home/student/') &&
+                !protectedPaths.has(r.path) && !r.path.includes('..'));
+        }
+        if(op==='uploadChunk')check(Number.isSafeInteger(r.index) && r.index>=0 && r.index<256 &&
+            size>0 && size<=524288);
+    }
+    if (['upload','uploadStart','uploadFinish'].includes(op)) {
         check(r.choice===undefined || ['new','keep','replace'].includes(r.choice));
         check(r.choice==='replace'?validVersion(r.baseVersion):r.baseVersion===undefined);
     }
@@ -72,7 +89,7 @@ function job(request,tier='pro',artifactSize=0) {
     const {op,path,lang,name,fileName,destination,size,artifact}=request;
     if (['open','remove','resume'].includes(op)) return null;
     const limits=policy(op,tier);
-    if (size>limits.file) throw new SandboxError('FILE_LIMIT');
+    if (size>limits.file || request.total>limits.file) throw new SandboxError('FILE_LIMIT');
     for (const value of [path,destination,name && posix.join(path,name,fileName||'')]) {
         if (value && (Buffer.byteLength(value)>4095 || value.split('/').length-1>limits.depth ||
             value.split('/').some(part=>Buffer.byteLength(part)>limits.name))) throw new SandboxError('PATH_LIMIT');
@@ -101,6 +118,7 @@ for key, value in zip(('CPU','FSIZE','NPROC','NOFILE','CORE'), ${JSON.stringify(
         return command(['python3','-ISB','-c',guest.SCRIPT,
             JSON.stringify({operation:op,path:path||WORKSPACE_ROOT,limits})],'/');
     case 'projectList': case 'projectInspect': case 'projectCreate': case 'projectMkdir':
+    case 'uploadStart': case 'uploadChunk': case 'uploadFinish': case 'uploadAbort': case 'uploadStatus':
     case 'binary': case 'version': case 'read': case 'inspect': case 'write': case 'snippet':
     case 'create': case 'list': case 'mkdir': case 'delete': case 'rename': case 'copy': case 'upload':
         plan.prefix=Buffer.from(JSON.stringify({operation:op,path,destination,name,fileName,size,limits,choice:request.choice,baseVersion:request.baseVersion,home:'/home/student',

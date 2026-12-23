@@ -53,6 +53,7 @@ function policy(op,tier) {
     case 'binary': Object.assign(base,{output:Math.ceil(transfer/3)*4+1024,file:transfer,ms:60000});break;
     case 'list': base.output=2*MiB;break;
     case 'projectList': base.output=8*MiB;break;
+    case 'uploadStart': case 'uploadChunk': case 'uploadFinish': case 'uploadAbort': case 'uploadStatus':
     case 'copy': case 'upload': case 'delete': Object.assign(base,{file:transfer,ms:60000});break;
     }
     // Hard RLIMIT_CPU per process. cpu.max also bounds the whole tree over the wall window.
