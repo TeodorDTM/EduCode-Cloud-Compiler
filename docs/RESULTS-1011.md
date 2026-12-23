@@ -9,7 +9,7 @@ Baza este `c1230f3`. Node 22.22.1, teste sintetice fără Docker, runsc, XFS sau
 | Comandă | Rezultat |
 |---|---|
 | npm run build:manager | Compilare reușită |
-| npm test | 553/553 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 118, 4, 47, 15, 8 |
+| npm test | 555/555 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 120, 4, 47, 15, 8 |
 | npm run test:frontend | 15/15, incluse în offline. Modele, DOM și Monaco simulate |
 | npm run test:loopback | 44/44 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
 | bash -n, shellcheck -x și --dry-run pentru publication.sh | Au trecut. Fără --apply |
@@ -28,6 +28,30 @@ La 13:24 UTC operatorul a confirmat că, după oprirea serviciilor și reaplicar
 
 După actualizare, operatorul a confirmat compilarea extensiei native, concordanța fișierelor verificate și a unității managerului cu revizia de lucru, precum și succesul controlului de stocare din /opt/educode. Aceste verificări preced pornirea serviciilor și probele de acces și de flux 03.
 
+## Verificarea identității web pe Kubuntu · 23 decembrie 2026
+
+Operatorul a confirmat aplicarea filtrului și verificarea proprietarilor și a modului 0660 pentru socketuri. La prima pornire cu unitatea web `Type=simple`, manager-access s-a oprit la „identitatea procesului web”. Fluxul 03 și health al managerului nu s-au executat în acel bloc. Ulterior, verificarea doar în citire a identității procesului Node activ a confirmat utilizatorul, grupul privat, lipsa capabilităților efective și NoNewPrivs. Mesajul inițial nu identifica exact condiția refuzată.
+
+Este posibil ca proba să fi citit procesul în timpul pregătirii lui. Începând cu `4fea007`, unitatea web folosește [Type=exec](https://man7.org/linux/man-pages/man5/systemd.service.5.html#OPTIONS) pentru ca systemd să aștepte execuția binarului înainte de a raporta pornirea. Verificarea accesului păstrează toate condițiile și indică acum ce câmpuri au eșuat. Verificarea statică a unității web a dat cod 0, cu avertisment pentru legătura egress inaccesibilă contului fără privilegii. Rămâne de repetat proba completă la pornire.
+
+### Reluarea după refuzul de identitate
+
+Doar pentru laboratorul gol cu volumul deschis, instalarea anterioară confirmată și serviciile de infrastructură deja pornite. Verificarea --check-install include acum și unitatea web. Dacă singura diferență este infra/educode-web.service, actualizează doar această unitate. Repornirea webului închide conexiunile lui. Rulează din checkout-ul verificat, fără sesiuni de elev.
+
+```bash
+cd /home/teodor/EduCode &&
+sudo systemctl stop educode-web.service &&
+sudo install -o root -g root -m 0644 infra/educode-web.service /etc/systemd/system/educode-web.service &&
+./infra/verify/publication.sh --check-install &&
+sudo systemctl daemon-reload &&
+sudo systemctl start educode-web.service &&
+sudo ./infra/verify/manager-access.sh --apply &&
+sudo ./infra/verify/manager-flow.sh --apply &&
+sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
+```
+
+Dacă revine refuzul, notează doar numele verificărilor eșuate. Nu transmite /proc/*/environ, configurația web sau chei. Nu continua la proba de întrerupere până când ambele verificări 03 trec și health confirmă starea inactivă și curățarea completă.
+
 ## Fișă de completat de operator
 
 **Laborator 10–11 · result: not run**
@@ -35,7 +59,10 @@ După actualizare, operatorul a confirmat compilarea extensiei native, concordan
 | Probă | Rezultat |
 |---|---|
 | Redeschidere LUKS2, actualizare, --check-install și verificarea instalată a stocării | result: passed · confirmat de operator |
-| Pornire servicii, acces și flux 03 cu noua revizie | result: not run |
+| Aplicarea filtrului și verificarea modului socketurilor | result: passed · confirmat de operator |
+| Acces 03 la prima pornire după actualizare | result: failed · identitatea procesului web |
+| Acces 03 după instalarea unității web Type=exec | result: not run |
+| Flux 03 cu noua revizie și health manager | result: not run |
 | Oprire manager în transfer, eliminare worker, verificarea originalului | result: not run |
 | Oprire sandbox în transfer și redeschidere | result: not run |
 | Patru curse de salvare din două conexiuni ale aceluiași cont sintetic | result: not run |
@@ -101,13 +128,13 @@ cmp infra/egress.py /opt/educode/infra/egress.py &&
 git -c tar.umask=0022 archive HEAD backend shared manager frontend infra/{student,storage,sandbox_host}.py infra/verify/{manager_flow,operations,publication}.js |
   sudo tar -x --no-same-owner --no-overwrite-dir -C /opt/educode &&
 sudo install -o root -g root -m 0755 manager/build/peer.node /opt/educode/manager/build/peer.node &&
-sudo install -o root -g root -m 0644 infra/educode-manager.service /etc/systemd/system/educode-manager.service &&
+sudo install -o root -g root -m 0644 infra/educode-{manager,web}.service /etc/systemd/system/ &&
 ./infra/verify/publication.sh --check-install &&
 sudo /usr/bin/python3 -IB /opt/educode/infra/storage.py &&
 echo "PASS · verificarea instalată a stocării"
 ```
 
-Verificarea --check-install este doar de citire și se poate rula separat înainte de actualizare. Compară fișierele de cod necesare probelor și unitatea managerului. Nu pornește servicii și nu confirmă starea runtime. Dacă actualizarea a fost întreruptă, lasă serviciile oprite și repetă blocul complet din aceeași revizie după remediere.
+Verificarea --check-install este doar de citire și se poate rula separat înainte de actualizare. Compară fișierele de cod necesare probelor și unitățile manager și web. Nu pornește servicii și nu confirmă starea runtime. Dacă actualizarea a fost întreruptă, lasă serviciile oprite și repetă blocul complet din aceeași revizie după remediere.
 
 5. După PASS la verificarea instalării și succesul controlului de stocare, reîncarcă unitățile, inclusiv serviciul egress de pe volumul montat. Pornește dependențele 07 înainte de manager și web.
 
