@@ -84,6 +84,38 @@ class ManagerSetup(unittest.TestCase):
         self.run.assert_not_called()
         self.socket.assert_not_called()
 
+    def test_web_access_follows_exec_with_all_isolation_checks_enabled(self):
+        unit = (Path(__file__).resolve().parents[1] / "educode-web.service").read_text().splitlines()
+        self.assertEqual([line for line in unit if line.startswith("Type=")], ["Type=exec"])
+        self.assertIn("ExecStart=/usr/bin/node /opt/educode/backend/server.js", unit)
+        self.assertIn("NoNewPrivileges=true", unit)
+        self.assertIn("CapabilityBoundingSet=", unit)
+        self.assertIn("User=educode-web", unit)
+        self.assertIn("Group=educode-web", unit)
+
+    def test_web_identity_names_each_failed_check_without_disclosing_status(self):
+        web, manager = Mock(pw_uid=997, pw_gid=973), Mock(pw_gid=972)
+        status = dict(Uid="997 997 997 997", Gid="973 973 973 973", Groups="973 ",
+                      CapEff="0000000000000000", NoNewPrivs="1")
+        verify = self.lab.check_web_identity
+        verify(web, manager, 974, [973], status)
+        verify(web, manager, 974, [973], dict(status, Groups=""))
+        for field, value in (("Uid", "997 0 997 997"), ("Gid", "973 973 0 973"),
+                             ("Groups", "973 974"), ("CapEff", "0000000000000001"),
+                             ("NoNewPrivs", "0")):
+            for bad in (value, "private diagnostic"):
+                with self.subTest(field=field, bad=bad), self.assertRaises(SystemExit) as result:
+                    verify(web, manager, 974, [973], {**status, field:bad})
+                self.assertIn(field, str(result.exception))
+                self.assertNotIn("private", str(result.exception))
+        with self.assertRaisesRegex(SystemExit, "grupurile contului"):
+            verify(web, manager, 974, [973, 974], status)
+        for other in (973, 974):
+            with self.assertRaisesRegex(SystemExit, "grup privat"):
+                verify(web, Mock(pw_gid=other), 973 if other == 974 else 974, [973], status)
+        self.socket.assert_not_called()
+        self.run.assert_not_called()
+
 
 class ManagerFlow(unittest.TestCase):
     def setUp(self):

@@ -30,9 +30,10 @@ class PublicationLab(unittest.TestCase):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(b"current")
             units.mkdir()
-            unit = "educode-manager.service"
-            (checkout / "infra" / unit).write_bytes(b"current")
-            (units / unit).write_bytes(b"current")
+            services = ("educode-manager.service", "educode-web.service")
+            for unit in services:
+                (checkout / "infra" / unit).write_bytes(b"current")
+                (units / unit).write_bytes(b"current")
             lab.check_install()
             health = base / "manager/health.js"
             health.unlink()
@@ -44,9 +45,12 @@ class PublicationLab(unittest.TestCase):
                 lab.check_install()
             health.unlink()
             health.write_bytes(b"current")
-            (units / unit).write_bytes(b"private-setting")
-            with self.assertRaises(SystemExit):
-                lab.check_install()
+            for unit in services:
+                (units / unit).write_bytes(b"private-setting")
+                with self.assertRaises(SystemExit):
+                    lab.check_install()
+                self.assertIn(unit, log.getvalue())
+                (units / unit).write_bytes(b"current")
             self.assertNotIn("private-setting", log.getvalue())
 
     def test_dry_run_and_bad_args(self):

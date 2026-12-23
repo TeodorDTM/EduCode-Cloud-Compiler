@@ -36,9 +36,9 @@ REQUIRED = (
 
 def check_install():
     """Compare only public program files. Do not query Docker or start any units."""
-    unit = "educode-manager.service"
     pairs = [(name, lab.BASE / name) for name in REQUIRED]
-    pairs.append(("infra/" + unit, UNITS / unit))
+    for unit in ("educode-manager.service", "educode-web.service"):
+        pairs.append(("infra/" + unit, UNITS / unit))
     stale = []
     for name, installed in pairs:
         source = CHECKOUT / name
@@ -180,7 +180,7 @@ if __name__ == "__main__":
         if sys.argv[1:] == ["--check-install"]:
             signal.alarm(10)
             check_install()
-            print("PASS · codul verificat și unitatea manager corespund checkout-ului")
+            print("PASS · codul verificat și unitățile manager și web corespund checkout-ului")
             sys.exit(0)
         main()
         print("PASS 10+11")

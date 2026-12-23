@@ -59,6 +59,22 @@ def probe_as(uid, gid, groups, action):
     return os.waitpid(child, 0)[1] == 0
 
 
+def check_web_identity(web, manager, docker_gid, groups, status):
+    # Report only the names of failed checks, never raw process data.
+    checks = (
+        ("cont fără privilegii", web.pw_uid > 0 and web.pw_gid > 0),
+        ("grup privat", web.pw_gid not in (manager.pw_gid, docker_gid)),
+        ("grupurile contului", set(groups) == {web.pw_gid}),
+        ("Uid", status["Uid"].split() == [str(web.pw_uid)] * 4),
+        ("Gid", status["Gid"].split() == [str(web.pw_gid)] * 4),
+        ("Groups", set(status["Groups"].split()) <= {str(web.pw_gid)}),
+        ("CapEff", re.fullmatch("0+", status["CapEff"].strip())),
+        ("NoNewPrivs", status["NoNewPrivs"].strip() == "1"),
+    )
+    failed = [name for name, ok in checks if not ok]
+    check(not failed, "identitatea procesului web · " + ", ".join(failed))
+
+
 def access(web, manager, other):
     try:
         docker_gid = grp.getgrnam("docker").gr_gid
@@ -81,11 +97,7 @@ def access(web, manager, other):
     for field in ("Uid", "Gid", "Groups", "CapEff", "NoNewPrivs"):
         check(field in status, f"lipsește câmpul {field} din /proc/{pid}/status")
     groups = os.getgrouplist("educode-web", web.pw_gid)
-    check(web.pw_uid > 0 and web.pw_gid > 0 and status["Uid"].split() == [str(web.pw_uid)] * 4
-          and status["Gid"].split() == [str(web.pw_gid)] * 4
-          and set(groups) == {web.pw_gid} and set(map(int, status["Groups"].split())) <= {web.pw_gid}
-          and web.pw_gid not in (manager.pw_gid, docker_gid)
-          and int(status["CapEff"], 16) == 0 and int(status["NoNewPrivs"]) == 1, "identitatea procesului web")
+    check_web_identity(web, manager, docker_gid, groups, status)
     check(not any(item.startswith((b"DOCKER_", b"SSH_AUTH_SOCK="))
                   for item in (proc / "environ").read_bytes().split(b"\0")), "variabile Docker în web")
     for directory in (Path(web.pw_dir), BASE, BASE / "data"):

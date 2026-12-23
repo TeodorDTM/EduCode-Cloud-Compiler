@@ -11,7 +11,8 @@ After=educode-manager.socket
 # PrivateDevices restricts the whole service cgroup, including '+' commands.
 # Wait for a fresh host check outside it and propagate any failure.
 ExecStartPre=+/usr/bin/systemd-run --system --wait --collect --quiet --service-type=exec --property=RuntimeMaxSec=20s --property=LimitCORE=0 --property=SyslogIdentifier=educode-storage-check /usr/bin/python3 -IB /opt/educode/infra/storage.py
-Type=simple
+# Follow-up identity checks must see Node after systemd has applied credentials.
+Type=exec
 User=educode-web
 Group=educode-web
 WorkingDirectory=/opt/educode
