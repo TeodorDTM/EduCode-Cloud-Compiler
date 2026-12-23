@@ -146,7 +146,7 @@ test('Workspace uses the bounded sample for read-only tabs and never persists it
     const stored=new Map();
     const ws=new WorkspaceState({userId:1,storage:{getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)},
         read:async()=>assert.fail('unnecessary full inspect'),sample:async()=>({kind:'hex',size:200,text:'aa ff 00'})});
-    for(const extension of ['zip','svg','pdf']){
+    for(const extension of ['zip','svg','pdf','unknown']){
         const tab=await ws.open(root+'/sample.'+extension);
         assert.equal(tab.model,null);
         assert.equal(tab.initialSample.text,'aa ff 00');
@@ -154,4 +154,18 @@ test('Workspace uses the bounded sample for read-only tabs and never persists it
     }
     ws.persist();
     assert.doesNotMatch(JSON.stringify([...stored]),/aa ff 00/);
+});
+test('Workspace skips the binary viewer for oversized media and only renders metadata',async()=>{
+    const element=()=>({append(){},replaceChildren(){},setAttribute(){}});
+    let displayed;
+    const context={
+        window:{addEventListener(){}},AbortController,document:{createElement:element,getElementById:element},
+        createPreviewNavigation(){},EduDownload:{bind(){},preview(el,path,signal,damaged,sample){displayed={damaged,sample};}},
+        getAuthHeaders:()=>({}),fetch(){assert.fail('oversized preview requested the original');}
+    };
+    const source=require('node:fs').readFileSync(require.resolve('../js/file-preview'),'utf8');
+    require('node:vm').runInNewContext(source,context);
+    const sample={kind:'metadata',size:5*1024**2+1,text:''};
+    await context.showFilePreview({kind:'image',fileName:'big.png',filePath:root+'/big.png',size:sample.size,initialSample:sample});
+    assert.deepEqual(displayed,{damaged:false,sample});
 });

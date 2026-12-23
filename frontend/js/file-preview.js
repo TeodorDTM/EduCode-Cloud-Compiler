@@ -53,7 +53,7 @@ async function showFilePreview(tab, force = false) {
         return response.arrayBuffer();
     }).catch(error => { bufferPromise = null; throw error; });
     EduDownload.bind(download,footer,tab.filePath,controller.signal);
-    if (!tab.size || tab.kind==='binary' || /\.(svgz?|html?|[cm]?js|xml)$/i.test(tab.fileName) || tab.size>16*1024**2) {
+    if (!tab.size || tab.kind==='binary' || /\.(svgz?|html?|[cm]?js|xml)$/i.test(tab.fileName) || tab.size>5*1024**2) {
         fallback();
         return;
     }

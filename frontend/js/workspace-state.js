@@ -92,10 +92,15 @@
             if (this.tabs.has(info.id)) return this.tabs.get(info.id);
             let disk, initialSample, error = null;
             try {
-                if(this.sample && info.kind!=='text' && !saved?.dirty){
-                    initialSample=await this.sample(info.filePath);
-                    disk={binary:true,size:initialSample.size};
-                }else disk=await this.read(info.filePath);
+                const knownText=Object.hasOwn(languages,info.fileName.split('.').pop().toLowerCase());
+                if(this.sample && !knownText && !saved?.dirty){
+                    const sample=await this.sample(info.filePath);
+                    if(info.kind!=='text' || sample.kind==='hex' || sample.kind==='metadata'){
+                        initialSample=sample;
+                        disk={binary:true,size:sample.size};
+                    }
+                }
+                if(!disk)disk=await this.read(info.filePath);
             }
             catch (e) { if (!saved) throw e; error = e.message; if (saved.preview) info.kind = 'binary'; }
             if (this.tabs.has(info.id)) return this.tabs.get(info.id);
