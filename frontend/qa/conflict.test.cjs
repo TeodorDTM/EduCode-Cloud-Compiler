@@ -78,6 +78,23 @@ test('offline retry backs off, edits survive and reconnect cannot overwrite exte
     assert.equal(a.model.getValue(),'more');
     assert.ok(a.dirty && a.conflict);
 });
+test('a successful reconnect probe replaces the retry notice with a blocking conflict',async()=>{
+    const ui=require('../js/workspace-conflict');
+    const f=demo(),tab=await f.state.open(file);
+    tab.model.setValue('C');
+    f.goOffline(true);
+    await f.state.auto(tab);
+    assert.match(ui.status(f.state,tab),/Nesalvat.*offline/);
+    f.goOffline(false);
+    Object.assign(f.disk,{content:'B',version:'b'});
+    await f.state.check(tab);
+    assert.equal(ui.status(f.state,tab),'Nesalvat · conflict');
+    assert.equal(tab.model.getValue(),'C');
+    assert.equal(tab.conflict.content,'B');
+    f.tick(65000);
+    assert.equal(await f.state.auto(tab),false);
+    assert.equal(f.writes.length,1);
+});
 test('a terminal change, binary replacement or missing legacy base preserves local text',async()=>{
     const f=demo(),a=await f.state.open(file);
     a.model.setValue('local');

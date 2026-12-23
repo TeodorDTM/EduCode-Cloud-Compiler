@@ -157,7 +157,12 @@
                     if (disk.content===tab.model.getValue() && !disk.binary) {
                         Object.assign(tab,{lastSavedContent:disk.content,baseVersion:disk.version,dirty:false,
                             uncertain:false,conflict:null,error:null,failures:0,retryAt:0});
-                    } else tab.conflict=disk;
+                    } else {
+                        // The read succeeded. Autosave is paused for the student's
+                        // choice, so an earlier connection/retry notice is stale.
+                        tab.conflict=disk;
+                        tab.error=null;
+                    }
                     this.persist();
                 }
             } catch (e) {
