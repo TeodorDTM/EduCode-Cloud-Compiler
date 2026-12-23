@@ -56,7 +56,7 @@ Dacă revine refuzul, notează doar numele verificărilor eșuate. Nu transmite 
 
 După actualizarea unității web, operatorul a confirmat concordanța instalării, toate verificările manager-access, LUKS și pornirea runsc. Manager-flow a eșuat la exercise și a confirmat curățarea. În jurnalul filtrat pentru contul sintetic apar open și init permise, verificarea exec permisă și refuzul create cu NONZERO_EXIT, urmat de remove permis. Prima încercare nu a înregistrat apelul de sistem sau errno. Lanțul de comenzi s-a oprit înainte de health.
 
-[Gofer partajat poate refuza RENAME_NOREPLACE](https://github.com/google/gvisor/blob/master/pkg/sentry/fsimpl/gofer/filesystem.go#L1451-L1455). Aceasta este o ipoteză pentru refuzul observat. Începând cu `0b074e9` clientul de laborator arată etapa și codurile recunoscute, iar diagnosticul din checkout filtrează și refuzurile managerului. De la `c941a29`, pentru un nume liber, EINVAL la renameat2 declanșează [publicarea exclusivă prin linkat](FILES-1011.md#protocolul-de-publicare). Testele cu EINVAL injectat au trecut, inclusiv coliziune târzie, curățarea după întrerupere, lipsa diagnosticului în HTTP și verificarea versiunii la următoarea salvare. Nicio probă pe Gofer real cu această schimbare nu este confirmată.
+[Gofer partajat poate refuza RENAME_NOREPLACE](https://github.com/google/gvisor/blob/master/pkg/sentry/fsimpl/gofer/filesystem.go#L1451-L1455). Începând cu `0b074e9` clientul de laborator arată etapa și codurile recunoscute, iar diagnosticul din checkout filtrează și refuzurile managerului. De la `c941a29`, pentru un nume liber, EINVAL la renameat2 declanșează [publicarea exclusivă prin linkat](FILES-1011.md#protocolul-de-publicare). Testele cu EINVAL injectat au trecut, inclusiv coliziune târzie, curățarea după întrerupere, lipsa diagnosticului în HTTP și verificarea versiunii la următoarea salvare.
 
 ### Reluarea după refuzul create
 
@@ -78,6 +78,12 @@ sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
 
 Mesajul opțional `INFO · create · renameat2 EINVAL · linkat` indică folosirea variantei compatibile la această rulare. Cere în continuare PASS pentru Workspace, terminal, Run și curățare. La eșec notează doar liniile INFO, FAIL și Refuz în jurnal. Dacă actualizarea sau o probă eșuează, oprește procedura. Abia după succesul ambelor probe 03 și confirmarea stării inactive în health continuă cu pasul 6.
 
+### Fluxul 03 confirmat pe Kubuntu
+
+După actualizarea celor cinci fișiere la revizia `ae76f4c`, operatorul a confirmat concordanța instalării, accesul 03, LUKS și pornirea runsc. Linia `INFO · create · renameat2 EINVAL · linkat` confirmă că la această rulare montarea a refuzat RENAME_NOREPLACE și publicarea exclusivă a reușit prin linkat. Au trecut crearea, editarea și citirea în Workspace, terminalul interactiv cu revalidare, Run Python cu intrare, ieșire și cod final și curățarea contului sintetic.
+
+Health a raportat `active=0`, `queued=0`, `pendingPublications=0`, `cleanupBlocked=false` și zero operații în fiecare grup. Contoarele `UNKNOWN_OPERATION=1` și `BAD_PEER=2` corespund cererii invalide și celor două identități străine testate deliberat în [manager-access](../infra/verify/manager_lab.py). Proba a verificat fluxul obișnuit. Întreruperile, concurența, cota și modificările externe rămân de verificat separat.
+
 ## Fișă de completat de operator
 
 **Laborator 10–11 · result: not run**
@@ -89,14 +95,14 @@ Mesajul opțional `INFO · create · renameat2 EINVAL · linkat` indică folosir
 | Acces 03 la prima pornire după actualizare | result: failed · identitatea procesului web |
 | Acces 03 după instalarea unității web Type=exec | result: passed · confirmat de operator |
 | Flux 03 după actualizarea web | result: failed · create, pornire runsc și curățare confirmate |
-| Repetarea 03 cu diagnosticul și publicarea exclusivă prin linkat | result: not run |
-| Health manager după fluxul 03 | result: not run |
+| Repetarea 03 cu diagnosticul și publicarea exclusivă prin linkat | result: passed · confirmat de operator |
+| Health manager după fluxul 03 | result: passed · fără operații sau intenții restante, curățare deblocată |
 | Oprire manager în transfer, eliminare worker, verificarea originalului | result: not run |
 | Oprire sandbox în transfer și redeschidere | result: not run |
 | Patru curse de salvare din două conexiuni ale aceluiași cont sintetic | result: not run |
 | Epuizarea cotei XFS la înlocuire | result: not run |
 | Curățare finală, stare health și jurnal | result: not run |
-| Terminal, Run, git, coerență între instanțe și latență la suspendare | result: not run |
+| Modificări concurente din terminal, Run sau git, coerență între instanțe și latență la suspendare | result: not run |
 | Browser real, tastatură, cititor de ecran, dispozitiv slab și reconnect | result: not run |
 | Durabilitate pe suportul țintă după oprire necontrolată | result: not run |
 | Repetare pe Ubuntu Server și după reboot | result: not run |
