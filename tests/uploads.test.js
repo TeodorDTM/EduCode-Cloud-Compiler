@@ -192,3 +192,19 @@ test('start and commit policies stay bound, plan is reread and repeated chunks s
     assert.equal(fs.readFileSync(f.local,'utf8'),'old');
     assert.deepEqual(fs.readFileSync(f.home+'/workspace/data (1).bin'),bytes);
 });
+test('receipt retention follows publication order even for a slow upload started first',async t=>{
+    const f=setup(t),empty=Buffer.alloc(0);
+    const slow=await f.call(start(empty));
+    const completed=[];
+    for(let i=0;i<4;i++){
+        const {uploadId}=await f.call(start(empty,{path:path+i,key:hash(String(i))}));
+        completed.push(uploadId);
+        await f.call(end(uploadId,empty));
+        f.now++;
+    }
+    const result=await f.call(end(slow.uploadId,empty));
+    f.restart();
+    assert.equal(f.server.health().pendingUploads,4);
+    await refused(f.call(status(completed[0])),'UPLOAD_GONE');
+    assert.deepEqual((await f.call(status(slow.uploadId))).result,result);
+});

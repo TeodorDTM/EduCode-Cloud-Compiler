@@ -141,8 +141,11 @@ class Uploads {
                 data.size===u.total,'UNCERTAIN');
             const result={success:true,version:data.version,fileName:data.fileName,sha256:u.sha256,size:u.total};
             await this.save({...u,state:'done',result,expires:this.now()+900000});
-            const receipts=this.owned(u.student).filter(v=>v.state==='done');
-            for(const old of receipts.slice(0,-4))if(old!==this.rows.get(u.uploadId))await this.drop(old);
+            // Map order follows initiation or directory enumeration after restart.
+            // Keep this receipt and the three most recently completed predecessors.
+            const previous=this.owned(u.student).filter(v=>v.state==='done' && v.uploadId!==u.uploadId)
+                .sort((a,b)=>b.expires-a.expires);
+            for(const old of previous.slice(3))await this.drop(old);
             return result;
         }
         const next={...u,state:'active',hashes:[...u.hashes]};
