@@ -17,9 +17,46 @@ import lab_preflight
 import manager_lab as lab
 from operations import expire, require, stopped_web
 
+CHECKOUT = Path(__file__).resolve().parents[2]
+UNITS = Path("/etc/systemd/system")
+REQUIRED = (
+    "manager/health.js", "manager/publication.js", "manager/main.js", "manager/jobs.js",
+    "manager/server.js", "manager/containerRuntime.js", "manager/engine.js", "manager/workers.js",
+    "manager/limits.js", "manager/files.py", "manager/source.py", "manager/scheduler.js",
+    "manager/artifacts.js", "manager/guest.js", "manager/sandboxHost.js", "manager/sandboxPolicy.js",
+    "shared/paths.js", "shared/protocol.js", "backend/server.js", "backend/middleware/httpSecurity.js",
+    "backend/services/containerRuntime.js", "backend/services/capture.js", "backend/services/dockerService.js",
+    "backend/services/workspaceFiles.js", "backend/services/fileManagement.js", "backend/services/operationScope.js",
+    "infra/storage.py", "infra/student.py", "infra/sandbox_host.py", "infra/verify/manager_flow.js",
+    "infra/verify/operations.js", "infra/verify/publication.js", "frontend/workspace.html", "frontend/explorer.html",
+    "frontend/js/workspace-state.js", "frontend/js/workspace-tabs.js", "frontend/js/workspace-conflict.js",
+    "frontend/js/file-upload.js", "frontend/js/script_workspace.js", "frontend/js/script_explorer.js",
+)
+
+
+def check_install():
+    """Compare only public program files. Do not query Docker or start any units."""
+    unit = "educode-manager.service"
+    pairs = [(name, lab.BASE / name) for name in REQUIRED]
+    pairs.append(("infra/" + unit, UNITS / unit))
+    stale = []
+    for name, installed in pairs:
+        source = CHECKOUT / name
+        try:
+            for path in (source, installed):
+                meta = path.lstat()
+                require(stat.S_ISREG(meta.st_mode) and meta.st_size <= 1 << 20 and path.resolve(strict=True) == path)
+            require(source.read_bytes() == installed.read_bytes())
+        except (OSError, ValueError, RuntimeError):
+            stale.append(name)
+    if stale:
+        print("Instalare incompletă sau diferită ·", ", ".join(stale), file=sys.stderr)
+        sys.exit("Verifică actualizarea din docs/RESULTS-1011.md înainte de probe.")
+
 
 def main():
     require(sys.argv[1:] == ["--apply"] and os.geteuid() == 0)
+    check_install()
     stopped_web()
     lab_preflight.verify()
     ops = lab_preflight.host.ops
@@ -140,6 +177,11 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, expire)
     signal.alarm(900)
     try:
+        if sys.argv[1:] == ["--check-install"]:
+            signal.alarm(10)
+            check_install()
+            print("PASS · codul verificat și unitatea manager corespund checkout-ului")
+            sys.exit(0)
         main()
         print("PASS 10+11")
     except Exception as error:
