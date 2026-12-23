@@ -2,6 +2,23 @@
 
 [Protocol și interfață](FILES-1011.md) · [Amenințări](THREAT-1011.md) · [Limite](LIMITS-0809.md#completări-pentru-10-și-11) · [Plan](PLAN.md)
 
+## Sinteza livrării
+
+[Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut. [Corecția ulterioară de audit](#avertisment-de-audit-și-repetarea-probei) a fost verificată local. Urmează repetarea pe gazdă și probele manuale din pașii 7–9.
+
+Ramura `feat/atomic-versioned-files` modifică 60 de fișiere față de `c1230f3`. Lista completă se obține cu `git diff --name-only c1230f3 HEAD`.
+
+| Zonă | Modificări principale |
+|---|---|
+| Manager și protocol comun | [files.py](../manager/files.py), [publication.js](../manager/publication.js), [server.js](../manager/server.js), runtime, workeri, joburi și validarea căilor. Publicare, revizii, suspendare și recuperare |
+| Backend | [server.js](../backend/server.js), middleware HTTP, servicii de fișiere și clientul managerului. Salvare condiționată, conflicte, limite și cereri întrerupte |
+| Interfață | Workspace și Explorer, stiluri, [conflicte](../frontend/js/workspace-conflict.js), file, stare și [încărcări](../frontend/js/file-upload.js). Ciorne recuperabile, comparație și rezultate per fișier |
+| Infrastructură și probe | Unități systemd, stocare, [laborator](../infra/verify/publication.py), teste în infra/verify, tests și frontend/qa, praguri în tools/run_tests.py și documentație |
+
+**Severitate ridicată.** Trunchierea, suprascrierea unei versiuni mai noi și redirecționarea prin legături sunt riscurile principale tratate. Rămân de verificat scrierile externe deja în curs și durabilitatea la pierderea alimentării. Mutarea și redenumirea în Explorer cer în continuare RENAME_NOREPLACE și pot fi refuzate pe montarea partajată. Testează separat aceste operații.
+
+**Severitate medie.** Avertismentul de curățare în timpul unei scrieri active îngreuna diagnosticarea. Mai rămân riscurile de pierdere a ciornei la închiderea forțată a browserului, de efecte parțiale într-un lot și de latență la suspendare. [Punctele de extensie](FILES-1011.md#extensii-separate) acoperă publicarea segmentelor pentru 12, ștergerea datelor locale pentru 16, revizia operației inverse pentru 19 și baza ciornelor incrementale pentru 21.
+
 ## Verificări locale
 
 Baza este `c1230f3`. Node 22.22.1, teste sintetice fără Docker, runsc, XFS sau operații privilegiate asupra serviciilor.
@@ -9,7 +26,7 @@ Baza este `c1230f3`. Node 22.22.1, teste sintetice fără Docker, runsc, XFS sau
 | Comandă | Rezultat |
 |---|---|
 | npm run build:manager | Compilare reușită |
-| npm test | 563/563 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 128, 4, 47, 15, 8 |
+| npm test | 565/565 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 130, 4, 47, 15, 8 |
 | npm run test:frontend | 15/15, incluse în offline. Modele, DOM și Monaco simulate |
 | npm run test:loopback | 45/45 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
 | bash -n, shellcheck -x și --dry-run pentru publication.sh | Au trecut. Fără --apply |
@@ -82,11 +99,41 @@ Mesajul opțional `INFO · create · renameat2 EINVAL · linkat` indică folosir
 
 După actualizarea celor cinci fișiere la revizia `ae76f4c`, operatorul a confirmat concordanța instalării, accesul 03, LUKS și pornirea runsc. Linia `INFO · create · renameat2 EINVAL · linkat` confirmă că la această rulare montarea a refuzat RENAME_NOREPLACE și publicarea exclusivă a reușit prin linkat. Au trecut crearea, editarea și citirea în Workspace, terminalul interactiv cu revalidare, Run Python cu intrare, ieșire și cod final și curățarea contului sintetic.
 
-Health a raportat `active=0`, `queued=0`, `pendingPublications=0`, `cleanupBlocked=false` și zero operații în fiecare grup. Contoarele `UNKNOWN_OPERATION=1` și `BAD_PEER=2` corespund cererii invalide și celor două identități străine testate deliberat în [manager-access](../infra/verify/manager_lab.py). Proba a verificat fluxul obișnuit. Întreruperile, concurența, cota și modificările externe rămân de verificat separat.
+Health a raportat `active=0`, `queued=0`, `pendingPublications=0`, `cleanupBlocked=false` și zero operații în fiecare grup. Contoarele `UNKNOWN_OPERATION=1` și `BAD_PEER=2` corespund cererii invalide și celor două identități străine testate deliberat în [manager-access](../infra/verify/manager_lab.py). Această probă a verificat fluxul obișnuit.
 
-## Fișă de completat de operator
+## Publicare pe Kubuntu · 23 decembrie 2026
 
-**Laborator 10–11 · result: not run**
+**publication.sh --apply · result: passed** la revizia de lucru `fce55ff`. Operatorul a executat proba cu webul oprit. Evenimentele filtrate ale contului sintetic acoperă intervalul 14:16:47–14:17:25 UTC. Nu s-au păstrat identificatorul și liniile brute.
+
+- **Manager și sandbox.** În două transferuri separate, clientul a transmis 64 KiB din 8 MiB declarați. După oprirea managerului a dispărut workerul rămas. După oprirea sandboxului s-a restabilit accesul. În ambele cazuri originalul a rămas intact, iar verificarea directorului și a intențiilor a trecut.
+- **Salvări concurente.** În fiecare dintre cele patru runde, o singură scriere cu baza comună a reușit. Reluarea celeilalte a dat CONFLICT. Repetarea scrierii acceptate a returnat aceeași versiune și citirea a confirmat textul câștigător. Proba folosește două conexiuni la manager, pentru același cont.
+- **Cotă XFS.** Au fost acceptate 31 de încărcări a câte 8 MiB pe planul free cu home de 256 MiB. Înlocuirea următoare a dat NO_SPACE. Conținutul și versiunea veche s-au păstrat.
+- **Curățare și health.** Operatorul a obținut `PASS curățare` și `PASS 10+11`. Contul, rețeaua și workerii de test au fost eliminați. Toate grupurile au raportat zero operații active sau în coadă, `pendingPublications=0` și `cleanupBlocked=false`. Singurul contor din limits, `SANDBOX_RESTART=1`, corespunde întreruperii provocate de script.
+
+Aceste întreruperi au avut loc în timpul primirii corpului cererii. Pierderea alimentării, întreruperea între linkat și unlink și întreruperea în timpul fsync au doar acoperire prin simulări. Concurența cu procese din terminal, Run sau git și rezolvarea conflictelor în browser cer probe distincte.
+
+### Avertisment de audit și repetarea probei
+
+În timpul umplerii cotei, jurnalul filtrat a conținut un eveniment `file_reap · CLEANUP_FAILED` la 14:17:21.504 UTC. Încărcarea în curs a reușit 121 ms mai târziu. Verificările de final au găsit jurnalul de intenții gol. [Testul de regresie](../tests/publication.test.js) a reprodus același avertisment când verificarea periodică a întâlnit blocarea exclusivă a unei publicări active. Înregistrarea inițială nu precizează cauza internă.
+
+Începând cu `6ee57bd`, managerul amână verificarea dacă primește BUSY la intrarea în secțiunea exclusivă. Păstrează intenția. Erorile apărute după obținerea accesului sunt în continuare raportate. Această corecție ulterioară a trecut testele locale.
+
+Pentru repetare pe același laborator dedicat gol, cu webul încă oprit și health inactiv, dacă singura diferență instalată este `manager/server.js`, rulează din checkout-ul curat următorul bloc.
+
+```bash
+cd /home/teodor/EduCode &&
+git diff --quiet HEAD -- &&
+sudo systemctl stop educode-manager.socket educode-manager.service &&
+sudo install -o root -g root -m 0644 manager/server.js /opt/educode/manager/server.js &&
+./infra/verify/publication.sh --check-install &&
+sudo systemctl start educode-manager.socket &&
+sudo ./infra/verify/publication.sh --apply &&
+sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
+```
+
+Reverifică rezultatele și jurnalul conform pasului 7 înainte de repornirea webului. Suprapunerea verificării periodice cu scrierea este deterministă în testul offline. Momentul exact depinde de planificare în laborator.
+
+## Fișa probelor
 
 | Probă | Rezultat |
 |---|---|
@@ -97,11 +144,13 @@ Health a raportat `active=0`, `queued=0`, `pendingPublications=0`, `cleanupBlock
 | Flux 03 după actualizarea web | result: failed · create, pornire runsc și curățare confirmate |
 | Repetarea 03 cu diagnosticul și publicarea exclusivă prin linkat | result: passed · confirmat de operator |
 | Health manager după fluxul 03 | result: passed · fără operații sau intenții restante, curățare deblocată |
-| Oprire manager în transfer, eliminare worker, verificarea originalului | result: not run |
-| Oprire sandbox în transfer și redeschidere | result: not run |
-| Patru curse de salvare din două conexiuni ale aceluiași cont sintetic | result: not run |
-| Epuizarea cotei XFS la înlocuire | result: not run |
-| Curățare finală, stare health și jurnal | result: not run |
+| Oprire manager în transfer, eliminare worker, verificarea originalului | result: passed · PASS manager |
+| Oprire sandbox în transfer și redeschidere | result: passed · PASS sandbox |
+| Patru runde de salvări concurente din două conexiuni ale aceluiași cont sintetic | result: passed · PASS race |
+| Epuizarea cotei XFS la înlocuire | result: passed · PASS quota |
+| Curățare finală și health | result: passed · avertisment de audit investigat separat |
+| Repetare după corecția de audit din 6ee57bd | result: not run |
+| Întrerupere între linkat și unlink sau în timpul fsync pe gazdă | result: not run |
 | Modificări concurente din terminal, Run sau git, coerență între instanțe și latență la suspendare | result: not run |
 | Browser real, tastatură, cititor de ecran, dispozitiv slab și reconnect | result: not run |
 | Durabilitate pe suportul țintă după oprire necontrolată | result: not run |
