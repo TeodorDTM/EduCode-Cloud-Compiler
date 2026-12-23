@@ -10,11 +10,28 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 import checks
 import egress
 import sandbox_host as host
+import storage
 
 
 def require_luks(device):
     if not host.encrypted(device):
-        sys.exit("Laborator refuzat. Nu s-a confirmat criptarea LUKS pentru stocarea EduCode. "
+        # A denial is final. These read-only hints help distinguish a closed
+        # lab after reboot from an unverifiable live volume.
+        hints = []
+        try:
+            storage.no_spill()
+        except storage.Failure as error:
+            if str(error) in ("swap_active", "swap_status", "core_pattern"):
+                hints.append(str(error))
+        try:
+            if not storage.MAPPER.is_block_device():
+                hints.append("mapper_node")
+            if not storage.ROOT.is_mount():
+                hints.append("mount_identity")
+        except OSError:
+            pass
+        details = f" Verificări nereușite · {', '.join(hints)}." if hints else ""
+        sys.exit(f"Laborator refuzat. Nu s-a confirmat criptarea LUKS pentru stocarea EduCode.{details} "
                  "Verifică LUKS2 în loop sau LV și cotele XFS. Vezi docs/STORAGE-07.md.")
 
 

@@ -39,7 +39,7 @@ SUITES = {
     },
     "frontend": {"frontend/qa/regression.test.cjs": 3, "frontend/qa/conflict.test.cjs": 9,
                  "frontend/qa/upload.test.cjs": 4},
-    "tooling": {"tools/test_hygiene.py": 2, "tools/test_lab.py": 3, "tools/test_selection.py": 3},
+    "tooling": {"tools/test_hygiene.py": 2, "tools/test_lab.py": 4, "tools/test_selection.py": 3},
     "loopback": {
         "tests/publication.loopback.test.js": 7,
         "tests/browser-fixtures.loopback.test.js": 2,

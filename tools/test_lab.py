@@ -30,6 +30,30 @@ class LabGate(unittest.TestCase):
                 lab.verify()
             run.assert_not_called()
 
+    def test_closed_volume_after_reboot_reports_only_fixed_hints_without_retrying(self):
+        with patch.object(lab.host, "encrypted", return_value=False) as proof, \
+                patch.object(lab.storage, "no_spill") as policy, \
+                patch.object(Path, "is_block_device", return_value=False) as mapped, \
+                patch.object(Path, "is_mount", return_value=False) as mounted, \
+                patch.object(subprocess, "run", side_effect=AssertionError):
+            policy.side_effect = lab.storage.Failure("swap_active")
+            with self.assertRaises(SystemExit) as failure:
+                lab.require_luks(Path("/private"))
+            message = str(failure.exception)
+            for hint in ("swap_active", "mapper_node", "mount_identity", "STORAGE-07.md"):
+                self.assertIn(hint, message)
+            self.assertNotIn("private", message)
+            proof.assert_called_once()
+            policy.side_effect = lab.storage.Failure("private diagnostic")
+            mapped.return_value = mounted.return_value = True
+            with self.assertRaisesRegex(SystemExit, "LUKS") as failure:
+                lab.require_luks(Path("/private"))
+            self.assertNotRegex(str(failure.exception), "private|swap_active|mapper_node|mount_identity")
+            proof.return_value = True
+            policy.reset_mock()
+            lab.require_luks(Path("/private"))
+            policy.assert_not_called()
+
     def test_every_missing_guarantee_stops_preflight(self):
         host = lab.host
         with ExitStack() as stack:
