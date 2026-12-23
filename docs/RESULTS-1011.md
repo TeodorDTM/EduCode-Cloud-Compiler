@@ -4,7 +4,7 @@
 
 ## Sinteza livrării
 
-[Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut de două ori. [Repetarea după corecția de audit](#repetarea-confirmată-pe-kubuntu) a trecut fără avertismentul inițial. [Proba Chrome](#chrome-cu-două-file-și-stocare-simulată) a verificat separat interfața. Urmează [proba modificărilor externe](#modificări-din-terminal-run-și-git), apoi verificările integrate prin HTTPS și probele manuale din pașii 8–9.
+[Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut de două ori. [Repetarea după corecția de audit](#repetarea-confirmată-pe-kubuntu) a trecut fără avertismentul inițial. [Proba Chrome](#chrome-cu-două-file-și-stocare-simulată) a verificat separat interfața. [Proba modificărilor externe](#rezultatul-probei-externe-pe-kubuntu) a trecut după redeschiderea volumului. Rămân scrierile externe deja în curs, verificările integrate prin HTTPS și probele manuale din pașii 8–9.
 
 Ramura `feat/atomic-versioned-files` modifică 65 de fișiere față de `c1230f3`. Lista completă se obține cu `git diff --name-only c1230f3 HEAD`.
 
@@ -157,7 +157,7 @@ Cele 153 de evenimente filtrate pentru acest cont sintetic în 23 decembrie 2026
 
 ### Modificări din terminal, Run și git
 
-**publication.sh --external --apply · result: not run.** Proba suplimentară rulează cu webul oprit, independent de proxy. Folosește aceleași verificări de instalare, laborator dedicat gol, stocare, imagine, limite, inventar și curățare ca la pasul 6. Creează un singur cont sintetic nou. Clientul folosește exclusiv managerul sub UID web, cu termen de 120 s pentru scenariu. Nu repetă opririle și umplerea cotei. Fără --apply, modul --external rămâne o simulare.
+**publication.sh --external --apply · result: passed.** Vezi [rezultatul după redeschidere](#rezultatul-probei-externe-pe-kubuntu). Proba suplimentară rulează cu webul oprit, independent de proxy. Folosește aceleași verificări de instalare, laborator dedicat gol, stocare, imagine, limite, inventar și curățare ca la pasul 6. Creează un singur cont sintetic nou. Clientul folosește exclusiv managerul sub UID web, cu termen de 120 s pentru scenariu. Nu repetă opririle și umplerea cotei. Fără --apply, modul --external rămâne o simulare.
 
 Pentru instalarea care a trecut proba la `7ec9ad3`, verificarea ar trebui să indice doar `frontend/js/workspace-state.js` pentru mesajul de reconectare și `infra/verify/publication.js` pentru clientul sintetic. Pe același laborator gol, cu serviciul web inactiv și managerul disponibil, rulează din checkout-ul curat.
 
@@ -203,9 +203,20 @@ sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
 
 La refuz oprește procedura. Verificarea preliminară poate adăuga [coduri fixe de diagnostic](STORAGE-07.md#diagnostic-la-deschidere). Ea rulează din checkout și păstrează refuzul inițial chiar dacă starea se schimbă în timpul diagnosticului.
 
+### Rezultatul probei externe pe Kubuntu
+
+**23 decembrie 2026 · revizia de lucru `d124b0b` · result: passed.** După reaplicarea profilului 07, operatorul a confirmat la 22:22 UTC deschiderea volumului existent, maparea activă, criptarea și filtrul de ieșire. Au trecut terminal, Run Python, reluarea, git, verificarea directorului și curățarea. Linia finală a fost `PASS 10+11 external`.
+
+- [Clientul sintetic](../infra/verify/publication.js) a verificat trei răspunsuri CONFLICT cu revizia de pe disc. După fiecare refuz a recitit textul și revizia și a confirmat că ambele s-au păstrat.
+- Salvarea cu baza actuală a durat **445 ms** pentru întregul apel prin manager, cu shell-ul deschis și programul Python în așteptare la stdin. După reluare ambele au citit versiunea publicată. E o singură măsurătoare. Nu estimează durata suspendării sau o percentilă.
+- În jurnalul filtrat pentru contul sintetic, cele trei refuzuri write au motivul NONZERO_EXIT. Clientul a verificat cauza fiecăruia. Au fost permise o scriere, Run, resume și remove. DISCONNECTED la terminal corespunde închiderii explicite a fluxului la final. Nu s-au păstrat liniile brute sau ID-ul.
+- Health a raportat zero operații active sau în coadă în fiecare grup, zero publicări restante, `cleanupBlocked=false` și contoarele kills și limits goale.
+
+Proba confirmă modificări încheiate înainte de fiecare salvare. Nu acoperă o scriere aflată în curs la suspendare, o pană de curent sau traseul complet din browser.
+
 ### Accesul din browser pe instalarea de laborator
 
-La verificarea în citire după repetare, webul era oprit și portul TCP 443 nu avea ascultător local. [Profilul de laborator 07](../infra/verify/storage_lab.py) propune `https://localhost` la crearea configurației. O configurație existentă poate avea altă origine. Înainte de pasul 8 confirmă local originea HTTPS, certificatul, proxy-ul autorizat, transmiterea schemei HTTPS și conexiunile WebSocket conform [07](DEPLOY-07.md). Nu transmite web.env și nu dezactiva validările HTTPS. Folosește numai un cont sintetic verificat al aplicației. Contul temporar din script a fost șters și nu are sesiune web.
+La verificarea în citire după proba externă, webul era oprit, portul TCP 443 nu avea ascultător local și systemd nu a găsit unitățile nginx, caddy sau apache2. [Profilul de laborator 07](../infra/verify/storage_lab.py) propune `https://localhost` la crearea configurației. O configurație existentă poate avea altă origine. Înainte de pasul 8 confirmă local originea HTTPS, certificatul, proxy-ul autorizat, transmiterea schemei HTTPS și conexiunile WebSocket conform [07](DEPLOY-07.md). Nu transmite web.env și nu dezactiva validările HTTPS. Folosește numai un cont sintetic verificat al aplicației. Contul temporar din script a fost șters și nu are sesiune web.
 
 ## Fișa probelor
 
@@ -227,12 +238,12 @@ La verificarea în citire după repetare, webul era oprit și portul TCP 443 nu 
 | Întrerupere între linkat și unlink sau în timpul fsync pe gazdă | result: not run |
 | Instalarea pentru --external și verificarea codului | result: passed · confirmată de operator |
 | Prima verificare preliminară --external după reboot | result: failed · volum închis și swap activ, fără cont creat |
-| Modificări din terminal, Run și git, coerență după reluare și timp de salvare | result: not run |
+| Modificări din terminal, Run și git, coerență după reluare și timp de salvare | result: passed · trei conflicte, o salvare de 445 ms, curățare și health confirmate |
 | Scrieri externe în curs la suspendare și durata efectivă a pauzei | result: not run |
 | Chrome local, Monaco, două file, reconectare și tastatură cu stocare simulată | result: passed · probă separată de laborator |
 | Browser prin HTTPS cu gVisor, cititor de ecran și dispozitiv slab | result: not run |
 | Durabilitate pe suportul țintă după oprire necontrolată | result: not run |
-| Repetare pe Ubuntu Server și după reboot | result: not run |
+| Repetarea suitei complete după reboot și pe Ubuntu Server | result: not run |
 
 Notează separat revizia, ora UTC, versiunile Linux, Docker și runsc, configurația de stocare, planul, memoria disponibilă, latențele și fiecare rezultat. Nu include secrete, texte de elev, capturi cu cod sau identificatori de sesiune.
 

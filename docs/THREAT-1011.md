@@ -4,11 +4,11 @@ Extinde [03](THREAT-03.md), [04](THREAT-04.md), [07](THREAT-07.md) și [08–09]
 
 ## Constatări și măsuri
 
-| Severitate | Risc | Măsură și probă offline |
+| Severitate | Risc | Măsură și verificare |
 |---|---|---|
 | Ridicată · R5 | Trunchiere la upload, salvare, copiere sau proiect nou. Deficit de octeți ori inode în timpul scrierii | Temporar exclusiv în același director, verificare lungime, fsync, redenumire și fsync părinte. Injectăm cerere scurtă, scriere scurtă, EDQUOT, ENOSPC, erori de sincronizare, unlink și rename. Conținutul rămâne vechi sau nou complet |
 | Ridicată · R5 | Ciorna C făcută pe A suprascrie B din altă sesiune, după reconnect, restaurare sau Run | Baza obligatorie la ambele rute, verificată în worker înainte de publicare. Două sesiuni HTTP, editare externă cu mtime restaurat, probe întârziate și pierderea confirmării. Rezolvarea folosește versiunea examinată |
-| Ridicată · R1/R5 | Un proces din terminal sau Run schimbă directorul ori fișierul între comparație și redenumire | Managerul suspendă scriitorii cunoscuți pe ID și generație și exclude alte lansări până la finalizare. Testul refuză o suspendare neconfirmată. Sunt necesare probe reale pentru scrieri aflate deja în curs |
+| Ridicată · R1/R5 | Un proces din terminal sau Run schimbă directorul ori fișierul între comparație și redenumire | Managerul suspendă scriitorii cunoscuți pe ID și generație și exclude alte lansări până la finalizare. Testul refuză o suspendare neconfirmată. [Proba pe Kubuntu](RESULTS-1011.md#rezultatul-probei-externe-pe-kubuntu) a confirmat conflictele după editări și citirea textului nou la reluare. Rămân scrierile aflate deja în curs |
 | Ridicată · R1 | Traversare, symlink intermediar sau final, hardlink, FIFO, dispozitiv, setuid, nume rezervat | Verificare în manager și worker, descriptor per componentă, pin înainte de citire, tip, proprietar și legături verificate, creare cu mod 0600. Copierea recursivă refuză intrările nesigure. Redenumirea unui director mută intrarea fără să dereferențieze descendenții |
 | Ridicată · R4 | Corpuri mari sau lente, Base64 invalid, epuizarea sloturilor și furtună de reîncercări | [Limite](LIMITS-0809.md#completări-pentru-10-și-11) înainte de decodare, validare Base64 canonică, slot verificat din nou după limitarea asincronă, coadă și bugete 08. Refuz 429 comun rutelor de salvare |
 | Medie | Oprirea managerului lasă resturi sau permite ștergerea altui fișier la curățare | Jurnal separat pe LUKS2, nume aleatoriu exact, verificări înainte de unlink. Testăm repornirea cu înregistrare persistentă, legătură ostilă, refuz și o nouă încercare. Prefixul rezervat este filtrat din liste |
