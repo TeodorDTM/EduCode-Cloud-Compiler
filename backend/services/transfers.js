@@ -83,6 +83,10 @@ function router(failure,security,auth,uploadGuard){
     auth,async(req,res)=>{
         try{
             const {action}=req.params,{user,body}=req;
+            // The body may have arrived long after apiGate authenticated its headers.
+            const currentUser=await security.resolve(req,false);
+            if(!currentUser || currentUser.sessionId!==user.sessionId || currentUser.userId!==user.userId)
+                return res.status(401).json({success:false,error:'Autentificare necesară.'});
             check(body && typeof body==='object' && !Array.isArray(body) &&
                 Object.keys(body).every(k=>k==='userId' || operations[action].slice(1).includes(k)));
             delete body.userId; // auth checked the optional stale-tab guard

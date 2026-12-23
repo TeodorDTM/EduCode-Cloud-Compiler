@@ -361,14 +361,14 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         }
         try {
             if(staged){
-                if(scheduler.busy(student) || uploads.rows.get(staged.uploadId)!==staged)return;
+                if(uploads.rows.get(staged.uploadId)!==staged)return;
                 if(staged.state==='done')return await uploads.drop(staged);
             }
             if(runtime.workers.blocked || !await runtime.recoverable(row))return;
             const tier=await runtime.tier(student,signal);
             const plan=job({student,op:'list',path},tier);
             const {limits}=plan;
-            ticket=scheduler.submit(student,limits,()=>{});
+            ticket=scheduler.submit(student,{...limits,concurrent:1},()=>{});
             if(ticket.state==='queued')return;
             worker=await runtime.run(student,plan.spec,{tier,worker:limits,id:ticket.id},binding,signal);
             ticket.running();

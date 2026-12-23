@@ -102,6 +102,35 @@ test('authenticated loopback transfers through the framed manager and isolated h
         assert.equal(changed.status,200);
         assert.equal(hash(Buffer.from(await changed.arrayBuffer())),hash(source));
     });
+    await t.test('slow request cannot dispatch after its session was revoked',async()=>{
+        const n=f.inputs.length;
+        const body=JSON.stringify({...request,op:undefined,key:hash('slow')});
+        let finish;
+        const started=new Promise(resolve=>{
+            finish=new Promise((done,reject)=>{
+                const r=require('node:http').request(base+'start',{method:'POST',
+                    headers:{...headers,Cookie:second,'Content-Length':Buffer.byteLength(body)}},res=>{
+                    res.resume();done(res.statusCode);
+                });
+                r.on('error',reject);r.write(body.slice(0,20),()=>resolve(()=>r.end(body.slice(20))));
+            });
+        });
+        const sendRest=await started;
+        await new Promise(resolve=>setTimeout(resolve,80));
+        await fetch(origin+'/api/logout',{method:'POST',headers:{...headers,Cookie:second},body:'{}'});
+        sendRest();
+        assert.equal(await finish,401);
+        assert.equal(f.inputs.length,n);
+    });
+    await t.test('part budget, request cap and shared start limit apply before a worker',async()=>{
+        const n=f.inputs.length;
+        await post('chunk',{data:'X'.repeat(720000)},413);
+        for(let i=0;i<120;i++)await app.security.limit('part:2',120,60000);
+        await post('chunk',piece(0),429,other);
+        for(let i=0;i<20;i++)await app.security.limit('upload:2',20,300000);
+        await post('start',request,429,other);
+        assert.equal(f.inputs.length,n);
+    });
     await t.test('preview cap, SVG and script samples are data, logged-out cookie cannot resume',async()=>{
         fs.writeFileSync(f.local,'<svg onload="unused"></svg>');
         assert.equal((await post('sample',{path})).kind,'text');

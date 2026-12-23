@@ -1,5 +1,6 @@
 'use strict';
 const {posix}=require('node:path');
+const {createHash}=require('node:crypto');
 const {runtime,SandboxError}=require('./containerRuntime');
 const {reply}=require('./capture');
 const {validVersion,validateFilePath,validateFolderName}=require('../../shared/paths');
@@ -46,7 +47,7 @@ function verify(header,range,validator){
         const [lo,hi]=range;
         const from=lo??Math.max(0,size-hi);
         const until=hi===null || lo===null?size:Math.min(size,hi+1);
-        if(from>=until)check(status===416 && !length && start===0);
+        if(from>=until)check(status===416 && length===0 && start===0);
         else check(status===206 && start===from && length===until-from);
     }else check(status===200 && start===0 && length===size);
 }
@@ -73,16 +74,19 @@ async function openDownload(owner,path,rangeHeader,ifRange,client=runtime){
         const {status,size,version,start,length,sha256}=header;
         async function* body(){
             let left=length,last;
+            const checksum=length===size?createHash('sha256'):null;
             try {
                 for(let block=tail;block!==undefined;block=(await chunks.next()).value){
                     check(block.length<=left);
                     left-=block.length;
+                    checksum?.update(block);
                     for(let i=0;i<block.length;i+=65536){
                         if(last)yield last;
                         last=block.subarray(i,i+65536);
                     }
                 }
                 check(left===0 && (await inspect()).ExitCode===0);
+                if(checksum && checksum.digest('hex')!==sha256)throw new SandboxError('HASH_MISMATCH');
                 if(last)yield last;
             } finally {stream.destroy();}
         }

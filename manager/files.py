@@ -496,7 +496,7 @@ def sample(fd, name, source):
     size = before.st_size
     if size > limits["file"]:
         return dict(kind="metadata", size=size, text="")
-    data = source.read(min(size, 4096))
+    data = os.pread(source.fileno(), min(size, 4096), 0)
     if len(data) != min(size, 4096) or signature(before) != signature(info_at(fd, name)):
         raise Limit("BUSY")
     if not size:

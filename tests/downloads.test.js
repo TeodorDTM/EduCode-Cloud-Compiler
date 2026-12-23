@@ -98,7 +98,7 @@ test('attachment filenames cannot set a header or scriptable MIME type',()=>{
 test('a late read failure, change, oversized header or short body never releases the final block',async()=>{
     const {Readable}=require('node:stream');
     const header={success:true,version:'a'.repeat(64),sha256:'b'.repeat(64),size:5,status:200,start:0,length:5};
-    for(const [meta,body,exit] of [[header,'abcd',0],[header,'abcde',75],[header,'abcdef',0],
+    for(const [meta,body,exit] of [[header,'abcd',0],[header,'abcde',75],[header,'abcde',0],[header,'abcdef',0],
         [{...header,version:'x'},'abcde',0],[{...header,extra:'a'.repeat(1025)},'abcde',0]]){
         let sent=0;
         const client={run:async()=>({stream:Readable.from([Buffer.from(JSON.stringify(meta)+'\n'+body)]),
