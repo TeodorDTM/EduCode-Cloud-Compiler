@@ -24,7 +24,9 @@ La open, verificarea swapului precede citirea registrului și solicitarea parole
 
 ## Redeschidere pe Kubuntu · 23 decembrie 2026
 
-La 13:24 UTC operatorul a confirmat că, după oprirea serviciilor și reaplicarea profilului 07, `open` și `health` au dat `ok`. Maparea este activă și criptarea confirmată. Starea `backup_status: unknown` indică lipsa informațiilor despre acoperirea ultimului set. Nu stabilește dacă setul este complet. Verificarea `--check-install` a semnalat că în /opt/educode sunt încă fișiere lipsă sau diferite, iar unitatea managerului diferă. Următorul pas este actualizarea de la punctul 4, cu serviciile oprite și volumul deschis.
+La 13:24 UTC operatorul a confirmat că, după oprirea serviciilor și reaplicarea profilului 07, `open` și `health` au dat `ok`. Maparea este activă și criptarea confirmată. Starea `backup_status: unknown` indică lipsa informațiilor despre acoperirea ultimului set. Nu stabilește dacă setul este complet. Înainte de actualizare, verificarea `--check-install` a semnalat fișiere lipsă sau diferite în /opt/educode și o unitate systemd veche.
+
+După actualizare, operatorul a confirmat compilarea extensiei native, concordanța fișierelor verificate și a unității managerului cu revizia de lucru, precum și succesul controlului de stocare din /opt/educode. Aceste verificări preced pornirea serviciilor și probele de acces și de flux 03.
 
 ## Fișă de completat de operator
 
@@ -32,7 +34,8 @@ La 13:24 UTC operatorul a confirmat că, după oprirea serviciilor și reaplicar
 
 | Probă | Rezultat |
 |---|---|
-| Instalare pe LUKS2, acces și flux 03 cu noua revizie | result: not run |
+| Redeschidere LUKS2, actualizare, --check-install și verificarea instalată a stocării | result: passed · confirmat de operator |
+| Pornire servicii, acces și flux 03 cu noua revizie | result: not run |
 | Oprire manager în transfer, eliminare worker, verificarea originalului | result: not run |
 | Oprire sandbox în transfer și redeschidere | result: not run |
 | Patru curse de salvare din două conexiuni ale aceluiași cont sintetic | result: not run |
