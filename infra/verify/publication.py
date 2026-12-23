@@ -22,7 +22,7 @@ UNITS = Path("/etc/systemd/system")
 REQUIRED = (
     "manager/uploads.js", "backend/services/transfers.js", "backend/services/downloads.js",
     "frontend/js/file-download.js", "frontend/js/transfer-hash.js", "frontend/js/file-preview.js",
-    "frontend/js/audio-preview.js", "frontend/css/file-upload.css", "infra/verify/transfers.js",
+    "frontend/js/workspace-tabs.js", "frontend/js/audio-preview.js", "frontend/css/file-upload.css", "infra/verify/transfers.js",
     "manager/health.js", "manager/publication.js", "manager/main.js", "manager/jobs.js",
     "manager/server.js", "manager/containerRuntime.js", "manager/engine.js", "manager/workers.js",
     "manager/limits.js", "manager/files.py", "manager/source.py", "manager/scheduler.js",

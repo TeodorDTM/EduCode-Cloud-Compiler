@@ -148,6 +148,7 @@ async function initWorkspace() {
     workspace = new EduWorkspace.WorkspaceState({
         storage:sessionStorage, userId:session.userId,
         read:async filePath => request('/api/fs/inspect', {filePath}),
+        sample:path=>request('/api/fs/transfers/sample',{path}),
         probe:filePath=>request('/api/fs/version',{filePath}),
         write:(filePath,content,baseVersion)=>request('/api/fs/write',{filePath,content,baseVersion}),
         createModel:(info, content) => {

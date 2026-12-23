@@ -29,8 +29,8 @@
         return fileInfo(`${ROOT}${project}/main.${ext}`);
     }
     class WorkspaceState {
-        constructor({ storage, userId, read, write, probe, now=Date.now, createModel, changed = () => {} }) {
-            Object.assign(this, { storage, read, write, probe, now, createModel, changed });
+        constructor({ storage, userId, read, sample, write, probe, now=Date.now, createModel, changed = () => {} }) {
+            Object.assign(this, { storage, read, sample, write, probe, now, createModel, changed });
             this.key = `educode_workspace_v1_${userId}`;
             try {
                 this.backup=JSON.parse(storage.getItem(this.key+'_recovery'));
@@ -90,8 +90,13 @@
         async open(filePath, saved) {
             const info = fileInfo(filePath);
             if (this.tabs.has(info.id)) return this.tabs.get(info.id);
-            let disk, error = null;
-            try { disk = await this.read(info.filePath); }
+            let disk, initialSample, error = null;
+            try {
+                if(this.sample && info.kind!=='text' && !saved?.dirty){
+                    initialSample=await this.sample(info.filePath);
+                    disk={binary:true,size:initialSample.size};
+                }else disk=await this.read(info.filePath);
+            }
             catch (e) { if (!saved) throw e; error = e.message; if (saved.preview) info.kind = 'binary'; }
             if (this.tabs.has(info.id)) return this.tabs.get(info.id);
             const draft=typeof saved?.content==='string' && (saved.dirty || !!error);
@@ -99,7 +104,7 @@
             info.size=disk?.size;
             if (!draft && disk?.binary && info.kind==='text') info.kind='binary';
             if (!draft && info.kind !== 'text') {
-                const tab = {...info, model:null, dirty:false, error, saving:null,baseVersion:disk?.version,
+                const tab = {...info, initialSample, model:null, dirty:false, error, saving:null,baseVersion:disk?.version,
                     previewState:saved?.previewState && typeof saved.previewState === 'object' ? saved.previewState : {}};
                 this.tabs.set(tab.id, tab);
                 return tab;

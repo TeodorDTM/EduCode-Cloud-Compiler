@@ -110,3 +110,20 @@ test('a late read failure, change, oversized header or short body never releases
         assert.equal(sent,0);
     }
 });
+test('a slow consumer pulls bounded blocks and cancellation releases the source early',async()=>{
+    const {Readable}=require('node:stream');
+    let generated=0;
+    const header={success:true,version:'a'.repeat(64),sha256:'b'.repeat(64),size:8388608,status:200,start:0,length:8388608};
+    const stream=Readable.from((async function*(){
+        yield Buffer.from(JSON.stringify(header)+'\n');
+        while(++generated<=128)yield Buffer.alloc(65536);
+    })());
+    const d=await openDownload(1,path,undefined,undefined,{run:async()=>({stream})});
+    assert.ok(generated<=1);
+    const {value}=await d.body.next();
+    assert.equal(value.length,65536);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.ok(generated<=4);
+    await d.body.return();
+    assert.ok(stream.destroyed);
+});

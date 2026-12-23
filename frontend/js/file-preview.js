@@ -35,13 +35,15 @@ async function showFilePreview(tab, force = false) {
     const footer = document.createElement('div'); footer.className = 'ws-preview-footer';
     footer.textContent = navigation ? 'Ctrl + scroll to zoom · + / − · 0 for actual size' : 'Original file stays unchanged';
     host.append(footer);
+    const sample=force?null:tab.initialSample;
+    delete tab.initialSample;
     const fallback = (damaged=false) => {
         if(controller.signal.aborted)return;
         const pre=document.createElement('pre');
         pre.className='transfer-sample';pre.tabIndex=0;
         pre.setAttribute('aria-label','Eșantion fișier');
         content.replaceChildren(pre);
-        void EduDownload.preview(pre,tab.filePath,controller.signal,damaged);
+        void EduDownload.preview(pre,tab.filePath,controller.signal,damaged,sample);
     };
     let bufferPromise;
     const getBuffer = () => bufferPromise ||= fetch('/api/fs/content', {

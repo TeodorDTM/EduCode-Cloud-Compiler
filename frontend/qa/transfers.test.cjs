@@ -141,3 +141,17 @@ test('reload cannot splice a different same-size file into an interrupted transf
     }}),/fresh upload/);
     assert.deepEqual(f.calls,[['status',undefined]]);
 });
+test('Workspace uses the bounded sample for read-only tabs and never persists it',async()=>{
+    const {WorkspaceState}=require('../js/workspace-state');
+    const stored=new Map();
+    const ws=new WorkspaceState({userId:1,storage:{getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)},
+        read:async()=>assert.fail('unnecessary full inspect'),sample:async()=>({kind:'hex',size:200,text:'aa ff 00'})});
+    for(const extension of ['zip','svg','pdf']){
+        const tab=await ws.open(root+'/sample.'+extension);
+        assert.equal(tab.model,null);
+        assert.equal(tab.initialSample.text,'aa ff 00');
+        assert.equal(tab.size,200);
+    }
+    ws.persist();
+    assert.doesNotMatch(JSON.stringify([...stored]),/aa ff 00/);
+});

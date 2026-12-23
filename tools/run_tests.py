@@ -26,7 +26,7 @@ SUITES = {
     "sandbox-node": {"tests/sandbox-verification.test.js": 106, "tests/sandbox-policy.test.js": 20},
     "manager": {"infra/verify/test_operations.py": 6, "infra/verify/test_atomic_files.py": 16,
                 "infra/verify/test_publication_lab.py": 6, "infra/verify/test_transfer_lab.py": 2,
-                "tests/downloads.test.js": 6, "tests/uploads.test.js": 9, "tests/publication.test.js": 15, "tests/supervision.test.js": 25, "tests/workers.test.js": 22,
+                "tests/downloads.test.js": 7, "tests/uploads.test.js": 11, "tests/publication.test.js": 15, "tests/supervision.test.js": 25, "tests/workers.test.js": 22,
                 "tests/operation-limits.test.js": 14, "tests/manager.test.js": 15,
                 "tests/manager-boundary.test.js": 4, "infra/verify/test_manager.py": 12},
     "build-tabs": {"tests/build-diagnostics.test.js": 3, "tests/workspace-tab-order.test.js": 1},
@@ -38,7 +38,7 @@ SUITES = {
         "tests/workspace-state.test.js": 12, "tests/workspace-terminals.test.js": 3,
     },
     "frontend": {"frontend/qa/regression.test.cjs": 3, "frontend/qa/conflict.test.cjs": 9,
-                 "frontend/qa/transfers.test.cjs": 9, "frontend/qa/upload.test.cjs": 4},
+                 "frontend/qa/transfers.test.cjs": 10, "frontend/qa/upload.test.cjs": 4},
     "tooling": {"tools/test_hygiene.py": 2, "tools/test_lab.py": 4, "tools/test_selection.py": 3},
     "loopback": {
         "tests/transfers.loopback.test.js": 8, "tests/publication.loopback.test.js": 7,

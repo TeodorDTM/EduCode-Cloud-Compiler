@@ -7,13 +7,13 @@
         const label=kind==='hex'?'HEX':'Text UTF-8';
         return label+(truncated?' · primii 4 KiB':'')+'\n'+(kind==='hex'?text.replace(/((?:[0-9a-f]{2} ){16})/g,'$1\n'):text);
     }
-    async function preview(element,path,signal,damaged=false){
+    async function preview(element,path,signal,damaged=false,initialSample){
         const controller=new AbortController();
         const abort=()=>controller.abort();
         signal.addEventListener('abort',abort,{once:true});
         element.textContent='Se citește eșantionul…';
         try{
-            const data=await post('sample',{path,userId:getSession()?.userId},controller);
+            const data=initialSample || await post('sample',{path,userId:getSession()?.userId},controller);
             if(!data.success)throw Error();
             if(!signal.aborted)element.textContent=(damaged?'Format nerecunoscut sau fișier deteriorat.\n':'')+formatSample(data);
         }catch{if(!signal.aborted)element.textContent='Eșantion indisponibil.';}
