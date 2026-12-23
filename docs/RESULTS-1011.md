@@ -4,9 +4,9 @@
 
 ## Sinteza livrării
 
-[Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut. [Corecția ulterioară de audit](#avertisment-de-audit-și-repetarea-probei) a fost verificată local. Urmează repetarea pe gazdă și probele manuale din pașii 7–9.
+[Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut de două ori. [Repetarea după corecția de audit](#repetarea-confirmată-pe-kubuntu) a trecut fără avertismentul inițial. [Proba Chrome](#chrome-cu-două-file-și-stocare-simulată) a verificat separat interfața. Rămân verificările integrate prin HTTPS și probele manuale din pașii 8–9.
 
-Ramura `feat/atomic-versioned-files` modifică 60 de fișiere față de `c1230f3`. Lista completă se obține cu `git diff --name-only c1230f3 HEAD`.
+Ramura `feat/atomic-versioned-files` modifică 63 de fișiere față de `c1230f3`. Lista completă se obține cu `git diff --name-only c1230f3 HEAD`.
 
 | Zonă | Modificări principale |
 |---|---|
@@ -26,12 +26,28 @@ Baza este `c1230f3`. Node 22.22.1, teste sintetice fără Docker, runsc, XFS sau
 | Comandă | Rezultat |
 |---|---|
 | npm run build:manager | Compilare reușită |
-| npm test | 565/565 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 130, 4, 47, 15, 8 |
-| npm run test:frontend | 15/15, incluse în offline. Modele, DOM și Monaco simulate |
-| npm run test:loopback | 45/45 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
+| npm test | 566/566 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 130, 4, 47, 16, 8 |
+| npm run test:frontend | 16/16, incluse în offline. Modele, DOM și Monaco simulate |
+| npm run test:loopback | 46/46 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
 | bash -n, shellcheck -x și --dry-run pentru publication.sh | Au trecut. Fără --apply |
 
 [Fișierele sintetice](../infra/verify/test_atomic_files.py) exercită helperul real pe disc, inclusiv scriere scurtă, defecțiune după un bloc, linkuri, FIFO, quota, fsync, rename, curățare și instantanee înainte și după publicare. [Testele managerului](../tests/publication.test.js) simulează conexiunile, operații simultane, restart, suspendare și reconciliere. [Testele HTTP](../tests/publication.loopback.test.js) trec prin autentificare, rutele aplicației, serviciile de fișiere, validarea planului și helperul Python într-un home temporar. Nu pornesc daemonul managerului. [Conflictele](../frontend/qa/conflict.test.cjs) și [încărcările](../frontend/qa/upload.test.cjs) acoperă recuperare, tastatură, stare offline, reconectare, alegeri și loturi.
+
+### Chrome cu două file și stocare simulată
+
+**Test local separat · result: passed.** Două file Chrome fără interfață, cu aceeași sesiune sintetică, au deschis editorul Monaco real. [Serverul de test](../frontend/qa/workspace-serve.cjs) folosește rutele aplicației, sesiunea prin cookie, SQLite în memorie și un singur fișier simulat. Terminalul, Docker și stocarea sunt simulate. Pagina încarcă dependențele CDN existente. Această probă nu necesită acces la instalarea privilegiată.
+
+La prima reconectare, statusul păstra eroarea de rețea și promitea o reîncercare deși conflictul suspendase salvarea automată. După `da3402e`, o citire reușită care confirmă conflictul lasă doar „Nesalvat · conflict”. [Proba repetată](../frontend/qa/conflict-browser.js) a confirmat următoarele comportamente.
+
+1. Pornind din A, o filă a păstrat C la eșecul autosalvării offline. Cealaltă a salvat B cu Ctrl+S. Reconectarea a păstrat C în editor și B pe disc.
+2. Alt+Shift+S, Tab și Enter au deschis comparația cu B și C. Esc a readus focusul în editor. La 390 × 768 px, ambele opțiuni și statusul se aflau în ecran. După „Preiau de pe disc” au rămas selectabile ambele texte cu API-ul clipboard indisponibil.
+3. La o nouă modificare a discului înainte de „Păstrez versiunea mea”, serverul a răspuns 409. După afișarea versiunii mai noi și reconfirmare, textul local s-a salvat. Copia anterioară de pe disc a rămas disponibilă și după reîncărcarea paginii.
+
+Pentru repetare, din rădăcina checkout-ului pornește `node frontend/qa/workspace-serve.cjs`. În alt terminal cu dev-browser disponibil, rulează comanda de mai jos. Folosește o instanță proaspătă a serverului pentru fiecare rulare. Închide serverul cu Enter în primul terminal. Se oprește automat după 15 minute.
+
+```bash
+dev-browser -b educode-files-1011 --headless --idle-timeout 5m --quiet-page -t 90 run frontend/qa/conflict-browser.js
+```
 
 ## Încercare blocată pe Kubuntu · 23 decembrie 2026
 
@@ -133,6 +149,25 @@ sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
 
 Reverifică rezultatele și jurnalul conform pasului 7 înainte de repornirea webului. Suprapunerea verificării periodice cu scrierea este deterministă în testul offline. Momentul exact depinde de planificare în laborator.
 
+### Repetarea confirmată pe Kubuntu
+
+**publication.sh --apply · result: passed.** La revizia de lucru `7ec9ad3` cu remedierea `6ee57bd`, operatorul a confirmat concordanța instalării și toate liniile PASS pentru manager, sandbox, concurență, cotă și curățare. Health a raportat din nou zero operații active sau în coadă, zero publicări restante, `cleanupBlocked=false` și o singură întrerupere a sandboxului, cea provocată de script.
+
+Cele 153 de evenimente filtrate pentru acest cont sintetic în 23 decembrie 2026, 14:53:15–14:53:54 UTC, includ eliminarea workerului după restart, 31 de încărcări acceptate și eliminarea contului. Nu s-a repetat `file_reap · CLEANUP_FAILED`. Momentul suprapunerii rămâne acoperit determinist prin testul offline.
+
+### Actualizarea interfeței după repetare
+
+Corecția `da3402e` privește doar mesajul de reconectare. Dacă webul este încă oprit și singura diferență instalată este `frontend/js/workspace-state.js`, actualizează acest fișier din checkout-ul curat. Nu este necesară repetarea întreruperilor managerului.
+
+```bash
+cd /home/teodor/EduCode &&
+git diff --quiet HEAD -- &&
+sudo install -o root -g root -m 0644 frontend/js/workspace-state.js /opt/educode/frontend/js/workspace-state.js &&
+./infra/verify/publication.sh --check-install
+```
+
+La verificarea în citire după repetare, webul era oprit și portul TCP 443 nu avea ascultător local. [Profilul de laborator 07](../infra/verify/storage_lab.py) propune `https://localhost` la crearea configurației. O configurație existentă poate avea altă origine. Înainte de pasul 8 confirmă local originea HTTPS, certificatul, proxy-ul autorizat, transmiterea schemei HTTPS și conexiunile WebSocket conform [07](DEPLOY-07.md). Nu transmite web.env și nu dezactiva validările HTTPS. Folosește numai un cont sintetic verificat al aplicației. Contul temporar din script a fost șters și nu are sesiune web.
+
 ## Fișa probelor
 
 | Probă | Rezultat |
@@ -149,10 +184,11 @@ Reverifică rezultatele și jurnalul conform pasului 7 înainte de repornirea we
 | Patru runde de salvări concurente din două conexiuni ale aceluiași cont sintetic | result: passed · PASS race |
 | Epuizarea cotei XFS la înlocuire | result: passed · PASS quota |
 | Curățare finală și health | result: passed · avertisment de audit investigat separat |
-| Repetare după corecția de audit din 6ee57bd | result: not run |
+| Repetare după corecția de audit din 6ee57bd | result: passed · confirmată de operator, fără avertismentul anterior |
 | Întrerupere între linkat și unlink sau în timpul fsync pe gazdă | result: not run |
 | Modificări concurente din terminal, Run sau git, coerență între instanțe și latență la suspendare | result: not run |
-| Browser real, tastatură, cititor de ecran, dispozitiv slab și reconnect | result: not run |
+| Chrome local, Monaco, două file, reconectare și tastatură cu stocare simulată | result: passed · probă separată de laborator |
+| Browser prin HTTPS cu gVisor, cititor de ecran și dispozitiv slab | result: not run |
 | Durabilitate pe suportul țintă după oprire necontrolată | result: not run |
 | Repetare pe Ubuntu Server și după reboot | result: not run |
 
