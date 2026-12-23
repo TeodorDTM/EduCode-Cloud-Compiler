@@ -9,9 +9,9 @@ Baza este `c1230f3`. Node 22.22.1, teste sintetice fără Docker, runsc, XFS sau
 | Comandă | Rezultat |
 |---|---|
 | npm run build:manager | Compilare reușită |
-| npm test | 555/555 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 120, 4, 47, 15, 8 |
+| npm test | 563/563 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 128, 4, 47, 15, 8 |
 | npm run test:frontend | 15/15, incluse în offline. Modele, DOM și Monaco simulate |
-| npm run test:loopback | 44/44 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
+| npm run test:loopback | 45/45 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
 | bash -n, shellcheck -x și --dry-run pentru publication.sh | Au trecut. Fără --apply |
 
 [Fișierele sintetice](../infra/verify/test_atomic_files.py) exercită helperul real pe disc, inclusiv scriere scurtă, defecțiune după un bloc, linkuri, FIFO, quota, fsync, rename, curățare și instantanee înainte și după publicare. [Testele managerului](../tests/publication.test.js) simulează conexiunile, operații simultane, restart, suspendare și reconciliere. [Testele HTTP](../tests/publication.loopback.test.js) trec prin autentificare, rutele aplicației, serviciile de fișiere, validarea planului și helperul Python într-un home temporar. Nu pornesc daemonul managerului. [Conflictele](../frontend/qa/conflict.test.cjs) și [încărcările](../frontend/qa/upload.test.cjs) acoperă recuperare, tastatură, stare offline, reconectare, alegeri și loturi.
@@ -32,7 +32,7 @@ După actualizare, operatorul a confirmat compilarea extensiei native, concordan
 
 Operatorul a confirmat aplicarea filtrului și verificarea proprietarilor și a modului 0660 pentru socketuri. La prima pornire cu unitatea web `Type=simple`, manager-access s-a oprit la „identitatea procesului web”. Fluxul 03 și health al managerului nu s-au executat în acel bloc. Ulterior, verificarea doar în citire a identității procesului Node activ a confirmat utilizatorul, grupul privat, lipsa capabilităților efective și NoNewPrivs. Mesajul inițial nu identifica exact condiția refuzată.
 
-Este posibil ca proba să fi citit procesul în timpul pregătirii lui. Începând cu `4fea007`, unitatea web folosește [Type=exec](https://man7.org/linux/man-pages/man5/systemd.service.5.html#OPTIONS) pentru ca systemd să aștepte execuția binarului înainte de a raporta pornirea. Verificarea accesului păstrează toate condițiile și indică acum ce câmpuri au eșuat. Verificarea statică a unității web a dat cod 0, cu avertisment pentru legătura egress inaccesibilă contului fără privilegii. Rămâne de repetat proba completă la pornire.
+Este posibil ca proba să fi citit procesul în timpul pregătirii lui. Începând cu `4fea007`, unitatea web folosește [Type=exec](https://man7.org/linux/man-pages/man5/systemd.service.5.html#OPTIONS) pentru ca systemd să aștepte execuția binarului înainte de a raporta pornirea. Verificarea accesului păstrează toate condițiile și indică acum ce câmpuri au eșuat. Verificarea statică a unității web a dat cod 0, cu avertisment pentru legătura egress inaccesibilă contului fără privilegii. Repetarea de către operator a trecut.
 
 ### Reluarea după refuzul de identitate
 
@@ -52,6 +52,32 @@ sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
 
 Dacă revine refuzul, notează doar numele verificărilor eșuate. Nu transmite /proc/*/environ, configurația web sau chei. Nu continua la proba de întrerupere până când ambele verificări 03 trec și health confirmă starea inactivă și curățarea completă.
 
+## Refuz la prima creare Workspace · 23 decembrie 2026
+
+După actualizarea unității web, operatorul a confirmat concordanța instalării, toate verificările manager-access, LUKS și pornirea runsc. Manager-flow a eșuat la exercise și a confirmat curățarea. În jurnalul filtrat pentru contul sintetic apar open și init permise, verificarea exec permisă și refuzul create cu NONZERO_EXIT, urmat de remove permis. Prima încercare nu a înregistrat apelul de sistem sau errno. Lanțul de comenzi s-a oprit înainte de health.
+
+[Gofer partajat poate refuza RENAME_NOREPLACE](https://github.com/google/gvisor/blob/master/pkg/sentry/fsimpl/gofer/filesystem.go#L1451-L1455). Aceasta este o ipoteză pentru refuzul observat. Începând cu `0b074e9` clientul de laborator arată etapa și codurile recunoscute, iar diagnosticul din checkout filtrează și refuzurile managerului. De la `c941a29`, pentru un nume liber, EINVAL la renameat2 declanșează [publicarea exclusivă prin linkat](FILES-1011.md#protocolul-de-publicare). Testele cu EINVAL injectat au trecut, inclusiv coliziune târzie, curățarea după întrerupere, lipsa diagnosticului în HTTP și verificarea versiunii la următoarea salvare. Nicio probă pe Gofer real cu această schimbare nu este confirmată.
+
+### Reluarea după refuzul create
+
+Pe același laborator dedicat gol, fără sesiuni, cu stocarea și infrastructura încă active, verifică dacă doar cele cinci fișiere din arhiva de mai jos diferă. La alte diferențe folosește procedura completă. Arhiva a fost verificată separat într-un director temporar. Oprirea managerului și a webului închide conexiunile lor.
+
+```bash
+cd /home/teodor/EduCode &&
+set -o pipefail &&
+git diff --quiet HEAD -- &&
+sudo systemctl stop educode-web.service educode-manager.socket educode-manager.service &&
+git -c tar.umask=0022 archive HEAD manager/{files.py,publication.js,server.js} backend/services/capture.js infra/verify/manager_flow.js |
+sudo tar -x --no-same-owner --no-overwrite-dir -C /opt/educode &&
+./infra/verify/publication.sh --check-install &&
+sudo systemctl start educode-manager.socket educode-web.service &&
+sudo ./infra/verify/manager-access.sh --apply &&
+sudo ./infra/verify/manager-flow.sh --apply &&
+sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
+```
+
+Mesajul opțional `INFO · create · renameat2 EINVAL · linkat` indică folosirea variantei compatibile la această rulare. Cere în continuare PASS pentru Workspace, terminal, Run și curățare. La eșec notează doar liniile INFO, FAIL și Refuz în jurnal. Dacă actualizarea sau o probă eșuează, oprește procedura. Abia după succesul ambelor probe 03 și confirmarea stării inactive în health continuă cu pasul 6.
+
 ## Fișă de completat de operator
 
 **Laborator 10–11 · result: not run**
@@ -61,8 +87,10 @@ Dacă revine refuzul, notează doar numele verificărilor eșuate. Nu transmite 
 | Redeschidere LUKS2, actualizare, --check-install și verificarea instalată a stocării | result: passed · confirmat de operator |
 | Aplicarea filtrului și verificarea modului socketurilor | result: passed · confirmat de operator |
 | Acces 03 la prima pornire după actualizare | result: failed · identitatea procesului web |
-| Acces 03 după instalarea unității web Type=exec | result: not run |
-| Flux 03 cu noua revizie și health manager | result: not run |
+| Acces 03 după instalarea unității web Type=exec | result: passed · confirmat de operator |
+| Flux 03 după actualizarea web | result: failed · create, pornire runsc și curățare confirmate |
+| Repetarea 03 cu diagnosticul și publicarea exclusivă prin linkat | result: not run |
+| Health manager după fluxul 03 | result: not run |
 | Oprire manager în transfer, eliminare worker, verificarea originalului | result: not run |
 | Oprire sandbox în transfer și redeschidere | result: not run |
 | Patru curse de salvare din două conexiuni ale aceluiași cont sintetic | result: not run |
