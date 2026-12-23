@@ -263,3 +263,82 @@ test('external lab probe keeps terminal and Run live and fails on a silent stale
         }
     }
 });
+
+test('active writer lab checks conflict history and a descriptor kept open across replacement',async t=>{
+    const source=fs.readFileSync('infra/verify/publication.js','utf8');
+    const {spawn}=require('node:child_process');
+    const {Duplex}=require('node:stream');
+    const {createHash}=require('node:crypto');
+    for (const fault of ['none','silent','version','in-place']) {
+        const cwd=fs.mkdtempSync('/tmp/edu-writer-');
+        t.after(()=>fs.rmSync(cwd,{recursive:true,force:true}));
+        const target=cwd+'/synthetic.txt';
+        fs.writeFileSync(target,'old',{mode:0o600});
+        const read=()=>{
+            for(let attempt=0;attempt<10;attempt++){
+                const before=fs.statSync(target,{bigint:true});
+                const content=fs.readFileSync(target,'utf8');
+                const after=fs.statSync(target,{bigint:true});
+                if(before.mtimeNs!==after.mtimeNs)continue;
+                const version=createHash('sha256').update(content)
+                    .update(':'+after.size+':'+after.mtimeNs+':'+after.mode).digest('hex');
+                return {content,version};
+            }
+            throw Error('unstable fixture');
+        };
+        let script,child,exit;
+        const log=[],process={getuid:()=>101,argv:['node','publication.js','writer','9'.repeat(31)]};
+        const service={
+            readWorkspaceFile:read,
+            async createFileInContainer(id,folder,name,text){
+                assert.equal(name,'writer.py');
+                script=text;
+            },
+            async writeWorkspaceFile(id,file,text,base){
+                const current=read();
+                if(base!==current.version && fault!=='silent'){
+                    const version=fault==='version'?'0'.repeat(64):current.version;
+                    throw Object.assign(Error('private'),{code:'CONFLICT',version});
+                }
+                if(fault==='in-place')fs.writeFileSync(target,text);
+                else {fs.writeFileSync(target+'.tmp',text);fs.renameSync(target+'.tmp',target);}
+                return read();
+            }
+        };
+        const runtime={async run(id,job){
+            assert.equal(job.op,'run');
+            assert.equal(job.lang,'python');
+            // Exercise the fixed synthetic program only, with pipes in a private fixture.
+            child=spawn('python3',['-ISB','-u','-c',script],{cwd,stdio:['pipe','pipe','ignore']});
+            exit=new Promise(resolve=>child.once('close',ExitCode=>resolve({ExitCode})));
+            const stream=Duplex.from({writable:child.stdin,readable:child.stdout});
+            stream.on('error',()=>{});
+            return {stream,inspect:()=>exit};
+        }};
+        const output=(...args)=>log.push(args.join(' '));
+        try {
+            await require('node:vm').runInNewContext(source,{process,performance,setTimeout,clearTimeout,
+                console:{log:output,error:output},require:key=>{
+                    if(key.endsWith('/dockerService'))return service;
+                    if(key.endsWith('/containerRuntime'))return {runtime};
+                    if(key.endsWith('/capture'))return {};
+                    assert.ok(key.startsWith('node:'));
+                    return require(key);
+                }});
+        } finally {
+            child?.stdin.end();
+            await exit;
+        }
+        assert.ok(child);
+        const summary=log.join(' ');
+        assert.doesNotMatch(summary,/private|synthetic\.txt|[a-f0-9]{64}/);
+        if(fault==='none'){
+            assert.equal(process.exitCode,undefined,summary);
+            assert.match(summary,/PASS conflict.*PASS descriptor/);
+            assert.equal(read().content,'editor');
+        }else {
+            assert.equal(process.exitCode,1);
+            assert.doesNotMatch(summary,/PASS descriptor/);
+        }
+    }
+});

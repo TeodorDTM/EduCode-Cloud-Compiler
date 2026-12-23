@@ -96,6 +96,74 @@ async function external(){
         console.log('PASS git');
     } finally {run?.destroy();terminal.destroy();}
 }
+// Fixed synthetic program. Keep one descriptor across both the stale save and
+// the accepted replacement. No files outside the disposable workspace.
+async function writer(){
+    const original=await read();
+    assert.equal(original.content,'old');
+    const source=`import hashlib, os, select
+from pathlib import Path
+target = Path("synthetic.txt")
+versions = set()
+with target.open("r+b", buffering=0) as handle:
+    fd = handle.fileno()
+    data = b"old"
+    for i in range(2048):
+        assert os.pread(fd, 8, 0) == data
+        data = f"run{i:04d}".encode()
+        assert os.pwrite(fd, data, 0) == len(data)
+        info = os.fstat(fd)
+        suffix = f":{info.st_size}:{info.st_mtime_ns}:{info.st_mode}"
+        versions.add(hashlib.sha256(data + suffix.encode()).hexdigest())
+        if i == 1:
+            print("writing", flush=True)
+        if select.select([0], [], [], 0.005)[0]:
+            assert input() in versions
+            break
+    else:
+        raise TimeoutError()
+    os.fsync(fd)
+    assert target.read_bytes() == data
+    print("settled", flush=True)
+    assert input() == "published"
+    assert os.pread(fd, 8, 0) == data
+    assert os.pwrite(fd, b"retired", 0) == 7
+    os.fsync(fd)
+    assert os.pread(fd, 8, 0) == b"retired"
+    assert target.read_bytes() == b"editor"
+    print("detached", flush=True)`;
+    step='writer_start';
+    await service.createFileInContainer(id,home,'writer.py',source);
+    const result=await runtime.run(id,{op:'run',lang:'python',path:home+'/writer.py'});
+    const run=result.stream;
+    const end=finished(run,{writable:false}).then(()=>true,()=>false);
+    try {
+        await marker(run,'writing\n');
+        step='writer_conflict';
+        let token;
+        try {await service.writeWorkspaceFile(id,path,'stale',original.version);}
+        catch(error){
+            if(error.code!=='CONFLICT')throw error;
+            token=error.version;
+        }
+        assert.ok(typeof token==='string' && /^[a-f0-9]{64}$/.test(token) && token!==original.version);
+        step='writer_version';
+        await marker(run,'settled\n',token+'\n');
+        const latest=await read();
+        assert.match(latest.content,/^run[0-9]{4}$/);
+        console.log('PASS conflict');
+        step='writer_save';
+        const saved=await service.writeWorkspaceFile(id,path,'editor',latest.version);
+        step='descriptor';
+        await marker(run,'detached\n','published\n');
+        assert.ok(await end);
+        assert.equal((await result.inspect()).ExitCode,0);
+        const after=await read();
+        assert.equal(after.content,'editor');
+        assert.equal(after.version,saved.version);
+        console.log('PASS descriptor');
+    } finally {run.destroy();}
+}
 async function upload(file,data,version) {
     const {stream}=await runtime.run(id,{op:'upload',path:file,choice:version?'replace':'new',baseVersion:version},data);
     return reply(stream,'upload');
@@ -107,6 +175,8 @@ async function main(){
         await service.createFileInContainer(id,home,'synthetic.txt','old');
     }else if(action==='external'){
         await external();
+    }else if(action==='writer'){
+        await writer();
     }else if(action==='stall'){
         const {version}=await read();
         const {stream}=await runtime.run(id,{op:'upload',path,size,choice:'replace',baseVersion:version});
@@ -147,6 +217,6 @@ async function main(){
 }
 main().catch(e=>{
     const code=['BUSY','NO_SPACE','CONFLICT','CLEANUP_FAILED','TIMEOUT','SANDBOX_UNVERIFIED'].includes(e.code)?e.code:'FAILED';
-    console.error('FAIL · client sintetic',action==='external'?step:'publication',code);
+    console.error('FAIL · client sintetic',['external','writer'].includes(action)?step:'publication',code);
     process.exitCode=1;
 });

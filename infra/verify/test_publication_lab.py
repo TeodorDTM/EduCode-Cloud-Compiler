@@ -87,10 +87,28 @@ class PublicationLab(unittest.TestCase):
             stopped.assert_called_once()
             run.assert_not_called()
 
+    def test_writer_requires_explicit_apply_and_preflight(self):
+        for args, status in (([], 0), (["--dry-run"], 0), (["7"], 2), (["--apply", "7"], 2),
+                             (["--external"], 2), (["--check-install"], 2)):
+            p = subprocess.run(["bash", HERE / "publication.sh", "--writer", *args],
+                               capture_output=True, timeout=5)
+            self.assertEqual(p.returncode, status)
+            if not status:
+                self.assertIn(b"descriptor", p.stdout)
+        with patch.object(sys, "argv", ["publication.py", "--writer", "--apply"]), \
+                patch.object(lab.os, "geteuid", return_value=0), patch.object(lab, "check_install"), \
+                patch.object(lab, "stopped_web") as stopped, \
+                patch.object(lab.lab_preflight, "verify", side_effect=SystemExit("preflight")), \
+                patch.object(subprocess, "run") as run:
+            with self.assertRaisesRegex(SystemExit, "preflight"):
+                lab.main()
+            stopped.assert_called_once()
+            run.assert_not_called()
+
     def test_external_mode_never_interrupts_services_and_cleans_up_on_client_failure(self):
         from types import SimpleNamespace
         import shutil
-        for fail in (True, False):
+        for mode, fail in (("external", True), ("external", False), ("writer", True), ("writer", False)):
             root = Path(self.enterContext(tempfile.TemporaryDirectory()))
             students = root / "students"
             students.mkdir()
@@ -119,7 +137,7 @@ class PublicationLab(unittest.TestCase):
                 if args[-2] == "prepare":
                     student.data = {"container":"container"}
                     (student.home / "workspace").mkdir(parents=True)
-                elif args[-2] == "external" and fail:
+                elif args[-2] == mode and fail:
                     raise subprocess.CalledProcessError(1, args)
                 elif args[-2] == "remove":
                     student.data = None
@@ -129,7 +147,7 @@ class PublicationLab(unittest.TestCase):
                 if path == helper:
                     return SimpleNamespace(st_uid=0, st_mode=0o100600)
                 return real_lstat(path)
-            with patch.object(sys, "argv", ["publication.py", "--external", "--apply"]), \
+            with patch.object(sys, "argv", ["publication.py", "--" + mode, "--apply"]), \
                     patch.object(lab.os, "geteuid", return_value=0), patch.object(lab, "check_install"), \
                     patch.object(lab, "stopped_web"), patch.object(lab.lab_preflight, "verify"), \
                     patch.object(lab.lab_preflight.host, "ops", ops), patch.object(lab.lab, "BASE", root), \
@@ -144,5 +162,5 @@ class PublicationLab(unittest.TestCase):
                         lab.main()
                 else:
                     lab.main()
-            self.assertEqual(actions, ["prepare", "external", "remove"])
+            self.assertEqual(actions, ["prepare", mode, "remove"])
             self.assertFalse(student.base.exists())
