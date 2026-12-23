@@ -317,8 +317,14 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         const {student,path,token,recursive,binding,newName,keep}=row;
         let leave,ticket,worker,release;
         const signal=AbortSignal.timeout(20000);
+        // A live writer keeps its intent until the last directory sync.
+        // Defer only gate contention. Failures after admission must be audited.
+        try {leave=gate.enter(student,true);}
+        catch (error) {
+            if(error instanceof SandboxError && error.code==='BUSY')return;
+            throw error;
+        }
         try {
-            leave=gate.enter(student,true);
             if(runtime.workers.blocked || !await runtime.recoverable(row))return;
             const tier=await runtime.tier(student,signal);
             const plan=job({student,op:'list',path},tier);

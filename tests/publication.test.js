@@ -136,8 +136,37 @@ function transport(t) {
             done();
         }});
     };
-    return {...f,client,rows,j,launched:()=>launched};
+    return {...f,client,rows,j,accept,launched:()=>launched};
 }
+test('periodic sweep defers an active upload without a spurious cleanup denial',async t=>{
+    const f=transport(t);
+    const end=f.j.end.bind(f.j);
+    let during;
+    t.mock.method(f.j,'end',async row=>{
+        // The worker has exited but the exclusive gate and durable intent
+        // are still held until the directory sync completes.
+        await f.accept.sweep();
+        during={intents:f.j.pending(),events:[...f.rows],health:f.accept.health()};
+        await end(row);
+    });
+    const {stream}=await f.client.run(7,{op:'upload',path},'b');
+    await require('../backend/services/capture').reply(stream,'upload');
+    assert.equal(during.intents.length,1);
+    assert.equal(during.health.pendingPublications,1);
+    assert.deepEqual(during.events,[]);
+    assert.equal(f.accept.health().pendingPublications,0);
+    assert.equal(f.count('pause'),1);
+    assert.deepEqual(f.rows.map(e=>[e.operation,e.result]),[['upload','allow']]);
+});
+test('a busy failure after the recovery gate is acquired still produces a denial',async t=>{
+    const f=transport(t);
+    const row=await f.j.begin(write,f.info.Id);
+    const {SandboxError}=require('../shared/protocol');
+    t.mock.method(f.runtime,'recoverable',async()=>{throw new SandboxError('BUSY');});
+    await f.accept.sweep();
+    assert.deepEqual(f.j.pending(),[row]);
+    assert.deepEqual(f.rows.map(e=>[e.event,e.result,e.reason]),[['file_reap','deny','CLEANUP_FAILED']]);
+});
 for(const mode of ['disconnect','oversize','sandbox-restart'])test('no file helper input before exact body on '+mode,async t=>{
     const f=transport(t);
     const {stream}=await f.client.run(7,{op:'upload',path,size:2});
