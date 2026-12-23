@@ -8,10 +8,11 @@ const [, ,action,id]=process.argv;
 const home='/home/student/workspace';
 const file=home+'/probe.py';
 let step='input', detail=[];
-function observe({stage,errno}) {
+function observe({stage,errno,linked}) {
     detail=[];
+    if (linked && step==='create') console.log('INFO · create · renameat2 EINVAL · linkat');
     if (!['resolve','payload','target','pin','reopen','snapshot','open_temp','chmod','write',
-        'fsync_file','verify_temp','renameat2','verify_target','replace','fsync_dir','version','cleanup'].includes(stage)) return;
+        'fsync_file','verify_temp','renameat2','linkat','verify_target','replace','fsync_dir','version','cleanup'].includes(stage)) return;
     detail.push(stage);
     if (['EACCES','EPERM','ENOENT','EIO','EROFS','EISDIR','ENOTDIR','EBADF','EEXIST','ENOSPC',
         'EDQUOT','EINVAL','EXDEV','EOPNOTSUPP','ENOSYS','ELOOP','EMFILE','EFBIG'].includes(errno)) detail.push(errno);

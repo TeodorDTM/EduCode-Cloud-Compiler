@@ -314,7 +314,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
     // One bounded retry per sweep. Stopped sandboxes wait for a verified login.
     let cursor=0;
     async function recover(row) {
-        const {student,path,token,recursive,binding}=row;
+        const {student,path,token,recursive,binding,newName,keep}=row;
         let leave,ticket,worker,release;
         const signal=AbortSignal.timeout(20000);
         try {
@@ -333,7 +333,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             signal.addEventListener('abort',cancel,{once:true});
             release=await worker.freeze();
             signal.throwIfAborted();
-            stream.write(JSON.stringify({operation:'reap',path,home:'/home/student',token,recursive,limits})+'\n');
+            stream.write(JSON.stringify({operation:'reap',path,home:'/home/student',token,recursive,newName,keep,limits})+'\n');
             const out=new Output(limits);
             let text='';
             for await(const [tag,data] of frames(stream,true)) {

@@ -10,8 +10,14 @@ const writes=new Set(['write','upload','create','projectCreate','copy','rename',
 function check(ok) { if(!ok) throw new SandboxError('CLEANUP_FAILED'); }
 function recordFor(r,binding) {
     const path=r.op==='projectCreate'?posix.join(r.path,r.name):posix.dirname(r.destination||r.path);
-    return {student:r.student,binding,path,token:randomBytes(16).toString('hex'),
+    const row={student:r.student,binding,path,token:randomBytes(16).toString('hex'),
         recursive:r.op==='copy'?posix.basename(r.destination):null};
+    // Only exclusive publication can leave a second name after linkat.
+    if (r.op==='projectCreate') row.newName=r.fileName;
+    if (r.op==='copy') row.newName=row.recursive;
+    if (r.op==='create' || (r.op==='upload' && r.choice!=='replace')) row.newName=posix.basename(r.path);
+    if (r.op==='upload' && r.choice==='keep') row.keep=true;
+    return row;
 }
 
 // Private operator-created directory on the encrypted volume. One record per
@@ -35,6 +41,9 @@ class Journal {
             const row=JSON.parse(fs.readFileSync(file,'utf8'));
             check(row.student===name && fullId(row.binding) && /^[a-f0-9]{32}$/.test(row.token) &&
                 validateProjectDirectory(row.path)===row.path && (row.path==='/' || row.path.startsWith('/')) &&
+                (row.newName===undefined || validateFolderName(row.newName)===row.newName) &&
+                (row.keep===undefined || (row.keep===true && !!row.newName && !row.recursive)) &&
+                (!row.recursive || !row.newName || row.newName===row.recursive) &&
                 (!row.recursive || validateFolderName(row.recursive)===row.recursive));
             this.rows.set(name,row);
         }

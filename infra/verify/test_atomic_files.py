@@ -11,6 +11,12 @@ import sys
 SOURCE = (Path(__file__).resolve().parents[2] / "manager/files.py").read_text()
 LIMITS = dict(ms=15000, entries=2048, bytes=16 << 20, file=8 << 20, name=255, depth=32, listing=512)
 TOKEN = 'a' * 32
+SHARED = """
+class ctypes:
+    def CDLL(*args, **kw): return ctypes
+    def renameat2(*args): return -1
+    def get_errno(): return errno.EINVAL
+"""
 
 
 class AtomicFiles(unittest.TestCase):
@@ -160,6 +166,82 @@ os.{method} = fail
                 self.assertEqual(result.get("errno"), "EACCES" if stage == "renameat2" else None)
                 self.assertNotRegex(str(result), "private|other")
                 self.intact()
+
+    def test_shared_create_keep_copy_template_and_replacement(self):
+        created = self.home / "other"
+        result = self.run_file("create", target=created, inject=SHARED)
+        self.assertTrue(result["success"])
+        self.assertEqual(result["publication"], "linkat")
+        self.assertEqual(created.read_bytes(), b"new")
+        self.assertEqual(created.stat().st_nlink, 1)
+        self.assertEqual(result["version"], self.run_file("version", target=created)["version"])
+        self.assertTrue(self.run_file(choice="keep", inject=SHARED)["success"])
+        self.assertTrue(self.run_file("copy", destination=str(self.home/"copy"), inject=SHARED)["success"])
+        self.assertTrue(self.run_file("projectCreate", target=self.home, name="Test", fileName="main.py",
+                                      inject=SHARED)["success"])
+        with patch.object(os, "link", side_effect=AssertionError()):
+            self.assertTrue(self.run_file("write", baseVersion=self.version(), inject=SHARED)["success"])
+            self.assertFalse(self.run_file("rename", destination=str(self.home/"moved"), inject=SHARED)["success"])
+        self.assertEqual(self.file.read_bytes(), b"new")
+        self.assertEqual((self.home/"copy").read_bytes(), b"old")
+        self.assertFalse(list(self.home.rglob(".synq-part-*")))
+
+    def test_shared_no_clobber_even_for_late_collision_and_failed_link(self):
+        target = self.home/"other"
+        link = os.link
+        def claim(*args, **kwargs):
+            target.symlink_to(self.file)
+            return link(*args, **kwargs)
+        with patch.object(os, "link", claim):
+            self.assertEqual(self.run_file("create", target=target, inject=SHARED)["code"], "EXISTS")
+        self.assertTrue(target.is_symlink())
+        target.unlink()
+        with patch.object(os, "link", side_effect=OSError(122, "private")):
+            self.assertEqual(self.run_file("create", target=target, inject=SHARED)["code"], "NO_SPACE")
+        with patch.object(os, "link", side_effect=AssertionError()):
+            for name in ("EPERM", "EIO", "EXDEV", "EEXIST"):
+                self.assertFalse(self.run_file("create", target=target, inject=SHARED.replace("EINVAL", name))["success"])
+        self.intact()
+
+    def test_shared_recovery_only_removes_exact_temp_with_confirmed_public_sibling(self):
+        tmp = self.home / (".synq-part-" + TOKEN)
+        target = self.home / "other"
+        with patch.object(os, "unlink", side_effect=OSError(5, "private")):
+            result = self.run_file("create", target=target, inject=SHARED)
+        self.assertEqual(result["code"], "REAP_REQUIRED")
+        self.assertEqual(target.read_bytes(), b"new")
+        self.assertTrue(target.samefile(tmp))
+        self.assertEqual(self.run_file("read", target=target)["code"], "UNSAFE")
+        for arg in ({}, {"newName":self.file.name}, {"newName":"../other"}):
+            self.assertFalse(self.run_file("reap", target=self.home, **arg)["success"])
+            self.assertTrue(tmp.exists())
+        os.link(target, self.home/"third")
+        self.assertFalse(self.run_file("reap", target=self.home, newName=target.name)["success"])
+        (self.home/"third").unlink()
+        self.assertTrue(self.run_file("reap", target=self.home, newName=target.name)["success"])
+        self.assertFalse(tmp.exists())
+        self.assertEqual(target.stat().st_nlink, 1)
+        self.assertEqual(target.read_bytes(), b"new")
+        self.assertEqual(self.file.read_bytes(), b"old")
+
+    def test_shared_keep_and_subtree_recovery(self):
+        for op, args, intent, path in (
+                ("upload", dict(choice="keep"), dict(newName="main.py", keep=True), "main (1).py"),
+                ("copy", dict(target=self.home/"source", destination=str(self.home/"dst")),
+                 dict(recursive="dst", newName="dst"), "dst/sub/a")):
+            if op == "copy":
+                (self.home/"source/sub").mkdir(parents=True)
+                (self.home/"source/sub/a").write_bytes(b"new")
+            with patch.object(os, "unlink", side_effect=OSError(5, "private")):
+                self.assertEqual(self.run_file(op, inject=SHARED, **args)["code"], "REAP_REQUIRED")
+            # One directory and two names for its file. A second walk would
+            # needlessly exhaust the same entry budget.
+            with patch.object(os, "scandir", wraps=os.scandir) as scans:
+                self.assertTrue(self.run_file("reap", target=self.home, limits=dict(LIMITS, entries=3),
+                                              **intent)["success"])
+                self.assertEqual(scans.call_count, 2 if op == "copy" else 0)
+            self.assertFalse(list(self.home.rglob(".synq-part-*")))
+            self.assertEqual((self.home/path).read_bytes(), b"new")
 
     def test_reap_only_own_exact_regular_single_link(self):
         own = self.home / (".synq-part-" + TOKEN)

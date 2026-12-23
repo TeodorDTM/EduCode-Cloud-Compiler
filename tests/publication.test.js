@@ -31,6 +31,23 @@ test('durable intent survives manager loss and excludes a second writer until cl
     await b.end(b.pending()[0]);
     assert.deepEqual(new Journal(dir).pending(),[]);
 });
+test('only exclusive publications retain the expected sibling for recovery',async t=>{
+    const dir=journal(t),a=new Journal(dir);
+    for (const [r,name] of [[{op:'create'},'main.py'],[{op:'projectCreate',name:'A',fileName:'main.cpp'},'main.cpp'],
+        [{op:'upload',choice:'keep'},'main.py'],[{op:'copy',destination:path+'.copy'},'main.py.copy'],
+        [{op:'upload',choice:'replace'},undefined],[{op:'write'},undefined],[{op:'rename',destination:path+'.new'},undefined]]) {
+        const row=await a.begin({student:'7',path,...r},'a'.repeat(64));
+        const [saved]=new Journal(dir).pending();
+        assert.equal(saved.newName,name);
+        assert.equal(!!saved.keep,r.choice==='keep');
+        await a.end(row);
+    }
+    const row=await a.begin({student:'7',op:'create',path},'a'.repeat(64));
+    for(const bad of [{newName:'../outside'},{keep:1},{newName:'.synq-part-other'}]) {
+        fs.writeFileSync(dir+'/7',JSON.stringify({...row,...bad}));
+        assert.throws(()=>new Journal(dir));
+    }
+});
 test('quiesce persistent terminal and Run before publication and release after exit',async()=>{
     const f=fixture();
     const start=(op,plan)=>f.runtime.run('7',plan.spec,{tier:'free',id:randomUUID(),worker:plan.limits});

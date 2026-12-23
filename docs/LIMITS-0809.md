@@ -14,7 +14,7 @@
 | Salvări | 36/min/elev în SQLite, comun pentru manual, automat și ruta veche. Managerul păstrează 300/min/elev. O filă eligibilă la intervalul configurat de 2, 5, 10 sau 30 s. Reîncercări după 2, 4, 8, 16, 32, apoi 60 s, la primul interval eligibil. Timeout client 45 s. Verificare periodică a filei vizibile la 30 s |
 | Conflict | 409 fără text, token de 64 de caractere hex sau indicator metadata- de 73 caractere. Plafon manager 64 KiB pentru write/upload/version. Inspect separat, până la 5 MiB de text. Diff la cerere până la 256 KiB UTF-8 per parte și 1 s de calcul Monaco |
 | Recuperare UI | O pereche de texte de maximum 5 MiB UTF-8 fiecare, 15 minute sau până la înlocuire. Copie sessionStorage dacă JSON are cel mult 131072 unități UTF-16. Starea tuturor filelor are plafon separat de 2097152 unități UTF-16 în JSON și expiră la 12 h de la ultima persistare. Verificare la acces sau restaurare |
-| Curățare | O intenție per elev, 64 active sau restante global. Citire la pornire limitată la 128 de intrări și 32 KiB per înregistrare. O reconciliere la pornire și câte una la 10 s, termen de anulare 20 s pentru worker, răspuns 256 B. Parcurgere limitată de plan la copy |
+| Curățare | O intenție per elev, 64 active sau restante global. Citire la pornire limitată la 128 de intrări și 32 KiB per înregistrare. O reconciliere la pornire și câte una la 10 s, termen de anulare 20 s pentru worker, răspuns 256 B. După linkat verifică numele așteptat și cel mult 100 de variante pentru păstrarea ambelor fișiere. La copy verifică perechea în aceeași parcurgere limitată de plan |
 
 ## Inventar înainte de schimbare
 

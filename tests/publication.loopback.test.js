@@ -15,14 +15,17 @@ test('real HTTP and sessions, manager plans and isolated file script with a synt
     fs.mkdirSync(temp+'/workspace/Test',{recursive:true});
     const local=temp+'/workspace/Test/main.py';
     fs.writeFileSync(local,'A');
-    let calls=0;
+    let calls=0, sharedGofer=false;
     t.mock.method(runtime,'run',async(userId,request,body)=>{
         assert.equal(userId,1);
         calls++;
         const plan=job(JSON.parse(JSON.stringify({...request,student:String(userId),size:body==null?undefined:Buffer.byteLength(body)})),'free');
         const prefix=plan.prefix.toString().replaceAll('/home/student',temp);
         const input=Buffer.concat([Buffer.from(prefix),Buffer.from(body??'')]);
-        const p=spawnSync(plan.spec.Cmd[0],plan.spec.Cmd.slice(1),{input,timeout:3000});
+        const args=plan.spec.Cmd.slice(1);
+        if (sharedGofer) args[args.indexOf('-c')+1]=args[args.indexOf('-c')+1].replace(
+            'libc = ctypes.CDLL(None, use_errno=True)', 'raise OSError(errno.EINVAL, "private")');
+        const p=spawnSync(plan.spec.Cmd[0],args,{input,timeout:3000});
         assert.equal(p.stderr.length,0);
         return {stream:Readable.from([p.stdout])};
     });
@@ -103,6 +106,33 @@ test('real HTTP and sessions, manager plans and isolated file script with a synt
         await post('fs/upload',{...upload,targetPath:path});
         await post('fs/upload',{...upload,targetPath:path,fileName:'../escape'},first,400);
         assert.deepEqual(fs.readdirSync(temp+'/workspace/Test/folder'),['main.py']);
+    });
+    await t.test('shared mount refuses rename flags, creates exclusively and keeps diagnostics out of HTTP',async()=>{
+        const probe={...upload,fileName:'probe.py'};
+        const filePath=dir+'/probe.py';
+        const diagnostics=require('node:diagnostics_channel').channel('educode.file-worker');
+        const seen=[];
+        const collect=record=>seen.push(record);
+        diagnostics.subscribe(collect);
+        sharedGofer=true;
+        try {
+            const created=await post('fs/upload',probe);
+            assert.equal(seen.at(-1).linked,true);
+            const collision=await post('fs/upload',probe,second,409);
+            assert.equal(collision.code,'EXISTS');
+            assert.doesNotMatch(JSON.stringify([created,collision]),/publication|stage|errno|linkat|private/);
+            const read=await post('fs/read',{filePath});
+            assert.equal(read.version,created.version);
+            assert.equal(read.content,'X');
+            const edited=await post('fs/write',{filePath,baseVersion:read.version,content:'Y'});
+            assert.equal(seen.at(-1).linked,false);
+            assert.equal((await post('fs/read',{filePath})).version,edited.version);
+            assert.equal(fs.statSync(temp+'/workspace/Test/probe.py').nlink,1);
+            assert.ok(!fs.readdirSync(temp+'/workspace/Test').some(name=>name.startsWith('.synq-part-')));
+        } finally {
+            sharedGofer=false;
+            diagnostics.unsubscribe(collect);
+        }
     });
     await t.test('both save endpoints share a persistent per-student budget before dispatch',async()=>{
         const before=calls;

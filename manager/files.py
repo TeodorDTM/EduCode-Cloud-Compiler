@@ -21,6 +21,7 @@ D = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 fds = []
 PREFIX = ".synq-part-"
 stage = "resolve"
+linked = False
 
 
 class Limit(Exception):
@@ -135,7 +136,7 @@ def temporary():
 
 def publish(fd, name, fill, before=None, data=None, expected=None):
     """Only invoked with competing writers quiesced by the manager."""
-    global stage
+    global stage, linked
     tmp = temporary()
     stage = "open_temp"
     raw = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
@@ -158,7 +159,24 @@ def publish(fd, name, fill, before=None, data=None, expected=None):
         if signature(staged) != signature(info_at(fd, tmp)) or staged.st_uid != os.geteuid():
             raise Limit("UNSAFE")
         if before is None:
-            move(fd, tmp, fd, name)
+            try:
+                move(fd, tmp, fd, name)
+            except OSError as error:
+                # Shared Gofer can reject RENAME_NOREPLACE. Only a fresh,
+                # synced regular file may use linkat's atomic no-clobber.
+                if error.errno != errno.EINVAL:
+                    raise
+                stage = "linkat"
+                if signature(staged) != signature(info_at(fd, tmp)):
+                    raise Limit("UNSAFE")
+                os.link(tmp, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+                moved = linked = True
+                stage = "cleanup"
+                try:
+                    os.unlink(tmp, dir_fd=fd)
+                except OSError:
+                    # Preserve the intent even though the public file is complete.
+                    raise Limit("REAP_REQUIRED")
         else:
             stage = "verify_target"
             if signature(before) != signature(info_at(fd, name)):
@@ -185,6 +203,12 @@ def publish(fd, name, fill, before=None, data=None, expected=None):
                 raise Limit("REAP_REQUIRED")
 
 
+def alternatives(name):
+    stem, ext = os.path.splitext(name)
+    for i in range(1, 101):
+        yield component(f"{stem} ({i}){ext}")
+
+
 def store(fd, name, data):
     global stage
     stage = "target"
@@ -197,9 +221,7 @@ def store(fd, name, data):
         raise Limit("MISSING")
     if before is not None:
         if choice == "keep":
-            stem, ext = os.path.splitext(name)
-            for i in range(1, 101):
-                candidate = component(f"{stem} ({i}){ext}")
+            for candidate in alternatives(name):
                 if info_at(fd, candidate) is None:
                     name, before = candidate, None
                     break
@@ -221,16 +243,37 @@ def store(fd, name, data):
     return dict(result=True, fileName=name, version=token)
 
 
+def public_sibling(fd, meta):
+    # Never open or unlink the public name. Both names must still refer to
+    # the very same regular inode in this directory, without following links.
+    def matches(name):
+        try:
+            return os.path.samestat(meta, os.stat(component(name), dir_fd=fd, follow_symlinks=False))
+        except FileNotFoundError:
+            return False
+
+    if not r.get("newName"):
+        return False
+    name = component(r["newName"])
+    return matches(name) or (r.get("keep") is True and any(map(matches, alternatives(name))))
+
+
 def reap(fd, depth):
     # Only the exact manager-issued name, never a wildcard or a student-supplied path.
     tmp = temporary()
-    meta = info_at(fd, tmp)
-    if meta:
-        if meta.st_uid != os.geteuid() or stat.S_IMODE(meta.st_mode) != 0o600:
+    try:
+        meta = os.stat(tmp, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        meta = None
+    else:
+        if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid()
+                or stat.S_IMODE(meta.st_mode) != 0o600 or meta.st_nlink not in (1, 2)):
             raise Limit("UNSAFE")
-        os.unlink(tmp, dir_fd=fd)
-    os.fsync(fd)
+    paired = meta and meta.st_nlink == 2
+    confirmed = False
     if r.get("recursive") and depth > r["path"].count("/"):
+        # A tree copy chooses leaf names in the worker. Check siblings
+        # during the same bounded traversal of the recorded destination.
         with os.scandir(fd) as entries:
             for entry in entries:
                 visit(entry.name, depth + 1)
@@ -240,6 +283,20 @@ def reap(fd, depth):
                         reap(child, depth + 1)
                     finally:
                         os.close(child)
+                elif (paired and r.get("newName") == r["recursive"] and not entry.name.startswith(PREFIX)
+                      and os.path.samestat(meta, entry.stat(follow_symlinks=False))):
+                    component(entry.name)
+                    confirmed = True
+    elif paired:
+        confirmed = public_sibling(fd, meta)
+    if meta:
+        if paired and not confirmed:
+            raise Limit("UNSAFE")
+        # The recursive walk may have taken time. Recheck before unlinking.
+        if signature(meta) != signature(os.stat(tmp, dir_fd=fd, follow_symlinks=False)):
+            raise Limit("UNSAFE")
+        os.unlink(tmp, dir_fd=fd)
+    os.fsync(fd)
 
 
 def length(size):
@@ -458,6 +515,8 @@ def perform():
 
 try:
     result = perform()
+    if linked:
+        result["publication"] = "linkat"
     print(json.dumps(dict(success="code" not in result, **result)))
     if "code" in result:
         sys.exit(75)

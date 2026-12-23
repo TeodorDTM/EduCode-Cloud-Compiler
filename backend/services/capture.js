@@ -35,7 +35,8 @@ async function reply(stream,op) {
     let data;
     try {data=JSON.parse(text);} catch {throw new SandboxError('PARTIAL');}
     // Local lab client only. Never include a path, guest text or the reply in an HTTP error.
-    if (diagnostics.hasSubscribers) diagnostics.publish({stage:data?.stage,errno:data?.errno});
+    if (diagnostics.hasSubscribers) diagnostics.publish({stage:data?.stage,errno:data?.errno,
+        linked:data?.success===true && data.publication==='linkat'});
     if (data?.success!==true) {
         if (['EXISTS','CONFLICT','MISSING','NO_SPACE','INTERRUPTED','UNCERTAIN','INVALID_NAME','UNSAFE','BASE_REQUIRED'].includes(data?.code)) {
             const error=new SandboxError(data.code);
