@@ -14,6 +14,7 @@ const schema={
     projectCreate:['path','name','fileName','size'],
     read:['path'],inspect:['path'],snippet:['path'],binary:['path'],version:['path'],write:['path','size','baseVersion'],
     list:['path'],mkdir:['path'],delete:['path'],copy:['path','destination'],rename:['path','destination'],
+    sample:['path'],download:['path','range','ifRange'],
     uploadStart:['path','scope','key','total','chunkSize','sha256','choice','baseVersion'],
     uploadChunk:['scope','uploadId','index','size','sha256'],
     uploadStatus:['scope','uploadId'],uploadAbort:['scope','uploadId'],
@@ -34,6 +35,11 @@ function validate(r) {
     if (!known(op)) throw new SandboxError('UNKNOWN_OPERATION');
     const fields=schema[op];
     check(Object.keys(r).every(k=>k==='student'||k==='op'||fields.includes(k)));
+    if (op==='download'){
+        if(r.range!==undefined)check(Array.isArray(r.range) && r.range.length===2 &&
+            r.range.some(v=>v!==null) && r.range.every(v=>v===null||Number.isSafeInteger(v) && v>=0));
+        check(r.ifRange===undefined || r.ifRange===false || validVersion(r.ifRange));
+    }
     if (op==='write') check(validVersion(r.baseVersion));
     if (fields.includes('scope')) {
         check(validVersion(r.scope));
@@ -52,7 +58,7 @@ function validate(r) {
         check(r.choice===undefined || ['new','keep','replace'].includes(r.choice));
         check(r.choice==='replace'?validVersion(r.baseVersion):r.baseVersion===undefined);
     }
-    if (['read','write','version','inspect','binary','snippet','create','upload','copy','rename','delete'].includes(op))
+    if (['sample','download','read','write','version','inspect','binary','snippet','create','upload','copy','rename','delete'].includes(op))
         r.path=validateFilePath(r.path);
     else if (fields.includes('path')) r.path=validateProjectDirectory(r.path);
     if (op==='init' || r.expected!==undefined) check(fullId(r.expected));
@@ -97,6 +103,7 @@ function job(request,tier='pro',artifactSize=0) {
     if (limits.kind==='file') for (const value of [path,destination]) {
         if (value) for(const part of value.split('/').filter(Boolean)) validateFolderNameChecked(part);
     }
+    if(['sample','download'].includes(op))check(path.startsWith('/home/student/'));
     const plan={size:size??0,limits,output:limits.output,ms:limits.ms};
     function command(Cmd,WorkingDir,stdin=false,Tty=false,Env) {
         if (['file','build','run','language'].includes(limits.kind)) {
@@ -119,10 +126,12 @@ for key, value in zip(('CPU','FSIZE','NPROC','NOFILE','CORE'), ${JSON.stringify(
             JSON.stringify({operation:op,path:path||WORKSPACE_ROOT,limits})],'/');
     case 'projectList': case 'projectInspect': case 'projectCreate': case 'projectMkdir':
     case 'uploadStart': case 'uploadChunk': case 'uploadFinish': case 'uploadAbort': case 'uploadStatus':
+    case 'sample': case 'download':
     case 'binary': case 'version': case 'read': case 'inspect': case 'write': case 'snippet':
     case 'create': case 'list': case 'mkdir': case 'delete': case 'rename': case 'copy': case 'upload':
         plan.prefix=Buffer.from(JSON.stringify({operation:op,path,destination,name,fileName,size,limits,choice:request.choice,baseVersion:request.baseVersion,home:'/home/student',
-            filePath:['binary','read','version','inspect','write','snippet'].includes(op)?path:undefined})+'\n');
+            range:request.range,ifRange:request.ifRange,
+            filePath:['download','sample','binary','read','version','inspect','write','snippet'].includes(op)?path:undefined})+'\n');
         return command(['python3','-ISB','-c',guest.SCRIPT],'/',true);
     case 'language':
         Object.assign(plan,{input:64*MiB,output:128*MiB,ms:1800000});

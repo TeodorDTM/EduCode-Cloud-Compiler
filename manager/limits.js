@@ -50,6 +50,7 @@ function policy(op,tier) {
             output:32*MiB,stderr:4*MiB,rate:4*MiB,line:65536});
         break;
     case 'inspect': case 'read': base.output=31*MiB; break;
+    case 'download': Object.assign(base,{output:transfer+1024,file:transfer,ms:60000,concurrent:1});break;
     case 'binary': Object.assign(base,{output:Math.ceil(transfer/3)*4+1024,file:transfer,ms:60000});break;
     case 'list': base.output=2*MiB;break;
     case 'projectList': base.output=8*MiB;break;

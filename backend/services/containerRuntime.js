@@ -86,6 +86,10 @@ function createClient(connect=()=>net.createConnection({path:socketPath}),timeou
                         status=JSON.parse(chunk);
                         if (!Number.isInteger(status)) throw unavailable();
                         clearTimeout(timer);
+                        // Closing the frame iterator also destroys its duplex. Do it
+                        // explicitly so a synthetic AbortError cannot discard the
+                        // last backpressured bytes after a valid EXIT.
+                        socket.destroy();
                         stream.push(null);
                         return;
                     }

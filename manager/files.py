@@ -491,12 +491,72 @@ def payload():
     return data
 
 
+def sample(fd, name, source):
+    before = os.fstat(source.fileno())
+    size = before.st_size
+    if size > limits["file"]:
+        return dict(kind="metadata", size=size, text="")
+    data = source.read(min(size, 4096))
+    if len(data) != min(size, 4096) or signature(before) != signature(info_at(fd, name)):
+        raise Limit("BUSY")
+    if not size:
+        return dict(kind="empty", size=0, text="")
+    try:
+        text = codecs.getincrementaldecoder("utf-8-sig")("strict").decode(data, final=size == len(data))
+        if all(c in "\r\n\t" or ord(c) >= 32 and not 127 <= ord(c) <= 159 for c in text):
+            return dict(kind="text", size=size, text=text)
+    except UnicodeDecodeError:
+        pass
+    return dict(kind="hex", size=size, text=data.hex(" "))
+
+
+def download(fd, name, source):
+    # First pass binds the validator to the same pinned object as the stream.
+    digest, before = digest_file(fd, name, source)
+    token = revision(digest.copy(), before)
+    size = before.st_size
+    start, stop, status = 0, size, 200
+    if "range" in r and r.get("ifRange", token) == token:
+        first, last = r["range"]
+        if first is None:
+            start = max(0, size - last)
+        else:
+            start = first
+            if last is not None:
+                stop = min(size, last + 1)
+        if start >= stop:
+            start = stop = 0
+            status = 416
+        else:
+            status = 206
+    header = dict(success=True, size=size, version=token, sha256=digest.hexdigest(),
+                  start=start, length=stop-start, status=status)
+    source.seek(start)
+    out = sys.stdout.buffer
+    out.write(json.dumps(header).encode() + b"\n")
+    left = stop - start
+    while left:
+        block = source.read(min(left, 65536))
+        if not block:
+            raise Limit("INTERRUPTED")
+        out.write(block)
+        left -= len(block)
+    if signature(before) != signature(info_at(fd, name)):
+        raise Limit("BUSY")
+    out.flush()
+    raise SystemExit(0)
+
+
 def workspace(path):
     fd, name = parent(path)
     if op == "write":
         return store(fd, name, payload())
     with regular(fd, name) as f:
         size = os.fstat(f.fileno()).st_size
+        if op == "sample":
+            return sample(fd, name, f)
+        if op == "download":
+            return download(fd, name, f)
         if op == "snippet":
             data = f.read(4096)
             text = codecs.getincrementaldecoder("utf-8-sig")("strict").decode(data, final=size <= len(data))
