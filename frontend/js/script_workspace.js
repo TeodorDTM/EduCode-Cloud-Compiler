@@ -339,6 +339,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-add-file').addEventListener('click', () => {
         modalFileUpload.classList.add('active');
         if(uploadBusy)return;
+        EduUpload.recovery(uploadStatus.parentElement,userId);
         const tab=activeWorkspaceTab();
         const targetPath=tab?.filePath?.slice(0,tab.filePath.lastIndexOf('/'))||null;
         if(targetPath!==uploadTargetPath){
@@ -383,6 +384,7 @@ document.addEventListener('DOMContentLoaded', () => {
             uploadStatus.style.color='#ef4444';
             return;
         }
+        uploadStatus.parentElement.querySelector('.transfer-recovery')?.remove();
         uploadBusy=true;fileInput.disabled=true;
         dropZone.setAttribute('aria-disabled','true');
         uploadProgress.value=0;uploadProgress.hidden=false;
@@ -390,6 +392,7 @@ document.addEventListener('DOMContentLoaded', () => {
         uploadStatus.style.color='#a1a1aa';
         try{
             const data=await EduUpload.transfer(file,{root:targetPath,userId,container:uploadStatus.parentElement,
+                notice:text=>{uploadStatus.textContent=text;},
                 progress:percent=>{
                     uploadProgress.value=percent;
                     uploadStatus.textContent=percent<100?`Încărcare · ${percent}%`:'Salvare…';
@@ -408,6 +411,7 @@ document.addEventListener('DOMContentLoaded', () => {
             uploadStatus.style.color='#ef4444';uploadProgress.hidden=true;
         }finally{
             uploadBusy=false;fileInput.disabled=false;
+            EduUpload.recovery(uploadStatus.parentElement,userId);
             dropZone.setAttribute('aria-disabled','false');
         }
     }

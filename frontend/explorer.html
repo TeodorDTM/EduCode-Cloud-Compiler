@@ -141,10 +141,11 @@
                     <div class="det-row"><span class="det-label">Path</span><span id="det-location" class="det-path">—</span></div>
                 </div>
                 <div class="det-preview-wrap" id="det-preview-wrap" style="display:none">
-                    <div class="det-preview-label">Preview</div>
-                    <pre class="det-preview" id="det-preview"></pre>
+                    <div class="det-preview-label">Eșantion</div>
+                    <pre class="det-preview" id="det-preview" tabindex="0" aria-label="Eșantion fișier"></pre>
                 </div>
                 <div class="det-actions">
+                    <div id="det-download"></div>
                     <button class="det-btn-open" id="det-btn-open" style="display:none">Open in Workspace</button>
                     <div class="det-btn-row">
                         <button class="det-btn" id="det-btn-rename">Rename</button>
@@ -188,13 +189,13 @@
 <!-- UPLOAD MODAL -->
 <div class="xmodal-overlay" id="modal-upload">
     <div class="xmodal-box">
-        <h2 class="xmodal-title">Upload Files</h2>
+        <h2 class="xmodal-title">Încarcă fișiere</h2>
         <p style="color:#71717a;font-size:13px;text-align:center;margin:-8px 0 18px;">
-            Destination: <code id="upload-dest-path" style="color:#38bdf8;font-size:12px;"></code>
+            Destinație <code id="upload-dest-path" style="color:#38bdf8;font-size:12px;"></code>
         </p>
         <div class="xdrop-zone" id="drop-zone">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width:32px;height:32px;color:#4a4563;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span class="xdrop-text">Drag & drop files here, or <u style="cursor:pointer" id="browse-trigger">browse</u></span>
+            <span class="xdrop-text">Trage fișierele aici sau <u style="cursor:pointer" id="browse-trigger">alege fișiere</u></span>
             <input type="file" id="file-input" hidden multiple>
         </div>
         <button type="button" id="choose-folder">Alege folderul</button>
@@ -202,14 +203,16 @@
         <p class="upload-note">Fiecare fișier se salvează separat. Dacă încărcarea se oprește, fișierele și directoarele deja create rămân. Directoarele goale se omit.</p>
         <div id="upload-list" class="xupload-list"></div>
         <div class="xmodal-actions" style="margin-top:16px;">
-            <button class="xbtn-cancel" id="btn-cancel-upload">Close</button>
+            <button class="xbtn-cancel" id="btn-cancel-upload">Închide</button>
         </div>
     </div>
 </div>
 
 <div id="toast" class="xtoast"></div>
 <script src="js/session.js"></script>
+<script src="js/transfer-hash.js"></script>
 <script src="js/file-upload.js"></script>
+<script src="js/file-download.js"></script>
 <script src="js/script_explorer.js"></script>
 </body>
 </html>

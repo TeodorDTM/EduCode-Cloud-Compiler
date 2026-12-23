@@ -234,6 +234,14 @@ function makeGridItem(f){
     const meta=getMeta(f.name,f.isDir);
     item.title=`${f.name}\n${meta.label}${!f.isDir&&f.size?'\nSize: '+fmtSize(f.size):''}${f.mtime?'\nModified: '+fmtDate(f.mtime):''}`;
     item.innerHTML=`<div class="fi-icon">${getIcon(f.name,f.isDir)}</div><span class="file-name-label">${esc(f.name)}</span><span class="file-type-label">${meta.label}</span>`;
+    item.tabIndex=0;
+    item.setAttribute('role','button');
+    item.onkeydown=e=>{
+        if(e.key===' '||e.key==='Enter'){
+            e.preventDefault();e.stopPropagation();selectItem(f,item);
+            if(selectedItem===f)document.getElementById('det-close').focus();
+        }
+    };
     item.addEventListener('click',       e=>{e.stopPropagation();selectItem(f,item);});
     item.addEventListener('dblclick',    e=>{e.stopPropagation();openItem(f);});
     item.addEventListener('contextmenu', e=>{e.preventDefault();selectItem(f,item);showCtxMenu(e,f);});
@@ -246,6 +254,14 @@ function makeListItem(f){
     row.dataset.name=f.name;
     const meta=getMeta(f.name,f.isDir);
     row.innerHTML=`<div class="list-name">${getIcon(f.name,f.isDir,32)}<span title="${esc(f.name)}">${esc(f.name)}</span></div><span class="list-type" style="color:${meta.color}">${meta.label}</span><span class="list-date">${f.mtime?fmtDate(f.mtime):'—'}</span><span class="list-size">${f.isDir?'—':fmtSize(f.size||0)}</span>`;
+    row.tabIndex=0;
+    row.setAttribute('role','button');
+    row.onkeydown=e=>{
+        if(e.key===' '||e.key==='Enter'){
+            e.preventDefault();e.stopPropagation();selectItem(f,row);
+            if(selectedItem===f)document.getElementById('det-close').focus();
+        }
+    };
     row.addEventListener('click',       e=>{e.stopPropagation();selectItem(f,row);});
     row.addEventListener('dblclick',    e=>{e.stopPropagation();openItem(f);});
     row.addEventListener('contextmenu', e=>{e.preventDefault();selectItem(f,row);showCtxMenu(e,f);});
@@ -289,7 +305,10 @@ function updateTb(){
 // ═══════════════════════════════════════════════
 //  DETAILS PANEL
 // ═══════════════════════════════════════════════
+let detailController;
 async function showDetails(f){
+    detailController?.abort();
+    detailController=new AbortController();
     const pane=document.getElementById('details-pane'); pane.style.display='flex';
     const meta=getMeta(f.name,f.isDir);
     document.getElementById('det-icon').innerHTML=getIcon(f.name,f.isDir,56);
@@ -307,19 +326,21 @@ async function showDetails(f){
     document.getElementById('det-btn-rename').onclick=()=>startRename(f);
     document.getElementById('det-btn-delete').onclick=()=>deleteSelected();
     document.getElementById('det-close').onclick=()=>clearSelection();
-    const ext='.'+( f.name.split('.').pop()||'').toLowerCase();
-    const prevWrap=document.getElementById('det-preview-wrap');
-    if(!f.isDir&&CODE_EXTS.has(ext)){
-        prevWrap.style.display='flex';
-        document.getElementById('det-preview').textContent='Loading...';
-        try{
-            const res=await fetch('/api/fs/preview',{method:'POST',headers:getAuthHeaders(),body:JSON.stringify({userId:session.userId,filePath:`${currentPath}/${f.name}`})});
-            const data=await res.json();
-            document.getElementById('det-preview').textContent=data.success&&data.content?data.content.slice(0,2000):'(Empty file)';
-        }catch{document.getElementById('det-preview').textContent='(Preview unavailable)';}
-    }else prevWrap.style.display='none';
+    const host=document.getElementById('det-download');
+    host.replaceChildren();host.hidden=f.isDir;
+    document.getElementById('det-preview-wrap').style.display=f.isDir?'none':'flex';
+    if(f.isDir)return;
+    const path=currentPath+'/'+f.name;
+    const button=document.createElement('button'),status=document.createElement('span');
+    button.className='det-btn';status.className='upload-note';
+    host.append(button,status);
+    EduDownload.bind(button,status,path,detailController.signal);
+    await EduDownload.preview(document.getElementById('det-preview'),path,detailController.signal);
 }
-function hideDetails(){document.getElementById('details-pane').style.display='none';}
+function hideDetails(){
+    detailController?.abort();
+    document.getElementById('details-pane').style.display='none';
+}
 
 function openItem(f){
     if(f.isDir){navigate(`${currentPath}/${f.name}`);return;}
@@ -589,6 +610,7 @@ function openUploadModal(){
         }
         uploadDestination=currentPath;
     }
+    if(!uploadQueue.running)EduUpload.recovery(document.getElementById('upload-list'),session.userId);
     document.getElementById('upload-dest-path').textContent=uploadDestination.replace('/home/student/','~/');
     updateUploadSummary();
     document.getElementById('modal-upload').classList.add('open');
@@ -611,7 +633,7 @@ function uploadFiles(files){
         const relative=file.webkitRelativePath||file.name;
         const key=`${uploadDestination}/${relative}`;
         const item=document.createElement('div');item.className='xupload-item';
-        item.innerHTML=`<div class="xupload-item-heading"><span class="xupload-item-name" title="${esc(relative)}">${esc(relative)}</span><span class="xupload-item-size">${fmtSize(file.size)}</span></div><span class="xupload-item-status pending">În așteptare</span><progress class="xupload-progress" max="100" value="0" aria-label="Upload progress for ${esc(relative)}"></progress>`;
+        item.innerHTML=`<div class="xupload-item-heading"><span class="xupload-item-name" title="${esc(relative)}">${esc(relative)}</span><span class="xupload-item-size">${fmtSize(file.size)}</span></div><span class="xupload-item-status pending" role="status">În așteptare</span><progress class="xupload-progress" max="100" value="0" aria-label="Progres pentru ${esc(relative)}"></progress>`;
         listEl.appendChild(item);
         uploadQueue.items.push({file,key,targetPath:uploadDestination,state:'queued',item});
         if(uploadQueue.pendingNames.has(key)){
@@ -673,6 +695,7 @@ async function processUploadQueue(){
             const r=await EduUpload.transfer(entry.file,{
                 userId:session.userId,root:entry.targetPath,container:entry.item,directories,
                 mkdir:path=>api('/api/fs/mkdir',{userId:session.userId,path}),
+                notice:text=>updateUploadStatus(entry,'active',text),
                 progress:percent=>updateUploadStatus(entry,'active',percent<100?`Încărcare · ${percent}%`:'Salvare…',percent)
             });
             if(r.cancelled){
@@ -690,6 +713,7 @@ async function processUploadQueue(){
         }
     }
     uploadQueue.running=false;
+    EduUpload.recovery(document.getElementById('upload-list'),session.userId);
     updateUploadSummary();
     const summary=document.getElementById('upload-summary').textContent;
     if(summary)showToast(summary,uploadQueue.items.some(item=>item.state==='failed')?'error':'success');
@@ -707,7 +731,7 @@ function initKeyboard(){
             return;
         }
         const tag=document.activeElement.tagName.toLowerCase();
-        if(tag==='input'||tag==='textarea')return;
+        if(tag==='input'||tag==='textarea'||tag==='button')return;
         if(e.altKey){if(e.key==='ArrowLeft'){e.preventDefault();document.getElementById('btn-back').click();}if(e.key==='ArrowRight'){e.preventDefault();document.getElementById('btn-forward').click();}if(e.key==='ArrowUp'){e.preventDefault();document.getElementById('btn-up').click();}return;}
         if(e.ctrlKey||e.metaKey){
             if(e.key==='x'){e.preventDefault();cutSelected();}if(e.key==='c'){e.preventDefault();copySelected();}

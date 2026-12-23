@@ -23,11 +23,11 @@ async function showFilePreview(tab, force = false) {
     const label = document.createElement('div'); label.className = 'ws-preview-file-info';
     const title = document.createElement('strong'); title.textContent = tab.fileName; title.title = tab.filePath;
     const detail = document.createElement('span');
-    detail.textContent = `${tab.kind.toUpperCase()} · ${((tab.size || 0)/1024).toLocaleString(undefined,{maximumFractionDigits:1})} KB · Read-only`;
+    detail.textContent = `${tab.kind.toUpperCase()} · ${((tab.size || 0)/1024).toLocaleString(undefined,{maximumFractionDigits:1})} KB · Doar citire`;
     label.append(title,detail);
-    const download = document.createElement('button'); download.textContent = 'Download original';
+    const download = document.createElement('button'); download.textContent = 'Descarcă originalul';
     const content = document.createElement('div'); content.className = 'ws-preview-content';
-    const refresh = document.createElement('button'); refresh.textContent = 'Reload'; refresh.title = 'Reload file from cloud';
+    const refresh = document.createElement('button'); refresh.textContent = 'Reîncarcă'; refresh.title = 'Reload file from cloud';
     refresh.onclick = () => void showFilePreview(tab, true);
     toolbar.append(label, refresh, download); host.append(toolbar, content);
     const navigation = ['image','pdf','word','sheet','video'].includes(tab.kind)
@@ -35,12 +35,13 @@ async function showFilePreview(tab, force = false) {
     const footer = document.createElement('div'); footer.className = 'ws-preview-footer';
     footer.textContent = navigation ? 'Ctrl + scroll to zoom · + / − · 0 for actual size' : 'Original file stays unchanged';
     host.append(footer);
-    const message = (text, retry = false) => {
-        content.replaceChildren(); const box = document.createElement('div'); box.className = 'ws-preview-empty';
-        const heading = document.createElement('strong'); heading.textContent = retry ? 'Preview unavailable' : 'File preview';
-        const description = document.createElement('p'); description.textContent = text; box.append(heading,description);
-        if (retry) { const button = document.createElement('button'); button.textContent = 'Try again'; button.onclick = () => void showFilePreview(tab,true); box.append(button); }
-        content.append(box);
+    const fallback = (damaged=false) => {
+        if(controller.signal.aborted)return;
+        const pre=document.createElement('pre');
+        pre.className='transfer-sample';pre.tabIndex=0;
+        pre.setAttribute('aria-label','Eșantion fișier');
+        content.replaceChildren(pre);
+        void EduDownload.preview(pre,tab.filePath,controller.signal,damaged);
     };
     let bufferPromise;
     const getBuffer = () => bufferPromise ||= fetch('/api/fs/content', {
@@ -49,32 +50,22 @@ async function showFilePreview(tab, force = false) {
         if (!response.ok) throw Error((await response.json()).error || 'Could not load file');
         return response.arrayBuffer();
     }).catch(error => { bufferPromise = null; throw error; });
-    download.onclick = async () => {
-        download.disabled = true;
-        try {
-            const buffer = await getBuffer();
-            if (controller.signal.aborted) return;
-            const url = URL.createObjectURL(new Blob([buffer], {type:'application/octet-stream'}));
-            const a = document.createElement('a'); a.href = url; a.download = tab.fileName; a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-        } catch (e) { if (!controller.signal.aborted) footer.textContent = 'Download failed: ' + e.message; }
-        finally { download.disabled = false; }
-    };
-    if (tab.kind === 'binary' || ((tab.kind === 'word' || tab.kind === 'sheet') && tab.size > 20*1024*1024)) {
-        message(tab.size > 20*1024*1024 ? 'This file is too large for a preview. Download the original to open it locally.' : 'No built-in preview for this format. Download the original to open it in a compatible app.');
+    EduDownload.bind(download,footer,tab.filePath,controller.signal);
+    if (!tab.size || tab.kind==='binary' || /\.(svgz?|html?|[cm]?js|xml)$/i.test(tab.fileName) || tab.size>16*1024**2) {
+        fallback();
         return;
     }
-    content.textContent = 'Loading preview…';
+    content.textContent = 'Se încarcă previzualizarea…';
     try {
         const buffer = await getBuffer();
         if (generation !== previewGeneration) return;
         const ext = tab.fileName.split('.').pop().toLowerCase();
-        const types = {jpg:'image/jpeg',jpeg:'image/jpeg',svg:'image/svg+xml',ico:'image/x-icon',mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',oga:'audio/ogg',opus:'audio/ogg',mov:'video/quicktime',m4v:'video/mp4',ogv:'video/ogg',pdf:'application/pdf'};
+        const types = {jpg:'image/jpeg',jpeg:'image/jpeg',ico:'image/x-icon',mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',oga:'audio/ogg',opus:'audio/ogg',mov:'video/quicktime',m4v:'video/mp4',ogv:'video/ogg',pdf:'application/pdf'};
         if (tab.kind === 'pdf') {
             footer.textContent += ' · Page Up / Down to change page';
             await renderPdfPreview(buffer, content, navigation, controller.signal, tab.fileName, tab.previewState);
         } else if (tab.kind === 'audio') {
-            renderAudioPreview(buffer, {content, signal:controller.signal, fileName:tab.fileName,
+            renderAudioPreview(buffer, {content, onFailure:()=>fallback(true), signal:controller.signal, fileName:tab.fileName,
                 mimeType:types[ext] || `audio/${ext}`, viewState:tab.previewState.audio ||= {}});
             footer.textContent = 'Space to play / pause · Arrow keys to seek on the waveform';
         } else if (['image','video'].includes(tab.kind)) {
@@ -82,7 +73,7 @@ async function showFilePreview(tab, force = false) {
             const el = document.createElement(tab.kind === 'image' ? 'img' : tab.kind);
             if (tab.kind === 'image') el.alt = tab.fileName;
             else { media = el; el.controls = true; el.preload = 'metadata'; }
-            el.onerror = () => { if (!controller.signal.aborted) message('Your browser cannot decode this format or the file is damaged. Download the original to open it locally.',true); };
+            el.onerror = () => fallback(true);
             const stage = document.createElement('div'); stage.className = 'ws-preview-stage';
             stage.append(el); content.replaceChildren(stage);
             const ready = () => {
@@ -132,6 +123,6 @@ async function showFilePreview(tab, force = false) {
                 window.EduSelect?.enhance(select, {signal:controller.signal, compact:true});
             }
         }
-    } catch (e) { if (generation === previewGeneration && !controller.signal.aborted) message(e.message,true); }
+    } catch (e) { if (generation === previewGeneration && !controller.signal.aborted) fallback(true); }
 }
 window.addEventListener('pagehide', () => { stopPreview(); displayedPreviewTab = null; });

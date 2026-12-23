@@ -1,5 +1,5 @@
 /* Local audio playback and a waveform decoded from the original file. */
-function renderAudioPreview(buffer, {content, signal, fileName, mimeType = '', viewState = {}}) {
+function renderAudioPreview(buffer, {content, signal, onFailure, fileName, mimeType = '', viewState = {}}) {
     if (signal?.aborted) return;
     const lifetime = new AbortController();
     const listen = (target, type, handler, options = {}) => target.addEventListener(type, handler, {...options, signal:lifetime.signal});
@@ -227,6 +227,7 @@ function renderAudioPreview(buffer, {content, signal, fileName, mimeType = '', v
         audio.pause();
         status.textContent = 'Your browser cannot play this audio format or the file is damaged. Download the original to open it in a compatible app.';
         waveUnavailable('Audio preview unavailable');
+        onFailure?.();
     });
     listen(seek,'input',() => seekTo(seek.value));
     listen(seek,'keydown',event => {

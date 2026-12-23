@@ -12,3 +12,17 @@
 #choose-folder {margin-top:10px;font-size:13px}
 .upload-note {color:#b4c3d6; font-size:12px; line-height:1.45}
 #modal-file-upload .ws-modal-box {max-height:90vh;overflow-y:auto}
+.transfer-recovery {padding:8px 12px;line-height:1.55}
+.transfer-recovery button {font:inherit;color:#93d6ff;background:none;cursor:pointer;border:none;text-decoration:underline}
+#det-download:not([hidden]) {display:grid;gap:4px}
+#det-download button {width:100%;color:#bde7ff}
+#det-download span:empty {display:none}
+#details-pane .det-preview-label {color:#b7c7da}
+#details-pane .det-preview,.transfer-sample {
+    color:#c3d3e6;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;unicode-bidi:plaintext;
+    font:12px/1.6 Consolas,monospace;
+}
+.transfer-sample {width:100%;padding:20px;margin:0;align-self:flex-start;box-sizing:border-box}
+.file-item:focus-visible,.list-item:focus-visible,#det-download button:focus-visible,.transfer-sample:focus-visible {
+    outline:2px solid #7dd3fc;outline-offset:-2px;
+}
