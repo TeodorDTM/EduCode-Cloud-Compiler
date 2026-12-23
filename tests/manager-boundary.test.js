@@ -87,3 +87,31 @@ test('guest helpers remain valid isolated programs and operator scripts parse of
     parse(process.execPath,['--check','infra/verify/manager_flow.js']);
     parse('python3',['-IB','-c','import ast; ast.parse(open("infra/verify/manager_lab.py").read())']);
 });
+
+test('lab client reports fixed stages and codes only, even for hostile worker replies',async t=>{
+    const {runtime}=require('../backend/services/containerRuntime');
+    const {createRequire}=require('node:module');
+    const script=require.resolve('../infra/verify/manager_flow.js');
+    const run=body=>{
+        const stream=new PassThrough();
+        stream.end(JSON.stringify(body));
+        return {stream};
+    };
+    const failure={success:false,code:'DESTINATION',stage:'renameat2',errno:'EACCES',path:'private'};
+    let response=failure;
+    t.mock.method(runtime,'run',async()=>run(response));
+    for (const [body,expected] of [
+        [failure,'create · DESTINATION · renameat2 · EACCES'],
+        [{...failure,code:'UNSAFE',stage:'private',errno:'private'},'create · UNSAFE'],
+        [{...failure,code:'private',stage:['write'],errno:{}},'create · DESTINATION']
+    ]) {
+        response=body;
+        const lines=[];
+        const process={getuid:()=>123,argv:['node',script,'exercise','9'.repeat(31)]};
+        const console={error:(...a)=>lines.push(a.join(' '))};
+        await require('node:vm').runInNewContext(fs.readFileSync(script,'utf8'),
+            {require:createRequire(script),process,console});
+        assert.equal(process.exitCode,1);
+        assert.deepEqual(lines,['FAIL · '+expected]);
+    }
+});

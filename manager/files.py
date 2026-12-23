@@ -20,6 +20,7 @@ partial = False
 D = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 fds = []
 PREFIX = ".synq-part-"
+stage = "resolve"
 
 
 class Limit(Exception):
@@ -79,11 +80,14 @@ def info_at(fd, name):
 
 def regular(fd, name):
     # Pin without opening a device or FIFO, as in recovery_tree.py.
+    global stage
+    stage = "pin"
     pin = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=fd)
     try:
         info = os.fstat(pin)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise Limit("UNSAFE")
+        stage = "reopen"
         return open("/proc/self/fd/" + str(pin), "rb")
     finally:
         os.close(pin)
@@ -102,6 +106,8 @@ def version(data, info):
 
 
 def snapshot(fd, name, source):
+    global stage
+    stage = "snapshot"
     before = os.fstat(source.fileno())
     length(before.st_size)
     data = source.read(limits["file"] + 1)
@@ -112,6 +118,8 @@ def snapshot(fd, name, source):
 
 
 def move(src, name, dest, new):
+    global stage
+    stage = "renameat2"
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.renameat2(src, os.fsencode(name), dest, os.fsencode(new), 1):
         err = ctypes.get_errno()
@@ -127,15 +135,21 @@ def temporary():
 
 def publish(fd, name, fill, before=None, data=None, expected=None):
     """Only invoked with competing writers quiesced by the manager."""
+    global stage
     tmp = temporary()
+    stage = "open_temp"
     raw = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
     moved = False
     try:
         with os.fdopen(raw, "wb") as target:
+            stage = "chmod"
             os.fchmod(raw, 0o600)
+            stage = "write"
             fill(target)
             target.flush()
+            stage = "fsync_file"
             os.fsync(raw)
+            stage = "verify_temp"
             staged = os.fstat(raw)
             if staged.st_size != (len(data) if data is not None else expected):
                 raise Limit("INTERRUPTED")
@@ -146,12 +160,16 @@ def publish(fd, name, fill, before=None, data=None, expected=None):
         if before is None:
             move(fd, tmp, fd, name)
         else:
+            stage = "verify_target"
             if signature(before) != signature(info_at(fd, name)):
                 raise Limit("BUSY")
+            stage = "replace"
             os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
         moved = True
+        stage = "fsync_dir"
         os.fsync(fd)
         if data is not None:
+            stage = "version"
             return version(data, info_at(fd, name))
     except OSError:
         if moved:
@@ -163,10 +181,13 @@ def publish(fd, name, fill, before=None, data=None, expected=None):
                 os.unlink(tmp, dir_fd=fd)
                 os.fsync(fd)
             except OSError:
+                stage = "cleanup"
                 raise Limit("REAP_REQUIRED")
 
 
 def store(fd, name, data):
+    global stage
+    stage = "target"
     before = info_at(fd, name)
     choice = r.get("choice", "new")
     overwrite = op == "write" or choice == "replace"
@@ -305,6 +326,8 @@ def listing(path, projects):
 
 
 def payload():
+    global stage
+    stage = "payload"
     size = length(r["size"])
     data = sys.stdin.buffer.read(size)
     if len(data) != size:
@@ -446,7 +469,9 @@ except Exception as error:
         code = "EXISTS"
     elif isinstance(error, OSError) and error.errno in (errno.EDQUOT, errno.ENOSPC):
         code = "NO_SPACE"
-    print(json.dumps(dict(success=False, code=code, partial=partial)))
+    cause = error if isinstance(error, OSError) else error.__context__
+    number = errno.errorcode.get(cause.errno) if isinstance(cause, OSError) else None
+    print(json.dumps(dict(success=False, code=code, partial=partial, stage=stage, errno=number)))
     sys.exit({"FILE_LIMIT": 70, "ENTRY_LIMIT": 71, "PATH_LIMIT": 72, "TIMEOUT": 73, "REAP_REQUIRED": 76}.get(code, 75))
 finally:
     for fd in reversed(fds):

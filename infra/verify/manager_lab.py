@@ -147,13 +147,23 @@ def report_denial(sid):
             text=True, errors="replace", stderr=subprocess.DEVNULL, timeout=5)
     except (OSError, subprocess.SubprocessError):
         log = ""
+    operations = ("open", "init", "create", "version", "write", "read", "terminal", "resume",
+                  "build", "run", "remove")
+    reasons = ("NONZERO_EXIT", "CLEANUP_FAILED", "TIMEOUT", "BUSY", "DISCONNECTED", "RATE_LIMIT",
+               "SANDBOX_UNVERIFIED", "SANDBOX_RESTART", "UNCERTAIN", "INVALID_REQUEST", "FILE_LIMIT",
+               "ENTRY_LIMIT", "PATH_LIMIT", "TOO_LARGE", "OUTPUT_LIMIT", "IDLE", "SESSION_EXPIRED")
+    refusal = None
     for line in reversed(log.splitlines()):
         try:
             row = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if (not isinstance(row, dict) or row.get("student") != sid or row.get("result") != "deny"
-                or row.get("event") != "sandbox_verification"
+        if not isinstance(row, dict) or row.get("student") != sid or row.get("result") != "deny":
+            continue
+        if (not refusal and row.get("event") == "manager" and row.get("operation") in operations
+                and row.get("reason") in reasons):
+            refusal = f"Refuz în jurnal · {row['operation']} · {row['reason']}"
+        if (row.get("event") != "sandbox_verification"
                 or row.get("operation") not in ("open", "live", "exec", "attach")
                 or not isinstance(row.get("failedChecks"), list)):
             continue
@@ -161,7 +171,7 @@ def report_denial(sid):
         if failed:
             print(f"Refuz în jurnal · {row['operation']} · {', '.join(failed)}", flush=True)
             return
-    print("Nu am găsit un refuz de verificare pentru acest ID în jurnalul accesibil.", flush=True)
+    print(refusal or "Nu am găsit un refuz cunoscut pentru acest ID în jurnalul accesibil.", flush=True)
 
 
 def diagnose(sid):

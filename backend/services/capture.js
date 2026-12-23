@@ -2,6 +2,7 @@
 const {SandboxError,runtime}=require('./containerRuntime');
 const {validVersion,metadataVersion}=require('../../shared/paths');
 const {MiB}=require('../../shared/protocol');
+const diagnostics=require('node:diagnostics_channel').channel('educode.file-worker');
 
 // Aggregate into fixed blocks, even when each frame contains only one byte.
 function capture(stream,limit,diagnostics=false) {
@@ -33,6 +34,8 @@ async function reply(stream,op) {
     const text=await capture(stream,limit*MiB);
     let data;
     try {data=JSON.parse(text);} catch {throw new SandboxError('PARTIAL');}
+    // Local lab client only. Never include a path, guest text or the reply in an HTTP error.
+    if (diagnostics.hasSubscribers) diagnostics.publish({stage:data?.stage,errno:data?.errno});
     if (data?.success!==true) {
         if (['EXISTS','CONFLICT','MISSING','NO_SPACE','INTERRUPTED','UNCERTAIN','INVALID_NAME','UNSAFE','BASE_REQUIRED'].includes(data?.code)) {
             const error=new SandboxError(data.code);

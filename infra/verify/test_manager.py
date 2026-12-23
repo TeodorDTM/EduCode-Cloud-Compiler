@@ -173,6 +173,21 @@ class ManagerFlow(unittest.TestCase):
         self.assertNotIn("private", str(result.exception))
         self.assertEqual(self.lookup.call_count, 5)
 
+    def test_worker_denial_report_uses_only_known_operation_and_reason_for_this_student(self):
+        import json
+        from contextlib import redirect_stdout
+        from io import StringIO
+        row = dict(event="manager", student=self.sid, result="deny",
+                   operation="create", reason="NONZERO_EXIT", id="private")
+        self.journal.return_value = "\n".join(map(json.dumps, [
+            row, dict(row, student="7", operation="read"),
+            dict(row, operation="private"), dict(row, reason="private"),
+            dict(row, operation=[]), dict(row, reason={}), dict(row, result="allow", operation="write")]))
+        output = StringIO()
+        with redirect_stdout(output):
+            self.lab.report_denial(self.sid)
+        self.assertEqual(output.getvalue(), "Refuz în jurnal · create · NONZERO_EXIT\n")
+
     def test_diagnostic_rejects_non_lab_ids_without_reading_the_journal(self):
         for sid in ("7", self.sid + "\n", ".*", self.sid + "0"):
             with self.assertRaisesRegex(SystemExit, "ID sintetic"):

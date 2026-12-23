@@ -149,6 +149,18 @@ os.{method} = fail
         self.assertTrue(self.run_file("copy", destination=str(self.home/"copy"))["success"])
         self.assertEqual((self.home/"copy").read_bytes(), b"old")
 
+    def test_publication_diagnostic_identifies_stage_and_errno_without_paths(self):
+        for stage, inject in [
+                ("renameat2", "class ctypes:\n    def CDLL(*args, **kw): raise OSError(13, 'private path')"),
+                ("verify_temp", "def signature(meta): return object()")]:
+            with self.subTest(stage=stage):
+                result = self.run_file("create", target=self.home / "other", inject=inject)
+                self.assertFalse(result["success"])
+                self.assertEqual(result["stage"], stage)
+                self.assertEqual(result.get("errno"), "EACCES" if stage == "renameat2" else None)
+                self.assertNotRegex(str(result), "private|other")
+                self.intact()
+
     def test_reap_only_own_exact_regular_single_link(self):
         own = self.home / (".synq-part-" + TOKEN)
         other = self.home / (".synq-part-" + 'b'*32)

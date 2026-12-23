@@ -24,11 +24,11 @@ SUITES = {
     "sandbox-host": {"infra/verify/test_sandbox_host.py": 33, "infra/verify/test_admin.py": 7,
                      "infra/verify/test_isolation_lab.py": 7, "infra/verify/test_containment.py": 11},
     "sandbox-node": {"tests/sandbox-verification.test.js": 106, "tests/sandbox-policy.test.js": 20},
-    "manager": {"infra/verify/test_operations.py": 6, "infra/verify/test_atomic_files.py": 11,
+    "manager": {"infra/verify/test_operations.py": 6, "infra/verify/test_atomic_files.py": 12,
                 "infra/verify/test_publication_lab.py": 3,
                 "tests/publication.test.js": 10, "tests/supervision.test.js": 25, "tests/workers.test.js": 22,
                 "tests/operation-limits.test.js": 14, "tests/manager.test.js": 15,
-                "tests/manager-boundary.test.js": 3, "infra/verify/test_manager.py": 11},
+                "tests/manager-boundary.test.js": 4, "infra/verify/test_manager.py": 12},
     "build-tabs": {"tests/build-diagnostics.test.js": 3, "tests/workspace-tab-order.test.js": 1},
     "app": {
         "tests/auth-controller.test.js": 6, "tests/auth-integration.test.js": 10,

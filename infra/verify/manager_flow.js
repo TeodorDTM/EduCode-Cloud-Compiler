@@ -2,20 +2,38 @@
 // Run only as the web service account on the dedicated lab host.
 const assert=require('node:assert/strict');
 const service=require('../../backend/services/dockerService');
-const {runtime}=require('../../backend/services/containerRuntime');
+const {runtime,SandboxError}=require('../../backend/services/containerRuntime');
+const diagnostics=require('node:diagnostics_channel').channel('educode.file-worker');
 const [, ,action,id]=process.argv;
 const home='/home/student/workspace';
 const file=home+'/probe.py';
+let step='input', detail=[];
+function observe({stage,errno}) {
+    detail=[];
+    if (!['resolve','payload','target','pin','reopen','snapshot','open_temp','chmod','write',
+        'fsync_file','verify_temp','renameat2','verify_target','replace','fsync_dir','version','cleanup'].includes(stage)) return;
+    detail.push(stage);
+    if (['EACCES','EPERM','ENOENT','EIO','EROFS','EISDIR','ENOTDIR','EBADF','EEXIST','ENOSPC',
+        'EDQUOT','EINVAL','EXDEV','EOPNOTSUPP','ENOSYS','ELOOP','EMFILE','EFBIG'].includes(errno)) detail.push(errno);
+}
 
 async function exercise() {
+    step='create';
     await service.createFileInContainer(id,home,'probe.py','print(0)');
     const source='print("ok-" + input())\n';
-    await service.writeWorkspaceFile(id,file,source,(await service.readWorkspaceFile(id,file,'version')).version);
+    step='version';
+    const {version}=await service.readWorkspaceFile(id,file,'version');
+    step='write';
+    await service.writeWorkspaceFile(id,file,source,version);
+    step='read';
     assert.equal(await service.readWorkspaceFile(id,file),source);
     console.log('PASS · creare, editare și citire Workspace');
+    step='terminal';
     const terminal=await service.getContainerStream(id,'',home);
     try {
+        step='resume';
         await runtime.reattach(id,terminal);
+        step='terminal_io';
         await new Promise((resolve,reject)=>{
             let text='';
             terminal.on('data',data=>{
@@ -28,6 +46,7 @@ async function exercise() {
         });
         console.log('PASS · terminal interactiv și revalidare');
     } finally {terminal.destroy();}
+    step='run';
     let output='';
     await new Promise((resolve,reject)=>{
         const socket={emit(event,data) {
@@ -45,9 +64,15 @@ async function exercise() {
 
 async function main() {
     assert.ok(process.getuid()>0 && /^9[0-9]{30}$/.test(id));
-    if (action==='start') return service.createContainerForUser(id);
-    if (action==='remove') return service.removeContainerForUser(id);
+    if (action==='start') {step='start';return service.createContainerForUser(id);}
+    if (action==='remove') {step='remove';return service.removeContainerForUser(id);}
     assert.equal(action,'exercise');
     await exercise();
 }
-main().catch(()=>{console.error('FAIL · operația de laborator prin manager');process.exitCode=1;});
+diagnostics.subscribe(observe);
+main().catch(error=>{
+    const code=error?.code==='DESTINATION' ? 'DESTINATION' :
+        error instanceof SandboxError ? new SandboxError(error.code).code : 'FAILED';
+    console.error(['FAIL',step,code,...detail].join(' · '));
+    process.exitCode=1;
+}).finally(()=>diagnostics.unsubscribe(observe));
