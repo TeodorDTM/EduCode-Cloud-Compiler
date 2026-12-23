@@ -61,6 +61,7 @@ La un refuz, oprește succesiunea de comenzi. Păstrează codul `stage` și nume
 | Cod | Ce verifici înainte de reluare |
 |---|---|
 | swap_active, swap_status, core_pattern | Verifică `free -h`, `cat /proc/swaps` și `cat /proc/sys/kernel/core_pattern`. Sunt necesare doar antetul listei de swap și `\|/bin/false`. Reaplică profilul 07 după reboot |
+| mapper_node, mount_identity | Verifică dispozitivul `/dev/mapper/educode-data` și montarea exactă `/srv/educode`. După reboot, dacă ambele lipsesc, urmează redeschiderea volumului existent. Pentru [proba modificărilor externe](RESULTS-1011.md#reluarea-probei-externe-după-reboot) lasă webul oprit |
 | setup_context, setup_lock | Verifică ruta de operare, identitatea operatorului și eventualele operații administrative concurente. Nu elimina blocarea |
 | volume_record, mountpoint, backing_device | Verifică instalarea 07, proprietarii, registrul existent, montările și suportul dedicat. Nu recrea volumul și nu suprascrie registrul |
 | luks_open, luks_open_exit, luks_open_timeout | Confirmă local identitatea suportului și diagnosticul cryptsetup. Codul singur nu identifică o parolă greșită |

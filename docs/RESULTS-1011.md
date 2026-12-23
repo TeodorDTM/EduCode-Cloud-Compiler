@@ -6,7 +6,7 @@
 
 [Probele automate de publicare pe Kubuntu](#publicare-pe-kubuntu--23-decembrie-2026) au trecut de două ori. [Repetarea după corecția de audit](#repetarea-confirmată-pe-kubuntu) a trecut fără avertismentul inițial. [Proba Chrome](#chrome-cu-două-file-și-stocare-simulată) a verificat separat interfața. Urmează [proba modificărilor externe](#modificări-din-terminal-run-și-git), apoi verificările integrate prin HTTPS și probele manuale din pașii 8–9.
 
-Ramura `feat/atomic-versioned-files` modifică 63 de fișiere față de `c1230f3`. Lista completă se obține cu `git diff --name-only c1230f3 HEAD`.
+Ramura `feat/atomic-versioned-files` modifică 65 de fișiere față de `c1230f3`. Lista completă se obține cu `git diff --name-only c1230f3 HEAD`.
 
 | Zonă | Modificări principale |
 |---|---|
@@ -26,7 +26,7 @@ Baza este `c1230f3`. Node 22.22.1, teste sintetice fără Docker, runsc, XFS sau
 | Comandă | Rezultat |
 |---|---|
 | npm run build:manager | Compilare reușită |
-| npm test | 569/569 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 133, 4, 47, 16, 8 |
+| npm test | 570/570 offline, anterior 514. Grupe în ordinea runnerului 56, 121, 58, 126, 133, 4, 47, 16, 9 |
 | npm run test:frontend | 16/16, incluse în offline. Modele, DOM și Monaco simulate |
 | npm run test:loopback | 46/46 locale, anterior 38. Server HTTP pe 127.0.0.1, sesiuni reale, SQLite în memorie și runtime simulat |
 | bash -n, shellcheck -x și --dry-run pentru publication.sh | Au trecut. Fără --apply |
@@ -179,6 +179,30 @@ sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
 
 Ieșirea așteptată include `PASS terminal`, `PASS run`, `PASS resume · save_ms` cu un număr, `PASS git`, `PASS external`, `PASS curățare` și `PASS 10+11 external`. Verifică health conform pasului 7. La refuz, păstrează webul oprit.
 
+### Reluarea probei externe după reboot
+
+La `d69a3b9`, operatorul a confirmat simularea și concordanța ambelor fișiere instalate. Prima încercare cu --external --apply a fost refuzată la verificarea LUKS, înainte de crearea contului sintetic. Comanda health a managerului nu s-a executat. Pe 23 decembrie 2026 la 22:19 UTC, după repornirea gazdei, verificarea în citire a găsit swap activ, maparea și montarea absente, serviciile oprite și docker.socket activ. Controlul refuză inclusiv swap activ cu zero octeți utilizați. Aceste constatări nu stabilesc starea datelor de pe volumul închis.
+
+Pentru acest caz, pe laboratorul dedicat gol, fără alte sarcini Docker și cu instalarea confirmată, reia [profilul 07](STORAGE-07.md#pornirea-obișnuită-pe-kubuntu). Verifică întâi `free -h`. Dezactivarea swapului afectează întreaga gazdă. Continuă doar dacă memoria disponibilă este suficientă și maparea și montarea lipsesc în continuare. Introdu parola numai la promptul local al volumului existent. Nu recrea volumul. Lasă webul oprit.
+
+```bash
+cd /home/teodor/EduCode &&
+sudo systemctl stop educode-web.service educode-{manager,verify}.{socket,service} docker.socket docker.service containerd.service &&
+sudo swapoff --all &&
+sudo systemctl mask --runtime hibernate.target hybrid-sleep.target suspend-then-hibernate.target &&
+sudo sysctl -p /etc/sysctl.d/99-educode-core.conf &&
+sudo ./infra/setup-storage.sh open --apply &&
+sudo systemctl daemon-reload &&
+sudo ./infra/setup-storage.sh health &&
+sudo systemctl start educode-egress.service containerd.service docker.service &&
+sudo ./infra/setup-egress.sh --apply &&
+sudo systemctl start educode-verify.socket educode-manager.socket &&
+sudo ./infra/verify/publication.sh --external --apply &&
+sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js
+```
+
+La refuz oprește procedura. Verificarea preliminară poate adăuga [coduri fixe de diagnostic](STORAGE-07.md#diagnostic-la-deschidere). Ea rulează din checkout și păstrează refuzul inițial chiar dacă starea se schimbă în timpul diagnosticului.
+
 ### Accesul din browser pe instalarea de laborator
 
 La verificarea în citire după repetare, webul era oprit și portul TCP 443 nu avea ascultător local. [Profilul de laborator 07](../infra/verify/storage_lab.py) propune `https://localhost` la crearea configurației. O configurație existentă poate avea altă origine. Înainte de pasul 8 confirmă local originea HTTPS, certificatul, proxy-ul autorizat, transmiterea schemei HTTPS și conexiunile WebSocket conform [07](DEPLOY-07.md). Nu transmite web.env și nu dezactiva validările HTTPS. Folosește numai un cont sintetic verificat al aplicației. Contul temporar din script a fost șters și nu are sesiune web.
@@ -201,6 +225,8 @@ La verificarea în citire după repetare, webul era oprit și portul TCP 443 nu 
 | Curățare finală și health | result: passed · avertisment de audit investigat separat |
 | Repetare după corecția de audit din 6ee57bd | result: passed · confirmată de operator, fără avertismentul anterior |
 | Întrerupere între linkat și unlink sau în timpul fsync pe gazdă | result: not run |
+| Instalarea pentru --external și verificarea codului | result: passed · confirmată de operator |
+| Prima verificare preliminară --external după reboot | result: failed · volum închis și swap activ, fără cont creat |
 | Modificări din terminal, Run și git, coerență după reluare și timp de salvare | result: not run |
 | Scrieri externe în curs la suspendare și durata efectivă a pauzei | result: not run |
 | Chrome local, Monaco, două file, reconectare și tastatură cu stocare simulată | result: passed · probă separată de laborator |
