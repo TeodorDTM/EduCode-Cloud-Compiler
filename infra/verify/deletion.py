@@ -4,6 +4,7 @@ from pathlib import Path
 import pwd
 import re
 import secrets
+import shutil
 import select
 import signal
 import subprocess
@@ -28,6 +29,10 @@ def main():
     stopped_web()
     lab_preflight.verify()
     ops = lab_preflight.host.ops
+    require(shutil.disk_usage(ops.ROOT).free >= 2 << 30)
+    backing = Path(os.environ["EDUCODE_LOOP_FILE"])
+    if backing.exists():
+        require(shutil.disk_usage(backing.parent).free >= 2 << 30)
     web = pwd.getpwnam("educode-web")
     require(web.pw_uid > 0 and web.pw_gid > 0)
     intents = ops.ROOT / "manager-intents"
@@ -140,6 +145,10 @@ def main():
         call(witness, "witness")
         print("PASS resurse, cote, filtru și martor", flush=True)
     finally:
+        def cleanup_timeout(*_):
+            # A retry must not swallow the outer deadline.
+            raise SystemExit("FAIL 16+17 · termen de curățare depășit.")
+        signal.signal(signal.SIGALRM, cleanup_timeout)
         signal.alarm(180)
         failed = False
         for sid in ids:
