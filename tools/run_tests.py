@@ -31,7 +31,7 @@ SUITES = {
                 "tests/manager-boundary.test.js": 4, "infra/verify/test_manager.py": 12},
     "build-tabs": {"tests/build-diagnostics.test.js": 3, "tests/workspace-tab-order.test.js": 1},
     "app": {
-        "tests/auth-controller.test.js": 6, "tests/auth-integration.test.js": 10,
+        "tests/revocation.test.js": 1, "tests/auth-controller.test.js": 6, "tests/auth-integration.test.js": 10,
         "tests/contact-policy.test.js": 3, "tests/mobile-viewport.test.js": 1,
         "tests/password-policy.test.js": 1, "tests/profile-actions.test.js": 4,
         "tests/settings.test.js": 4, "tests/terminal-sessions.test.js": 3,

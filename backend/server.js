@@ -47,7 +47,7 @@ const io = new Server(server, {maxHttpBufferSize: 6*1024*1024, connectTimeout:10
 
 app.use(protection.headers);
 app.use('/api',protection.apiGate);
-app.use(['/api/fs','/api/read','/api/save','/api/debug','/api/diagnostics','/api/projects'],require('./services/operationScope').httpScope);
+app.use(['/api/fs','/api/read','/api/save','/api/debug','/api/diagnostics','/api/projects'],require('./services/operationScope').monitor(security));
 app.use(['/api/fs','/api/save'],(req,res,next)=>{
     if(req.method==='POST') {
         const log=()=> {
@@ -78,8 +78,7 @@ app.use('/api/oauth',require('./services/oauthService').createOAuthRouter({db,cr
 //  AUTH
 // ═══════════════════════════════════════════════════════════════
 async function finishLogin(req,res,user){
- const containerId=await createContainerForUser(user.id,user.container_id);
- await security.run('UPDATE users SET container_id=? WHERE id=?',[containerId,user.id]);
+ await security.login(user,createContainerForUser);
  res.json({success:true,...await security.issue(req,res,user)});
 }
 app.post('/api/register',async(req,res)=>{
@@ -106,7 +105,12 @@ app.post('/api/reset-password',async(req,res)=>{
  try{await resetPassword(req.body.email,req.body.code,req.body.newPassword);res.json({success:true});}
  catch(error){res.status(400).json({success:false,error:error.message||'Could not reset password.'});}
 });
-app.get('/api/session',authMiddleware,(req,res)=>res.json({success:true,user:{userId:req.user.userId,name:req.user.name,prenume:req.user.prenume,email:req.user.email,telefon:req.user.telefon,scoala:req.user.scoala}}));
+app.get('/api/session',authMiddleware,(req,res)=>res.json({success:true,user:security.summary(req.user),idleAt:req.user.idleAt,expires:req.user.expires}));
+app.post('/api/activity',async(req,res)=>{
+ const user=await security.resolve(req,true);
+ if(!user)return res.sendStatus(401);
+ res.json({idleAt:user.idleAt,expires:user.expires});
+});
 app.post('/api/logout',async(req,res)=>{await security.logout(req,res);res.json({success:true});});
 app.post('/api/logout-all',authMiddleware,async(req,res)=>{await security.logout(req,res,true);res.json({success:true});});
 
@@ -130,7 +134,7 @@ app.put('/api/profile/:userId', authMiddleware, async (req, res) => {
 
 app.post('/api/change-password', authMiddleware, async (req, res) => {
     const { userId, oldPassword, newPassword } = req.body;
-    try { await changePassword(req.user.userId,oldPassword,newPassword);await security.logout(req,res);res.json({success:true}); }
+    try { await changePassword(req.user.userId,oldPassword,newPassword);security.clear(res);res.json({success:true}); }
     catch (err) { res.status(400).json({ success: false, error: String(err) }); }
 });
 
@@ -394,14 +398,14 @@ app.post('/api/fs/upload', async (req, res) => {
 //  SOCKET.IO
 // ═══════════════════════════════════════════════════════════════
 const terminalSessions = new (require('./services/terminalSessions'))(getContainerStream);
-io.use(async(socket,next)=>{try{const user=await security.resolve(socket.request);if(!user)return next(Error('Authentication required'));socket.data.user=user;next();}catch{next(Error('Authentication unavailable'));}});
+io.use(async(socket,next)=>{try{const user=await security.resolve(socket.request);if(!user || (socket.handshake.auth?.view!==undefined && socket.handshake.auth.view!==user.view))return next(Error('Authentication required'));socket.data.user=user;next();}catch{next(Error('Authentication unavailable'));}});
 io.on('connection', (socket) => {
     socket.use(async(packet,next)=>{try{
         const user=await security.resolve(socket.request);if(!user){socket.disconnect(true);return;}
         if(await security.limit('socket:'+user.userId,1200,60000)){socket.disconnect(true);return;}
-        socket.data.user=user;next();
+        socket.data.user=user;require('./services/operationScope').authorized(security,user,next);
     }catch{socket.disconnect(true);}});
-    const expiry=setInterval(async()=>{try{if(!await security.resolve(socket.request,false))socket.disconnect(true);}catch{socket.disconnect(true);}},60000);expiry.unref();
+    const expiry=setInterval(async()=>{try{if(!await security.resolve(socket.request,false))socket.disconnect(true);}catch{socket.disconnect(true);}},15000);expiry.unref();
     socket.on('disconnect',()=>clearInterval(expiry));
     require('./services/languageServer').attachLanguageSocket(socket,{
         start:async(userId,root)=>{
@@ -435,7 +439,7 @@ io.on('connection', (socket) => {
 
 security.events.on('revoke',userId=>{
     for(const socket of io.sockets.sockets.values())if(socket.data.user?.userId===userId)socket.disconnect(true);
-    terminalSessions.revoke?.(userId);
+    require('./services/operationScope').unscoped(()=>terminalSessions.revoke?.(userId));
 });
 security.events.on('session-revoke',id=>{for(const socket of io.sockets.sockets.values())if(socket.data.user?.sessionId===id)socket.disconnect(true);});
 protection.pages(app);

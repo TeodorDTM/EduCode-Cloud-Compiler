@@ -45,6 +45,13 @@ const safeHeaders={
 function router(failure,security,auth,uploadGuard){
     const api=express.Router({strict:true});
     const tickets=new Map(),active=new Set();
+    security.events.on('revoke',owner=>{
+        for(const [id,t] of tickets)if(t.owner===owner)tickets.delete(id);
+    });
+    security.events.on('session-revoke',sessionId=>{
+        const key=session({sessionId});
+        for(const [id,t] of tickets)if(t.scope===key)tickets.delete(id);
+    });
     function expire(){
         for(const [id,t] of tickets)if(t.end<=Date.now())tickets.delete(id);
     }

@@ -84,8 +84,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
         }
     }
     async function session(req,res,user) {
-        const containerId = await createContainerForUser(user.id,user.container_id);
-        await run('UPDATE users SET container_id = ? WHERE id = ?', [containerId, user.id]);
+        await security.login(user,createContainerForUser);
         return {success:true,...await security.issue(req,res,user)};
     }
     router.use((req, res, next) => { res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); next(); });
@@ -131,7 +130,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             const result = await resolveUser(pending.id);
             let user = result.user;
             if (result.existing) {
-                if (typeof req.body.password !== 'string') return res.json({ success: true, requiresPassword: true, email: result.existing.email });
+                if (typeof req.body.password !== 'string') return res.json({ success: true, requiresPassword: true });
                 if (++pending.attempts > 5) { completions.delete(ticket); throw Error('attempts'); }
                 if (!result.existing.is_verified || !await checkPassword(req.body.password, result.existing.parola_hash)) {
                     return res.status(401).json({ success: false, error: 'Incorrect password or account not verified. Use email verification or password reset, then retry.' });

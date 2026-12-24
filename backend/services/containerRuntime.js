@@ -2,7 +2,7 @@
 const net=require('node:net');
 const {Duplex}=require('node:stream');
 const {once}=require('node:events');
-const {isDeleting}=require('./accountDeletion');
+const operations=require('./operationScope');
 const {socketPath,SandboxError,frames,READY,OUT,ERR,EXIT,DENY,STATE}=require('../../shared/protocol');
 const unavailable=()=>new SandboxError('MANAGER_UNAVAILABLE');
 const safe=error=>error instanceof SandboxError ? error : unavailable();
@@ -12,7 +12,8 @@ function createClient(connect=()=>net.createConnection({path:socketPath}),timeou
 
     async function request(owner,job,body,{signal,onState}=require('./operationScope').current()||{}) {
         if (signal?.aborted) throw new SandboxError('STOP');
-        if (job.op!=='remove' && isDeleting(owner)) throw new SandboxError();
+        const check=operations.current()?.authorize;
+        if (check && (!await check(owner) || signal?.aborted)) throw new SandboxError('SESSION_EXPIRED');
         const payload=body===undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(body);
         let socket,timer;
         try {

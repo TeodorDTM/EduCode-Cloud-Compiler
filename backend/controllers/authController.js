@@ -17,7 +17,11 @@ async function loginUser(value,pass){
  const address=normalizeEmail(value),user=await find(address),valid=await checkPassword(pass,user?.parola_hash||await dummy);
  if(!user||!valid){await security.audit('login_failed',user?.id);throw Error('Email sau parolă incorectă.');}
  if(!user.is_verified)throw Error('Contul nu este verificat. Solicită un cod nou pentru activare.');
- if(!user.parola_hash.startsWith('scrypt$32768$8$3$'))await security.run('UPDATE users SET parola_hash=? WHERE id=? AND parola_hash=?',[await hashPassword(pass),user.id,user.parola_hash]);
+ if(!user.parola_hash.startsWith('scrypt$32768$8$3$')){
+  const hash=await hashPassword(pass);
+  const result=await security.run('UPDATE users SET parola_hash=? WHERE id=? AND parola_hash=?',[hash,user.id,user.parola_hash]);
+  if(result.changes)user.parola_hash=hash;
+ }
  return user;
 }
 async function forgotPassword(value){const address=normalizeEmail(value),user=await find(address);return user?.is_verified?{resetCode:await security.challenge(address,'reset'),email:address}:{};}

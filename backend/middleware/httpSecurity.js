@@ -6,6 +6,7 @@ const auth=require('./auth');
 const PUBLIC=new Set(['/register','/login','/verify','/forgot-password','/reset-password','/resend-verification','/logout']);
 function headers(req,res,next){
  res.removeHeader('X-Powered-By');
+ res.set('Cache-Control','no-store');
  res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()','Cross-Origin-Resource-Policy':'same-origin'});
  if(security.secure)res.set('Strict-Transport-Security','max-age=31536000');
  if(security.production&&!req.secure)return res.status(400).send('HTTPS required.');
@@ -54,7 +55,7 @@ function pages(app){
    res.set({'Cache-Control':'no-store','Content-Security-Policy':`default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'nonce-${nonce}' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://cdn.socket.io; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; worker-src 'self' blob:; frame-src 'self' blob:`});
    let html=await fs.readFile(path.join(root,name+'.html'),'utf8');
    html=html.replace(/<script\b/g,`<script nonce="${nonce}"`);
-   const profile=user?{userId:user.userId,name:user.name,prenume:user.prenume,email:user.email,telefon:user.telefon,scoala:user.scoala}:null;
+   const profile=user?{...security.summary(user),idleAt:user.idleAt,expires:user.expires}:null;
    const bootstrap=JSON.stringify(profile).replace(/</g,'\\u003c');
    html=html.replace('<head>',`<head><script nonce="${nonce}">window.__EDUCODE_USER__=${bootstrap};</script>`);
    res.type('html').send(html);

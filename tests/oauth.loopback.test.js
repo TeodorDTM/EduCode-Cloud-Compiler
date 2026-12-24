@@ -55,7 +55,7 @@ test('Google PKCE flow creates one verified user, starts workspace, returns sess
     const c=f.cookie(cb);
     assert.equal((await f.complete(c,{},'https://wrong.example')).status,403);
     const data=await (await f.complete(c)).json();
-    assert.equal(data.success,true);assert.equal(data.token,undefined);assert.equal(data.email,'student@example.test');
+    assert.equal(data.success,true);assert.equal(data.token,undefined);assert.equal(data.email,undefined);assert.equal((await f.get('SELECT email FROM users')).email,'student@example.test');
     assert.equal(JSON.stringify(data).includes('provider-only-token'),false);
     assert.equal((await f.get('SELECT * FROM users')).is_verified,1);
     assert.deepEqual(f.state.containers,[data.userId]);
