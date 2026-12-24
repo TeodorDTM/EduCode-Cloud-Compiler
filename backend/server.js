@@ -2,7 +2,8 @@ const express = require('express');
 const http    = require('http');
 const path    = require('path');
 const { Server } = require('socket.io');
-require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
+const {audit}=require('../shared/audit');
+require('dotenv').config({ quiet:true,path: path.resolve(__dirname, '../.env') });
 
 const db             = require('./models/db');
 const authMiddleware = require('./middleware/auth');
@@ -52,8 +53,7 @@ app.use(['/api/fs','/api/save'],(req,res,next)=>{
     if(req.method==='POST') {
         const log=()=> {
             if(!res.writableFinished || res.statusCode>=400)
-                console.warn(JSON.stringify({event:'file_request',timestamp:new Date().toISOString(),
-                    student:req.user.userId,result:'deny',status:res.writableFinished?res.statusCode:499}));
+                audit('file_request','deny',undefined,undefined,res.writableFinished?res.statusCode:499);
         };
         res.once('close',log);
     }
@@ -82,11 +82,11 @@ async function finishLogin(req,res,user){
  res.json({success:true,...await security.issue(req,res,user)});
 }
 app.post('/api/register',async(req,res)=>{
- try{const result=await registerUser(req.body);if(result.verificationCode)void sendVerificationEmail(result.email,result.verificationCode).catch(()=>console.error('[Email] Verification delivery failed'));res.json({success:true});}
+ try{const result=await registerUser(req.body);if(result.verificationCode)void sendVerificationEmail(result.email,result.verificationCode).catch(()=>undefined);res.json({success:true});}
  catch(error){res.status(400).json({success:false,error:(!error.code && !/Docker|connect|SQLITE|ECONN|Cannot read|is not a function/.test(error.message||'') ? error.message : null)||'Could not create account.'});}
 });
 app.post('/api/resend-verification',async(req,res)=>{
- try{const code=await resendVerification(req.body.email);if(code)void sendVerificationEmail(req.body.email.trim().toLowerCase(),code).catch(()=>console.error('[Email] Verification delivery failed'));res.json({success:true});}
+ try{const code=await resendVerification(req.body.email);if(code)void sendVerificationEmail(req.body.email.trim().toLowerCase(),code).catch(()=>undefined);res.json({success:true});}
  catch(error){res.status(400).json({success:false,error:error.message||'Could not send code.'});}
 });
 app.post('/api/verify',async(req,res)=>{
@@ -98,7 +98,7 @@ app.post('/api/login',async(req,res)=>{
  catch(error){if(!sandboxFailure(res,error))res.status(401).json({success:false,error:error.message||'Sign-in failed.'});}
 });
 app.post('/api/forgot-password',async(req,res)=>{
- try{const result=await forgotPassword(req.body.email);if(result.resetCode)void sendPasswordResetEmail(result.email,result.resetCode).catch(()=>console.error('[Email] Reset delivery failed'));res.json({success:true});}
+ try{const result=await forgotPassword(req.body.email);if(result.resetCode)void sendPasswordResetEmail(result.email,result.resetCode).catch(()=>undefined);res.json({success:true});}
  catch(error){res.status(400).json({success:false,error:error.message||'Could not process request.'});}
 });
 app.post('/api/reset-password',async(req,res)=>{
@@ -154,7 +154,7 @@ app.delete('/api/account/:userId', authMiddleware, async (req, res) => {
         res.json({success:true});
     } catch (err) {
         if (sandboxFailure(res,err)) return;
-        console.error('[Account] Deletion failed');
+        audit('deletion','deny');
         res.status(503).json({ success: false, error: 'Account deletion could not finish. Your account remains available. Please try again later.' });
     }
 });
@@ -444,5 +444,5 @@ security.events.on('revoke',userId=>{
 security.events.on('session-revoke',id=>{for(const socket of io.sockets.sockets.values())if(socket.data.user?.sessionId===id)socket.disconnect(true);});
 protection.pages(app);
 const PORT=process.env.PORT||3000;
-if(require.main===module)security.ready.then(()=>server.listen(PORT,process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1',()=>console.log('EduCode active on port '+PORT))).catch(error=>{console.error(error);process.exitCode=1;});
+if(require.main===module)security.ready.then(()=>server.listen(PORT,process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1',()=>audit('startup','ok'))).catch(error=>{audit('startup','deny');process.exitCode=1;});
 module.exports={app,server,io,security};

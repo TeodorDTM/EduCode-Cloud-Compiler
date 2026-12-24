@@ -15,7 +15,7 @@ if (!file.isSocket() || file.uid!==0 || file.gid!==identity.gid || (file.mode&0o
 
 // Synchronous writes avoid an unbounded Node log queue on a slow journal.
 function audit(row) {
-    fs.writeSync(1,JSON.stringify(row)+'\n');
+    fs.writeSync(1,JSON.stringify(require('../shared/audit').redact(row))+'\n');
 }
 const runtime=createRuntime(require('./engine'),require('./sandboxHost'),audit);
 const accept=createManager({

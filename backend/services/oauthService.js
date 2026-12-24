@@ -118,7 +118,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             completions.set(ticket, { id, cfg, expires: Date.now() + 600000, attempts: 0, busy: false });
             cookie(res, 'educode_oauth_finish', ticket, cfg.secure);
             res.redirect('/auth?oauth=complete');
-        } catch { res.redirect('/auth?oauth_error=failed'); }
+        } catch { require('../../shared/audit').audit('oauth','deny');res.redirect('/auth?oauth_error=failed'); }
     });
     router.post('/complete', async (req, res) => {
         const ticket = readCookie(req, 'educode_oauth_finish'), pending = completions.get(ticket);
@@ -142,6 +142,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             cookie(res, 'educode_oauth_finish', '', pending.cfg.secure, 0);
             res.json(data);
         } catch (error) {
+            require('../../shared/audit').audit('oauth','deny');
             if (error instanceof require('./containerRuntime').SandboxError)
                 return res.status(503).json({success:false,code:error.code,error:error.message});
             res.status(400).json({ success: false, error: 'Could not complete sign-in. Please retry; check that the workspace service is available.' });

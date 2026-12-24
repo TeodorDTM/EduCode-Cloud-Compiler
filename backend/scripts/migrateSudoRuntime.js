@@ -5,4 +5,4 @@ async function migrate() {
     throw new Error('Legacy migration disabled. Back up the stopped environment for offline migration.');
 }
 module.exports = {migrate};
-if (require.main === module) migrate().catch(error=>{console.error(error.message);process.exitCode=1;});
+if (require.main === module) migrate().catch(error=>{require('../../shared/audit').audit('migration','deny');process.exitCode=1;});

@@ -14,5 +14,5 @@ db.ready=(async()=>{
  // Old codes had no secure hash/attempt counter and are intentionally invalidated.
  await run('UPDATE users SET verification_code=NULL,reset_code=NULL,reset_expires=NULL WHERE verification_code IS NOT NULL OR reset_code IS NOT NULL');
 })();
-db.ready.catch(error=>console.error('[DB] Migration failed:',error.code||error.name));
+db.ready.catch(()=>require('../../shared/audit').audit('database','deny'));
 module.exports=db;

@@ -32,6 +32,17 @@ def check():
             if path:
                 print(f"{reason}: {os.fsdecode(path)!r}", file=sys.stderr)
                 bad = True
+    logs = subprocess.run(["git", "grep", "--cached", "-IlzE",
+                           r"console[.[]|process[.](stdout|stderr)[.]write|writeSync[(][12],",
+                           "--", "backend/*.js", "manager/*.js", "shared/*.js",
+                           ":(exclude)manager/health.js", ":(exclude)shared/audit.js",
+                           ":(exclude)manager/main.js"], stdout=subprocess.PIPE)
+    if logs.returncode not in (0, 1):
+        logs.check_returncode()
+    for path in logs.stdout.split(b"\0"):
+        if path:
+            print("Use shared/audit.js:", os.fsdecode(path), file=sys.stderr)
+            bad = True
     return not bad
 
 

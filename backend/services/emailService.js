@@ -1,8 +1,8 @@
 const nodemailer = require('nodemailer');
-require('dotenv').config();
+const {audit}=require('../../shared/audit');
 
 const transporter = nodemailer.createTransport({
-    service: 'gmail',
+    service: 'gmail',connectionTimeout:8000,greetingTimeout:8000,socketTimeout:10000,
     auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS
@@ -29,9 +29,9 @@ async function sendVerificationEmail(toEmail, code) {
     };
     try {
         await transporter.sendMail(mailOptions);
-        console.log(`[Email] Verificare trimis → ${toEmail}`);
+        audit('mail','ok','verify');
     } catch (error) {
-        console.error(`[Email Error] Nu s-a putut trimite:`, error);
+        audit('mail','deny');
         throw new Error('Eroare la trimiterea email-ului de verificare.');
     }
 }
@@ -56,11 +56,20 @@ async function sendPasswordResetEmail(toEmail, code) {
     };
     try {
         await transporter.sendMail(mailOptions);
-        console.log(`[Email] Reset trimis → ${toEmail}`);
+        audit('mail','ok','reset');
     } catch (error) {
-        console.error(`[Email Error] Reset eșuat:`, error);
+        audit('mail','deny');
         throw new Error('Eroare la trimiterea email-ului de resetare.');
     }
 }
 
-module.exports = { sendVerificationEmail, sendPasswordResetEmail };
+async function sendDeletionEmail(to, due) {
+    try {
+        await transporter.sendMail({from:process.env.EMAIL_USER,to,subject:'Cerere de ștergere a contului EduCode',
+            text:'Am oprit accesul la cont. Dacă vrei să anulezi cererea sau nu ai făcut-o tu, contactează administratorul școlii înainte de '+
+              new Date(due).toLocaleString('ro-RO',{timeZone:'Europe/Bucharest'})+' (ora României). După acest termen ștergerea este definitivă.'});
+        audit('mail','ok','notify');
+    } catch {audit('mail','deny','notify');throw Error('Livrare nereușită.');}
+}
+
+module.exports = { sendDeletionEmail, sendVerificationEmail, sendPasswordResetEmail };

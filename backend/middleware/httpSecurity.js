@@ -65,10 +65,10 @@ function pages(app){
  app.use('/api',(req,res)=>res.status(404).json({success:false,error:'Endpoint not found.'}));
  app.use((req,res)=>res.status(404).type('text').send('Page not found.'));
  app.use((error,req,res,next)=>{
-  if(res.headersSent)return next(error);
+  if(res.headersSent)return res.destroy();
   if(error.type==='request.aborted')return;
   const status=error.type==='entity.too.large'?413:error instanceof SyntaxError?400:500;
-  if(status===500)console.error('[Server]',error.code||error.name);
+  if(status===500)require('../../shared/audit').audit('server','deny');
   res.status(status).json({success:false,error:status===413?'Fișier prea mare.':status===400?'Invalid request.':'Internal server error.'});
  });
 }
