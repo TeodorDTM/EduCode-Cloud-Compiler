@@ -22,9 +22,9 @@ Node 22.22.1, Linux. Testele folosesc exclusiv date sintetice, fluxuri simulate,
 | Comandă | Rezultat local |
 |---|---|
 | `npm run build:manager` | Compilare reușită |
-| `npm test` | 627/627. Infra 56, storage 121, sandbox-host 58, sandbox-node 126, manager 173, build-tabs 4, app 47, frontend 33, tooling 9 |
+| `npm test` | 628/628. Infra 56, storage 121, sandbox-host 58, sandbox-node 126, manager 174, build-tabs 4, app 47, frontend 33, tooling 9 |
 | `npm run test:frontend` | 33/33, incluse în offline |
-| `npm run test:loopback` | 56/56. Total distinct 683 față de 658 inițiale |
+| `npm run test:loopback` | 56/56. Total distinct 684 față de 658 inițiale |
 | `bash -n infra/verify/reconnect.sh`, `shellcheck -x infra/verify/reconnect.sh`, `./infra/verify/reconnect.sh --dry-run` | Reușite. Modul implicit este simulare |
 | Chrome headless, interfață locală | Run, cădere, reconectare, Stop, nerepetarea ieșirii, expirare, terminal nou în proiect, tastatură și reload cu același ID au trecut. Monaco, xterm și socketurile sunt simulate |
 

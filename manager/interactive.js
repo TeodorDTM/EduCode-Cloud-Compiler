@@ -364,7 +364,12 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
         await Promise.all(pending);
     }
     return {reserve,subscribe,stopRun,forget,drain,health,
-        busy:student=>closing.has(student)||owned(student).some(e=>e.started&&!e.done),
+        busy:student=>{
+            if(student===undefined ? closing.size : closing.has(student))return true;
+            for(const e of entries.values())
+                if((student===undefined||e.student===student) && e.started&&!e.done)return true;
+            return false;
+        },
         async recover(){for(const row of journal.shells.values())await reset(row,true);}};
 }
 module.exports={registry};

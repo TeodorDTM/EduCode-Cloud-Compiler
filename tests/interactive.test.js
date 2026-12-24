@@ -6,6 +6,35 @@ const {SandboxError}=require('../shared/protocol');
 const {setTimeout:delay}=require('node:timers/promises');
 const text=w=>w.events.map(e=>e.data||'').join('');
 const stop=(f,id,student=7)=>f.client.run(student,{op:'stopRun',id});
+test('Stop from another tab keeps a control slot under global and per-student pressure',async()=>{
+    for(const maxActive of [4,64]){
+        const f=fixture({maxActive,streamMs:2000}),id=await f.reserve();
+        const run=await f.watch(id);
+        await run.wait('running');
+        const streams=[];
+        try {
+            // The Run and its viewer occupy two slots. Each PTY and viewer
+            // adds a pair. With clangd this is 3 global or 11 for one owner.
+            if(maxActive===64)for(let i=0;i<4;i++){
+                const shell=await f.watch(await f.reserve('terminal'),'terminal');
+                await shell.wait('running');
+            }
+            const language=async()=>{
+                const {stream}=await f.client.run(7,{op:'language',path:home});
+                streams.push(stream);
+            };
+            await language();
+            await assert.rejects(language(),{code:'BUSY'});
+            await stop(f,id);
+            assert.equal((await run.wait('killed')).reason,'STOP');
+        } finally {
+            for(const stream of streams)stream.destroy();
+            await until(()=>!f.accept.health().pools.language.active);
+            await f.client.run(7,{op:'forgetSessions'});
+            await until(()=>!f.accept.health().sessions.active && !f.accept.health().runs.active);
+        }
+    }
+});
 test('start replay, takeover, ordered input, stop by ID from another tab and retained tail',async()=>{
     const f=fixture(),id=await f.reserve();
     const a=await f.watch(id);

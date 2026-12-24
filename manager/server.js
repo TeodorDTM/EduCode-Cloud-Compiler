@@ -14,7 +14,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
     const uploads=journal?.uploadFiles && new (require('./uploads').Uploads)(journal,now);
     const sessions=new Map(), buckets=new Map(), inFlight=new Map(), scheduler=new Scheduler(capacity), artifacts=new Artifacts();
     let active=0;
-    function consume(student) {
+    function consume(student,operation) {
         const now=Date.now();
         let bucket=buckets.get(student);
         if (!bucket || now>=bucket.end) {
@@ -27,7 +27,12 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         }
         if (++bucket.count>rate) throw new SandboxError('RATE_LIMIT');
         const pending=inFlight.get(student)||0;
-        if(pending>=12) throw new SandboxError('BUSY');
+        // A viewer and its supervised phase can both be long-lived. Keep
+        // the last slot inside each ceiling available for Stop and revocation.
+        const control=operation==='stopRun' || operation==='forgetSessions' || operation==='remove';
+        if(pending>=12 || (!control && ((pending>=11 && interactive.busy(student)) ||
+            (active>=maxActive && interactive.busy()))))
+            throw new SandboxError('BUSY');
         inFlight.set(student,pending+1);
     }
     const interactive=require('./interactive').registry({runtime,gate,journal,audit,graceMs,retainMs,tailBytes,
@@ -196,7 +201,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             student=typeof r?.student==='string' && account(r.student)?r.student:null;
             operation=known(r?.op)?r.op:null;
             plan=job(r);
-            consume(student);
+            consume(student,operation);
             admitted=true;
             timeout(25000);
             if(operation==='reserve')return finish(null,interactive.reserve(r));
