@@ -66,8 +66,10 @@ findmnt --mountpoint /srv/educode -o TARGET,FSTYPE
 | Simulare inițială raportată de operator | result: passed |
 | Prima verificare a instalării la --apply, înainte de crearea resurselor | result: failed · cod instalat diferit |
 | Reluarea instalării, înainte de actualizarea codului | Deschidere LUKS întreruptă la prompt. [Reluare din open](STORAGE-07.md#diagnostic-la-deschidere). Fără confirmare health |
-| Încercarea următoare de redeschidere | result: failed · luks_terminal înainte de cryptsetup. [Verificarea terminalului](STORAGE-07.md#verificarea-terminalului-înainte-de-deblocare) rămâne de confirmat pe Kubuntu |
+| Încercarea următoare de redeschidere | result: failed · luks_terminal înainte de cryptsetup. Vezi [verificarea terminalului](STORAGE-07.md#verificarea-terminalului-înainte-de-deblocare) |
 | Verificarea terminalului cu sudo.ws | result: failed · grup de procese în fundal. Prima probă fără sudo a permis continuarea, fără PASS vizibil. Deschiderea și health nu au fost executate |
+| Repetarea verificării terminalului pe Kubuntu | result: passed · operatorul a confirmat PASS atât direct, cât și cu sudo.ws |
+| Redeschiderea volumului existent cu sudo.ws, 24 decembrie 2026 la 13:15:05 UTC | result: passed · open a raportat ok. Verificarea separată cu findmnt a confirmat XFS montat la /srv/educode. Rezultatul health rămâne de confirmat |
 | Client întrerupt 2 s, recuperare și Stop | result: not run |
 | Client întrerupt 18,5 s, DISCONNECTED și eliminare | result: not run |
 | Restart proces web dedicat în timpul unui Run și al unei sesiuni PTY | result: not run |
