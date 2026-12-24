@@ -97,3 +97,31 @@ class Retirement(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "account_retired"):
             backup.restore(self.root, old, key, "7")
         self.assertTrue(backup.restore(self.root, old, key, "8").is_dir())
+
+
+class LabGuards(unittest.TestCase):
+    def test_only_dry_run_without_explicit_apply(self):
+        import subprocess
+        here = Path(__file__).resolve().parent
+        for args in ([], ["--dry-run"], ["--apply", "7"], ["--force"], ["--apply", "--apply"]):
+            result = subprocess.run(["bash", here/"deletion.sh", *args], capture_output=True, timeout=5)
+            if args in ([], ["--dry-run"]):
+                self.assertEqual(result.returncode, 0)
+                self.assertIn(b"Simulare", result.stdout)
+            else:
+                self.assertEqual(result.returncode, 2)
+        for sid in ("7", "9"*31):
+            result = subprocess.run(["node", here/"deletion.js", "--apply", "prepare", sid],
+                                    input=b"", capture_output=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+
+    def test_preflight_refusal_starts_no_client(self):
+        with patch.dict(os.environ, EDUCODE_DATA_ROOT="/srv/educode", EDUCODE_IMAGE="eccc-student-env",
+                        EDUCODE_HOME="/home/student", EDUCODE_LOOP_FILE="/srv/educode-vault/data.luks"):
+            import deletion
+        with patch.object(sys, "argv", ["deletion.py", "--apply"]), patch.object(os, "geteuid", return_value=0), \
+                patch.object(deletion.publication, "check_install"), patch.object(deletion, "stopped_web"), \
+                patch.object(deletion.lab_preflight, "verify", side_effect=SystemExit("preflight")), \
+                patch.object(deletion.subprocess, "Popen", side_effect=AssertionError):
+            with self.assertRaisesRegex(SystemExit, "preflight"):
+                deletion.main()
