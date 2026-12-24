@@ -122,6 +122,60 @@ class Volume(unittest.TestCase):
             v.unlock(Path("/dev/fixture"), {"uuid": "fixture"})
         self.command.assert_not_called()
 
+    def test_terminal_check_never_opens_storage_or_asks_for_input(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        output, errors = StringIO(), StringIO()
+        before = termios.tcgetattr(slave)
+        with patch.object(v, "locked", side_effect=AssertionError), patch.object(v.sys, "stdin") as tty, \
+                patch.object(v.os, "tcgetpgrp", side_effect=[os.getpgrp(), os.getpgrp() + 1]), \
+                redirect_stdout(output), redirect_stderr(errors):
+            tty.fileno.return_value = slave
+            v.main(["check-terminal"])
+            self.assertIn("PASS", output.getvalue())
+            self.assertNotIn("Tastează", errors.getvalue())
+            with self.assertRaisesRegex(SystemExit, "prim-plan"):
+                v.main(["check-terminal"])
+        self.assertEqual(termios.tcgetattr(slave), before)
+        self.command.assert_not_called()
+        self.query.assert_not_called()
+
+    def test_terminal_check_uses_controlling_pty_when_launcher_forwards_stdin(self):
+        # A separate, unprivileged session with a disposable controlling PTY.
+        # The child launcher gives the script a pipe for fd 0 and a PTY for fd 2.
+        probe = """
+import os, subprocess, sys, termios
+master, slave = os.openpty()
+out = os.dup(1)
+os.login_tty(slave)
+before = termios.tcgetattr(0)
+for source, expected in ((None, 0), (subprocess.PIPE, 0), (subprocess.DEVNULL, 1)):
+    result = subprocess.run([sys.argv[1], 'check-terminal'], stdin=source, stdout=out)
+    assert result.returncode == expected and termios.tcgetattr(0) == before
+"""
+        result = subprocess.run([sys.executable, "-IB", "-c", probe, INFRA/"setup-storage.sh"],
+                                capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.count(b"PASS"), 2)
+
+    def test_terminal_check_rejects_a_tty_without_control_and_all_extra_options(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        before = termios.tcgetattr(slave)
+        # A shell can acquire the free PTY during startup. Start Python directly
+        # so the new session still has no controlling terminal at the check.
+        result = subprocess.run([sys.executable, "-IB", INFRA/"volume.py", "check-terminal"], stdin=slave,
+                                start_new_session=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"Terminalul de control", result.stderr)
+        self.assertEqual(termios.tcgetattr(slave), before)
+        for flag in ("--apply", "--dry-run", "--dev"):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as failure:
+                v.main(["check-terminal", flag])
+            self.assertEqual(failure.exception.code, 2)
+
     def test_prompt_restores_terminal_on_success_and_rejects_background_process(self):
         master, slave = os.openpty()
         self.addCleanup(os.close, master)

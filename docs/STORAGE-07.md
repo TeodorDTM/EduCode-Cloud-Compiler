@@ -66,12 +66,33 @@ La deschiderea volumului, așteaptă cererea de parolă a utilitarului cryptsetu
 | mapper_node, mount_identity | Verifică dispozitivul `/dev/mapper/educode-data` și montarea exactă `/srv/educode`. După reboot, dacă ambele lipsesc, urmează redeschiderea volumului existent. Pentru [proba modificărilor externe](RESULTS-1011.md#reluarea-probei-externe-după-reboot) lasă webul oprit |
 | setup_context, setup_lock | Verifică ruta de operare, identitatea operatorului și eventualele operații administrative concurente. Nu elimina blocarea |
 | volume_record, mountpoint, backing_device | Verifică instalarea 07, proprietarii, registrul existent, montările și suportul dedicat. Nu recrea volumul și nu suprascrie registrul |
-| luks_terminal | Deschide o fereastră nouă de terminal local. Rulează comanda în prim-plan, fără redirecționări. Verifică dacă terminalul permite ascunderea caracterelor |
+| luks_terminal | La refuz înainte de prompt, verifică terminalul și modul de lansare conform pașilor de mai jos. Nu presupune că parola a fost verificată |
 | luks_open_cancelled | Deschiderea a fost întreruptă. Rezultatul autentificării este necunoscut. Dacă profilul 07 este încă activ și serviciile au rămas oprite, rulează `sudo ./infra/setup-storage.sh open --apply && sudo ./infra/setup-storage.sh health` din rădăcina proiectului |
 | luks_open, luks_open_exit, luks_open_timeout | Confirmă local identitatea suportului și diagnosticul cryptsetup. Codul singur nu identifică o parolă greșită |
 | xfs_identity, xfs_mount, xfs_quotas, layout | Verifică identitatea XFS, montarea, prjquota și directoarele private. Păstrează serviciile oprite până la confirmarea completă |
 
 La actualizarea din 03/07 către 10–11 urmează [reluarea cu serviciile oprite](RESULTS-1011.md#reluarea-pe-instalarea-existentă-03-și-07) înainte de repornirea Docker.
+
+### Verificarea terminalului înainte de deblocare
+
+Într-o fereastră Konsole locală, fără înregistrare, rulează din rădăcina proiectului comenzile separat. `check-terminal` verifică prim-planul, dezactivează temporar afișarea caracterelor și verifică restabilirea setărilor. Nu citește parola, nu accesează volumul și nu pornește servicii. Autentificarea sudo poate cere parola contului local.
+
+```bash
+./infra/setup-storage.sh check-terminal
+sudo ./infra/setup-storage.sh check-terminal
+```
+
+Dacă prima probă eșuează, deschide un terminal local nou și verifică mesajul. Dacă doar a doua eșuează, verifică lansarea în prim-plan. Pe instalările Ubuntu cu ambele [implementări sudo](https://ubuntu.com/os/docs/latest/reference/system-utilities/sudo-rs/), operatorul autorizat poate compara în aceeași fereastră cu `/usr/bin/sudo.ws ./infra/setup-storage.sh check-terminal`. Comanda folosește politica locală de acces. Nu modifica furnizorul implicit. Dacă lansatorul transmite intrarea printr-o conductă și stderr este terminal, scriptul conectează intrarea la /dev/tty pentru probă și open --apply. Verificarea de prim-plan și controlul afișării rămân obligatorii.
+
+Continuă cu același lansator care a afișat PASS, numai dacă profilul 07 este pregătit și serviciile au rămas oprite. Exemplu pentru sudo.ws pe gazda de laborator
+
+```bash
+/usr/bin/sudo.ws ./infra/setup-storage.sh check-terminal &&
+/usr/bin/sudo.ws ./infra/setup-storage.sh open --apply &&
+/usr/bin/sudo.ws ./infra/setup-storage.sh health
+```
+
+PASS confirmă numai terminalul. Pentru volum verifică și succesul comenzii health, encrypted true și mapping active. La refuz transmite doar mesajul fix și codul stage, fără istoricul terminalului.
 
 ### Pornirea obișnuită pe Kubuntu
 

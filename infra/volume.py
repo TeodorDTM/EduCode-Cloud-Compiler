@@ -134,30 +134,46 @@ def create(kind, size):
         os.fsync(out.fileno())
 
 
+class TerminalFailure(s.Failure):
+    def __init__(self, hint):
+        super().__init__("luks_terminal")
+        self.hint = hint
+
+
 @contextmanager
-def private_prompt():
+def private_prompt(*, probe=False):
     # cryptsetup alone reads the passphrase. Disable echo before it can
     # display its prompt and discard typeahead on both transitions.
     try:
         fd = sys.stdin.fileno()
-        require(os.isatty(fd) and os.tcgetpgrp(fd) == os.getpgrp())
+        if not os.isatty(fd):
+            raise TerminalFailure("Intrarea nu este un terminal interactiv.")
+        if os.tcgetpgrp(fd) != os.getpgrp():
+            raise TerminalFailure("Comanda trebuie să ruleze în prim-plan.")
         original = termios.tcgetattr(fd)
+    except TerminalFailure:
+        raise
     except (OSError, ValueError, termios.error):
-        raise s.Failure("luks_terminal") from None
+        raise TerminalFailure("Terminalul de control nu este disponibil.") from None
     hidden = original.copy()
     hidden[3] &= ~(termios.ECHO | termios.ECHONL)
+    mode = termios.TCSANOW if probe else termios.TCSAFLUSH
     try:
         try:
-            termios.tcsetattr(fd, termios.TCSAFLUSH, hidden)
+            termios.tcsetattr(fd, mode, hidden)
             if termios.tcgetattr(fd)[3] & (termios.ECHO | termios.ECHONL):
-                raise s.Failure("luks_terminal")
-            print("Așteaptă promptul LUKS. Tastează parola local și apasă Enter. Caracterele rămân ascunse.",
-                  file=sys.stderr, flush=True)
+                raise TerminalFailure("Terminalul nu a dezactivat afișarea caracterelor.")
+            if not probe:
+                print("Așteaptă promptul LUKS. Tastează parola local și apasă Enter. Caracterele rămân ascunse.",
+                      file=sys.stderr, flush=True)
             yield
         finally:
-            termios.tcsetattr(fd, termios.TCSAFLUSH, original)
+            termios.tcsetattr(fd, mode, original)
+            mask = termios.ECHO | termios.ECHONL
+            if (termios.tcgetattr(fd)[3] & mask) != (original[3] & mask):
+                raise TerminalFailure("Restabilirea terminalului a eșuat. Deschide o fereastră nouă.")
     except termios.error:
-        raise s.Failure("luks_terminal") from None
+        raise TerminalFailure("Nu s-a putut configura terminalul. Deschide o fereastră nouă.") from None
 
 
 def unlock(raw, record):
@@ -330,7 +346,7 @@ def health():
 
 def main(argv):
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument("action", choices=("create","open","close","grow","check","health","migrate"),
+    parser.add_argument("action", choices=("create","open","close","grow","check","health","migrate","check-terminal"),
                         nargs="?", default="create")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dev", action="store_true")
@@ -341,6 +357,16 @@ def main(argv):
     flags.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     action = args.action
+    if action == "check-terminal":
+        if argv != ["check-terminal"]:
+            parser.error("check-terminal se rulează fără alte opțiuni.")
+        try:
+            with private_prompt(probe=True):
+                pass
+        except TerminalFailure as error:
+            sys.exit("luks_terminal · " + error.hint)
+        print("PASS · terminal interactiv, afișarea caracterelor poate fi oprită și restabilită.")
+        return
     if ((action != "create" and (args.new_lv or args.dev)) or (action == "grow" and args.size_gib is None)
             or (args.size_gib is not None and (not 2 <= args.size_gib <= 65536 or action not in ("grow","create")))):
         parser.error("Dimensiune sau mod incompatibil.")
@@ -368,8 +394,8 @@ def main(argv):
         if isinstance(error, s.Failure) and str(error) == "luks_open_cancelled":
             print("Deschidere întreruptă. Lasă serviciile oprite și reia open când ești pregătit.", file=sys.stderr)
             sys.exit(130)
-        if isinstance(error, s.Failure) and str(error) == "luks_terminal":
-            sys.exit("Folosește un terminal local interactiv, fără redirecționări. Verifică docs/STORAGE-07.md.")
+        if isinstance(error, TerminalFailure):
+            sys.exit(error.hint + " Verifică docs/STORAGE-07.md.")
         if isinstance(error, s.Failure) and str(error) == "swap_active":
             sys.exit("Swap activ. Verifică memoria cu free -h și urmează pornirea din docs/STORAGE-07.md.")
         if isinstance(error, s.Failure) and str(error) == "core_pattern":

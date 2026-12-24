@@ -10,7 +10,7 @@ Bază main la `4e6c405`, ramură `codex/reconnect-1415`. [Plan](PLAN.md) · [Pro
 | Web | backend/server.js și backend/services/{containerRuntime,dockerService,interactive,terminalSessions}.js |
 | Interfață | frontend/{workspace,terminal}.html, frontend/css/live.css și frontend/js/{live,script_terminal,script_workspace,workspace-tabs,workspace-terminals}.js |
 | Probe locale | tests/{interactive-fixture.cjs,interactive.test.js,reconnect.loopback.test.js}, frontend/qa/{live.test.cjs,live-serve.cjs,live-browser.js}, tools/run_tests.py |
-| Probe pe gazdă | infra/verify/{reconnect.sh,reconnect.py,reconnect.js,publication.py,test_reconnect_lab.py}, infra/volume.py și infra/verify/test_volume.py |
+| Probe pe gazdă | infra/verify/{reconnect.sh,reconnect.py,reconnect.js,publication.py,test_reconnect_lab.py}, infra/setup-storage.sh, infra/volume.py și infra/verify/test_volume.py |
 | Documentație | docs/{PLAN,LIVE-1415,THREAT-1415,RESULTS-1415,LIMITS-0809,MANAGER-03,THREAT-0809,RESULTS-1011,STORAGE-07}.md |
 
 Lista exactă se obține cu `git diff --name-only 4e6c405 HEAD`. Fără dependențe, migrări sau schimbări de imagine. Extensia nativă se reconstruiește pentru versiunea Node instalată pe gazdă.
@@ -22,9 +22,9 @@ Node 22.22.1, Linux. Testele folosesc exclusiv date sintetice, fluxuri simulate,
 | Comandă | Rezultat local |
 |---|---|
 | `npm run build:manager` | Compilare reușită |
-| `npm test` | 633/633. Infra 56, storage 124, sandbox-host 58, sandbox-node 126, manager 176, build-tabs 4, app 47, frontend 33, tooling 9 |
+| `npm test` | 636/636. Infra 56, storage 127, sandbox-host 58, sandbox-node 126, manager 176, build-tabs 4, app 47, frontend 33, tooling 9 |
 | `npm run test:frontend` | 33/33, incluse în offline |
-| `npm run test:loopback` | 56/56. Total distinct 689 față de 658 inițiale |
+| `npm run test:loopback` | 56/56. Total distinct 692 față de 658 inițiale |
 | `bash -n infra/verify/reconnect.sh`, `shellcheck -x infra/verify/reconnect.sh`, `./infra/verify/reconnect.sh --dry-run` | Reușite. Modul implicit este simulare |
 | Chrome headless, interfață locală | Run, cădere, reconectare, Stop, nerepetarea ieșirii, expirare, terminal nou în proiect, tastatură și reload cu același ID au trecut. Monaco, xterm și socketurile sunt simulate |
 
@@ -66,6 +66,7 @@ findmnt --mountpoint /srv/educode -o TARGET,FSTYPE
 | Simulare inițială raportată de operator | result: passed |
 | Prima verificare a instalării la --apply, înainte de crearea resurselor | result: failed · cod instalat diferit |
 | Reluarea instalării, înainte de actualizarea codului | Deschidere LUKS întreruptă la prompt. [Reluare din open](STORAGE-07.md#diagnostic-la-deschidere). Fără confirmare health |
+| Încercarea următoare de redeschidere | result: failed · luks_terminal înainte de cryptsetup. [Verificarea terminalului](STORAGE-07.md#verificarea-terminalului-înainte-de-deblocare) rămâne de confirmat pe Kubuntu |
 | Client întrerupt 2 s, recuperare și Stop | result: not run |
 | Client întrerupt 18,5 s, DISCONNECTED și eliminare | result: not run |
 | Restart proces web dedicat în timpul unui Run și al unei sesiuni PTY | result: not run |
