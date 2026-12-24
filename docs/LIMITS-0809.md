@@ -88,3 +88,17 @@ Health folosește exclusiv cererea exactă `{"op":"health"}` cu SO_PEERCRED. Com
 | Jurnal | Maximum 256 manifeste private a câte 32 KiB distincte de cele 64 de intenții 10. Transfer 60 min de la inițiere, până la patru confirmări recente per elev, 15 min. Startup și la 10 s câte un transfer expirat sau start întrerupt și o intenție. Termen de anulare 20 s pentru fiecare curățare. Accesul expiră și dacă mediul oprit amână ștergerea |
 | Browser și tichete | sessionStorage, maximum două ID-uri cu termen sub cheia synq_upload_v1_ urmată de ID-ul contului, citire JSON limitată la 512 unități. Cel mult 100 de fișiere selectate în Explorer. Ticket GET de 256 biți, 30 min, 16 per elev și 1024 per web, verificat la acces și curățat la un minut |
 | Citire | Pentru descărcări ieșirea brută este plafonul planului plus 1024 octeți pentru antet. Blocuri de 64 KiB, cadre Docker cel mult 1 MiB. Un singur Range. Eșantion cel mult 4096 octeți, text sau 12.287 caractere hex cu spații. Peste 5 MiB sample returnează exclusiv metadate |
+
+## Reconectare 14 și 15
+
+[Contractul nou](LIVE-1415.md) înlocuiește anularea imediată la închiderea conexiunii Workspace și descrierea registrului web 03 pentru paginile actualizate. Plafoanele 08, coada echitabilă, Stop și eliminarea workerilor rămân active. În limits.js operatorul poate reduce grace la run și concurrent, idle, ms la terminal prin overrides pe free, plus și pro. Aceleași valori inițiale pentru toate planurile, supuse aprobării.
+
+| Resursă | Plafon |
+|---|---|
+| Run | Grație propusă 15.000 ms. Rezultat și coadă de ieșire 120 s după finalizare. Durata Run rămâne 30/45/60 s, inactivitatea 25 s |
+| Terminal | 4 active per cont inclusiv detașate, 32 global. 30 min fără intrare sau ieșire, maximum 12 h. Avertizare în ultimul minut. După 120 s rămâne motivul încă cel mult 12 h, eliminabil mai devreme la presiune |
+| Registru manager | 256 intrări global. Maximum 64 Run și 16 terminale per cont inclusiv rezultate, câte 4 rezervări neconsumate per tip timp de 30 s. 30 begin și follow combinate/minut/cont, 4096 ferestre. Sloturile 08 se aplică atât abonamentelor cât și fazelor interne |
+| Istoric | 128 KiB UTF-8 și 1.024 fragmente per ID, maximum 8 MiB Run și 2 MiB terminale per cont, 32 MiB global înainte de costul obiectelor JS. Feliere la 8192 octeți înainte de decodificare. Cititor lent detașat la depășirea bugetului de transport |
+| Control | after între 0 și 30 milioane. JSON control cel mult 400.000 caractere pe linie, stdin cel mult 65.536 unități UTF-16 per mesaj. UI păstrează cel mult 256 fragmente și 131.072 unități neconfirmate, un singur mesaj în zbor, 4 s până la reverificare. PTY 2–500 coloane, 1–250 rânduri |
+| Web | 60 rezervări/minut, 30 starturi Run/minut, 60 shell/minut și 60 reluări/minut pe cont, în limitele globale Socket.IO existente. Peste 64 pachete în așteptare se închide transportul. Numai ID-ul Run și termenul, cel mult 10 min la restaurare. Fără ieșire Run în storage |
+| Terminal în browser | xterm 5.000 linii. Pagina Terminal serializează până la 600 linii în sessionStorage per filă, cu ID-ul shell-ului, cursorul procesat și termen verificat la restaurare de 12 h. Workspace reține proiectul și ID-ul, fără copie de ecran. Fără storage, reconectarea rămâne disponibilă pe pagina vie |

@@ -329,7 +329,7 @@ cmp package-lock.json /opt/educode/package-lock.json &&
 cmp infra/educode.env /opt/educode/infra/educode.env &&
 cmp infra/plans.conf /opt/educode/infra/plans.conf &&
 cmp infra/egress.py /opt/educode/infra/egress.py &&
-git -c tar.umask=0022 archive HEAD backend shared manager frontend infra/{student,storage,sandbox_host}.py infra/verify/{manager_flow,operations,publication,transfers}.js |
+git -c tar.umask=0022 archive HEAD backend shared manager frontend infra/{student,storage,sandbox_host}.py infra/verify/{manager_flow,operations,publication,transfers,reconnect}.js |
   sudo tar -x --no-same-owner --no-overwrite-dir -C /opt/educode &&
 sudo install -o root -g root -m 0755 manager/build/peer.node /opt/educode/manager/build/peer.node &&
 sudo install -o root -g root -m 0644 infra/educode-{manager,web}.service /etc/systemd/system/ &&

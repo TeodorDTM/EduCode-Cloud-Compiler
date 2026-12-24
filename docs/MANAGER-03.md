@@ -1,5 +1,7 @@
 # Managerul mediilor · sarcina 03
 
+**Actualizare 14–15.** Pentru paginile actuale, [protocolul de reatașare](LIVE-1415.md) și [revizia de securitate](THREAT-1415.md) înlocuiesc descrierea istorică a registrului web, Stop pe același socket și anularea imediată la deconectare.
+
 **Actualizare 10–11.** Instalează împreună [protocolul de publicare](FILES-1011.md), interfețele, clientul și [directorul de recuperare](RESULTS-1011.md). Pause, unpause și reap sunt interne managerului. Nicio rută web nu acceptă aceste comenzi.
 
 **Actualizare 08–09.** Referința de mai jos descrie protocolul inițial. [Limitele, workerii, stdin Run și cadrele de stare](LIMITS-0809.md) înlocuiesc valorile istorice. Actualizează managerul, verificatorul și clientul împreună.
