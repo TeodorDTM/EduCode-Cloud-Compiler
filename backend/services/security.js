@@ -115,7 +115,8 @@ function createSecurity(db,env=process.env){
    else{await run('DELETE FROM sessions WHERE id=?',[user.sessionId]);events.emit('session-revoke',user.sessionId);}
    await audit(everywhere?'logout_all':'logout',user.userId);
   }
-  if(user || !req.headers['x-educode-view'])clear(res);
+  const raw=cookie(req),tag=req.headers['x-educode-view'];
+  if(user || !tag || !raw || tag===view(digest(raw)))clear(res);
  }
  async function limit(key,max,windowMs){
   await ready;const now=Date.now();key=digest(key);

@@ -8,6 +8,15 @@ test('profile settings and account deletion persist correctly and recover from f
  let cookie;
  const call=(path,method='GET',body)=>fetch(base+path,{method,headers:{Origin:base,'X-EduCode-Request':'1','Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const login=async()=>{const res=await call('/api/login','POST',{email:'security@example.test',parola:'Local-test-passphrase-2026!'});assert.equal(res.status,200);cookie=res.headers.get('set-cookie').split(';')[0];};
+ await t.test('deletion attempt budget is isolated by authenticated account',async()=>{
+  const response=await call('/api/login','POST',{email:'other@example.test',parola:'Local-test-passphrase-2026!'});
+  cookie=response.headers.get('set-cookie').split(';')[0];
+  for(let n=0;n<5;n++)assert.equal((await call('/api/account','DELETE',{})).status,400);
+  const limit=await call('/api/account','DELETE',{});
+  assert.equal(limit.status,429);
+  assert.ok(+limit.headers.get('retry-after')>0);
+  assert.ok(await f.security.active(2));
+ });
  await login();
  await t.test('revocation cancels the scoped save after JSON parsing and before dispatch',async()=>{
   let authorized,aborted,active;

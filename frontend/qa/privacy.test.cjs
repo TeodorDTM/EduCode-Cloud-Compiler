@@ -10,7 +10,7 @@ function memory(){
         setItem:(k,v)=>items.set(k,v),getItem:k=>items.get(k)??null,
         clear:()=>items.clear(),removeItem:k=>items.delete(k)};
 }
-function fixture(idle=900000){
+function fixture(idle=900000,prepare=()=>{}){
     const handlers={},deleted=[],redirects=[];
     const on=(key,fn)=>{(handlers[key]??=[]).push(fn);};
     const context={__EDUCODE_USER__:{userId:1,name:'First',view:'a',idleAt:Date.now()+idle,expires:Date.now()+3600000},
@@ -25,6 +25,7 @@ function fixture(idle=900000){
     context.window=context;
     context.sessionStorage.setItem('educode_workspace_v1_2','old');
     context.localStorage.setItem('educode_session','old');
+    prepare(context);
     vm.runInNewContext(source,context);
     return {context,deleted,redirects,emit:(name,event)=>Promise.all(handlers[name].map(fn=>fn(event)))};
 }
@@ -136,4 +137,13 @@ test('a device snapshot needs consent, round trips only dirty tabs and expires w
     await context.setupPrivateDrafts(ws);
     assert.equal(localStorage.length+ws.storage.length,0);
     assert.equal(requests,2);
+});
+test('a failed storage wipe never rebinds another session’s data to the new owner',()=>{
+    const {context:c}=fixture(900000,c=>{
+        c.sessionStorage.setItem('synq-view','previous');
+        c.sessionStorage.clear=c.sessionStorage.removeItem=()=>{throw Error('denied');};
+    });
+    assert.equal(c.sessionStorage.getItem('synq-view'),'previous');
+    assert.equal(c.EduPrivacy.storage.getItem('educode_workspace_v1_2'),null);
+    assert.throws(()=>c.EduPrivacy.storage.setItem('late','output'));
 });

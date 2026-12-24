@@ -56,6 +56,20 @@ test('persistent deletion queue',async t=>{
         assert.ok(await s.active(id));
         assert.equal(await s.active(id,'temp'),false);
     });
+    await t.test('a lost recovery reply replays release without reviving any session',async()=>{
+        await request();
+        await fresh().tick();
+        await fresh().restore(id);
+        const interrupted=worker(s,{...options,after:stage=>{if(stage==='restoring')throw Error();}});
+        await interrupted.tick();
+        assert.equal((await fresh().status(id)).state,'restoring');
+        assert.equal(await s.active(id),false);
+        now+=16000;
+        await fresh().tick();
+        assert.deepEqual(effects,['holdAccount','releaseAccount','releaseAccount']);
+        assert.ok(await s.active(id));
+        assert.equal(await s.active(id,'temp'),false);
+    });
     await t.test('stuck jobs are bounded and retryable; deadline never moves',async()=>{
         await request();
         const w=worker(s,{...options,manager:async()=>false});

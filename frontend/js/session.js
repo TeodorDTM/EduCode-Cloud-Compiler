@@ -13,14 +13,22 @@ const EduPrivacy=window.EduPrivacy=(()=>{
         try{store.clear();}
         catch{for(let i=store.length-1;i>=0;i--)attempt(()=>store.removeItem(store.key(i)));}
     }
+    const bound=()=>!view || attempt(()=>sessionStorage.getItem('synq-view'))===view;
     const storage={
-        getItem:key=>closed?null:attempt(()=>sessionStorage.getItem(key))??null,
-        setItem(key,value){if(!closed)sessionStorage.setItem(key,value);},
-        removeItem(key){if(!closed)attempt(()=>sessionStorage.removeItem(key));}
+        getItem:key=>closed||!bound()?null:attempt(()=>sessionStorage.getItem(key))??null,
+        setItem(key,value){
+            if(closed)return;
+            if(!bound())throw Error('Stocarea filei este indisponibilă.');
+            sessionStorage.setItem(key,value);
+        },
+        removeItem(key){if(!closed && bound())attempt(()=>sessionStorage.removeItem(key));}
     };
-    if(view){
-        if(storage.getItem('synq-view')!==view)attempt(()=>empty(sessionStorage));
-        attempt(()=>storage.setItem('synq-view',view));
+    if(view && !bound()){
+        // Never relabel storage that still contains another session's data.
+        attempt(()=>{
+            empty(sessionStorage);
+            if(!sessionStorage.length)sessionStorage.setItem('synq-view',view);
+        });
     }
     if(!view && location.pathname==='/auth'){
         const back=storage.getItem('educode_return_to_profile');
