@@ -61,6 +61,8 @@ findmnt --mountpoint /srv/educode -o TARGET,FSTYPE
 
 ## Fișă Kubuntu
 
+**24 decembrie 2026 · probele automate 03 și 14–15 au trecut.** Operatorul a raportat toate cele șapte confirmări ale scriptului de reconectare, inclusiv curățarea, și a transmis starea managerului înainte și după probă. Codul instalat corespunde reviziei `d9e5a4f`. Până la `1cb3160` s-a schimbat doar acest raport. Transcriptul nu include ora exactă a probei finale, versiunile runtime, RSS sau timpii măsurați.
+
 | Probă | Stare |
 |---|---|
 | Simulare inițială raportată de operator | result: passed |
@@ -73,15 +75,23 @@ findmnt --mountpoint /srv/educode -o TARGET,FSTYPE
 | Verificarea stocării, 24 decembrie 2026 la 13:15:55 UTC | result: passed · health a confirmat encrypted true, mapping active și aes-xts-plain64. Acoperirea ultimei copii rămâne necunoscută (backup_status unknown) |
 | Repetarea verificării instalării după redeschidere, înainte de actualizare | result: failed · operatorul a raportat din nou cod diferit. Comparația locală a confirmat 11 fișiere absente și 32 diferite |
 | [Actualizarea de la pasul 4](RESULTS-1011.md#reluarea-pe-instalarea-existentă-03-și-07) pe Kubuntu | result: passed · operatorul a confirmat compilarea extensiei, verificările publication și reconnect cu --check-install și controlul instalat al stocării. Comparația separată a confirmat conținut identic pentru toate cele 58 de fișiere verificate |
-| Repornirea serviciilor, manager-access, manager-flow și health după actualizare | result: not run |
-| Client întrerupt 2 s, recuperare și Stop | result: not run |
-| Client întrerupt 18,5 s, DISCONNECTED și eliminare | result: not run |
-| Restart proces web dedicat în timpul unui Run și al unei sesiuni PTY | result: not run |
-| Restart manager, RUN și PTY întrerupte, verificarea generației și a workerilor | result: not run |
-| 32 solicitări de reatașare și limitare | result: not run |
-| Curățarea proceselor și a reperelor după fiecare caz | result: not run |
+| Repornirea serviciilor, manager-access, manager-flow și health după actualizare | result: passed · egress activ, identități verificate, LUKS și runsc confirmate. Workspace, terminal, Run Python și ștergerea resurselor au trecut |
+| Client întrerupt 2 s, recuperare și Stop | result: passed · PASS inside. Recuperarea a început la următorul număr și Stop a încheiat Run cu motivul STOP |
+| Client întrerupt 18,5 s, DISCONNECTED și eliminare | result: passed · PASS outside. După grația de 15 s, reluarea a primit starea finală cu motivul DISCONNECTED |
+| Restart proces web dedicat în timpul unui Run și al unei sesiuni PTY | result: passed · PASS web. Procesul web înlocuit a reluat fluxurile de la cursor. Același shell a păstrat directorul și variabila de test |
+| Restart manager, întreruperea Run și PTY, verificarea generației și a workerilor | result: passed · PASS manager. Ambele ID-uri au primit MANAGER_RESTART. Generația personală s-a schimbat și managerul a eliminat un worker Run |
+| 32 solicitări de reatașare și limitare | result: passed · PASS storm. Au existat atât acceptări, cât și refuzuri. Contorul final RATE_LIMIT a fost 5 |
+| Control după fiecare caz și eliminarea contului sintetic la final | result: passed · PASS curățare și PASS 14+15. Fără workeri etichetați sau repere restante. Scriptul a confirmat și dispariția containerului, a rețelei și a directorului contului de test |
+| Inspecție independentă a proceselor Sentry și a cgroup-urilor vechi, măsurarea RSS și a latențelor | result: not run |
 | Aplicație completă prin HTTPS, două file, accesibilitate, performanță și oprirea unității web instalate | result: not run |
 | Repetare după reboot și pe Ubuntu Server | result: not run |
+
+### Interpretarea rezultatelor
+
+- Înainte și după probă, toate grupurile de operații aveau zero elemente active și zero în coadă. La final, `runs.active`, `runs.orphaned`, `sessions.active`, `sessions.detached`, `pendingUploads` și `pendingPublications` erau zero. `cleanupBlocked` și `shellCleanupBlocked` erau false. [Contorul reaped](../manager/workers.js) numără workerii deja eliminați. Restartul resetează contoarele, deci valoarea finală zero pentru expirări nu contrazice proba outside anterioară.
+- Înainte de restart, `UNKNOWN_OPERATION=1` și `BAD_PEER=2` corespund refuzurilor cerute de [proba 03](DEPLOY-03.md#probe-manuale-pe-kubuntu). Crearea în Workspace a folosit [publicarea exclusivă prin linkat](RESULTS-1011.md#fluxul-03-confirmat-pe-kubuntu) după EINVAL la renameat2.
+- Ambele verificări egress au raportat un bridge înainte de crearea contului sintetic respectiv. [Contorul filtrului](../infra/egress.py) include și [rețele istorice protejate](DEPLOY-07.md#transferul-filtrului). Numărul nu identifică rețeaua și nu justifică ștergerea ei.
+- Unitatea educode-web.service a fost oprită pentru probă. PASS web acoperă înlocuirea procesului de test Socket.IO pe loopback. Restartul serviciului web instalat în timpul unei sesiuni HTTPS rămâne separat la pasul 6.
 
 ## Pași în ordine pe Kubuntu
 
@@ -113,5 +123,33 @@ PASS 14+15
 
 Proba cere continuitatea numerelor emise de program, directorul /tmp și variabila de shell după restart web, MANAGER_RESTART după restart manager, refuz RATE_LIMIT în seria finală. După fiecare traseu cere zero workeri etichetați și jurnal gol. La cazurile PTY verifică schimbarea generației personale care conținea și un proces de fundal. Verifică separat dispariția proceselor Sentry și cgroup vechi pe gazdă conform [08–09](RESULTS-0809.md). Dacă apare un refuz ori curățarea nu se confirmă, lasă webul oprit. Verifică numai resursele ID-ului sintetic afișat și jurnalul operatorului, fără a șterge repere sau resurse după prefix. Nu repeta proba pe un inventar neclar.
 
-6. După curățare, într-o instalare HTTPS dedicată cu sesiune web exclusiv sintetică, verifică separat unitatea instalată. Pornește webul. Deschide două file Workspace. În prima pornește un program cu ieșire numerotată și stdin și setează în terminal un director și o variabilă fără date personale. Comută doar clientul offline și online din DevTools. Verifică poziția, lipsa duplicatelor, Ctrl+C și resize. Preia și oprește din a doua filă. Repetă cu `sudo systemctl restart educode-web.service` în fereastra de grație. Verifică motivele la inactivitate, limita de ieșire, reconectarea după terminare, expirarea întregii generații și „Terminal nou” prin Tab și Enter. Verifică și pe PC slab cu cititor de ecran. Elimină contul sintetic prin fluxul aplicației și confirmă inventarul gol.
+6. După curățare, urmează [proba HTTPS](#probă-https-cu-serviciul-instalat) într-o instalare dedicată cu sesiune web exclusiv sintetică.
 7. Notează separat revizia, ora UTC, versiunile, planul, durata de reconectare, RSS maxim, timpul de oprire, starea fiecărei probe și curățarea. Fără conținut, cookie-uri, chei sau ID-uri de reatașare. Repetă după reboot și pe Ubuntu Server. Pilotul depinde și de blocajele P0 din PLAN.
+
+### Probă HTTPS cu serviciul instalat
+
+Înainte de pornire confirmă [originea HTTPS, certificatul și proxy-ul WebSocket](RESULTS-1011.md#accesul-din-browser-pe-instalarea-de-laborator). Folosește un cont de test al aplicației. Scriptul a eliminat deja contul temporar folosit pentru proba automată. Pe gazda de laborator, în Konsole, rulează
+
+```bash
+sudo.ws systemctl start educode-web.service &&
+sudo.ws systemctl is-active educode-web.service &&
+sudo.ws -u educode-web /usr/bin/node /opt/educode/manager/health.js
+```
+
+În terminalul din Workspace rulează `cd /tmp && proba=reluare`. În același proiect salvează un fișier Python nou cu următorul conținut.
+
+```python
+import time
+
+print("START", flush=True)
+for i in range(1, 16):
+    print(i, flush=True)
+    time.sleep(1)
+print("Scrie gata și apasă Enter", flush=True)
+print("Primit", input(), flush=True)
+```
+
+1. Pornește Run o singură dată. După 3, comută doar fila în modul offline din DevTools pentru două secunde și revino online. Confirmă că interfața a detectat întreruperea. Dacă socketul a rămas conectat, marchează proba neconcludentă. Așteaptă mesajul, apoi scrie repede `gata` în Output. Cere START o singură dată, numerele 1–15 fără lipsuri sau duplicate, un singur răspuns `Primit gata`, cod 0 și butonul Run disponibil.
+2. Repetă cu o rulare nouă, fără modul offline. După 3, în Konsole pe gazdă rulează `sudo.ws systemctl restart educode-web.service`. Măsoară durata întreruperii. Dacă revenirea are loc în cele 15 s de grație, cere aceeași continuitate. În terminalul Workspace verifică `pwd && echo "$proba"` după fiecare incident. Așteaptă /tmp și reluare fără a seta din nou variabila.
+3. Pornește alt Run și deschide Workspace în a doua filă a aceluiași cont. Verifică preluarea controlului, notificarea primei file și Stop. Separat, verifică poziția în coadă, Ctrl+C, redimensionarea, revenirea după terminare, limita de ieșire, avertizarea la inactivitate, motivul expirării și activarea „Terminal nou” în același proiect prin Tab și Enter. Verifică efectul asupra celorlalte shell-uri ale aceluiași elev și testează pe PC slab cu cititor de ecran.
+4. Elimină contul sintetic prin fluxul aplicației și confirmă din nou inventarul gol și starea managerului. Păstrează serviciul web oprit în afara sesiunii de laborator.
