@@ -127,7 +127,7 @@ function createWorkers(docker,audit) {
         }
     }
 
-    let blocked=false;
+    let blocked=false,reapedRuns=0;
     async function sweep() {
         const list=await timed(3000,({abortSignal})=>docker.listWorkers(abortSignal));
         check(Array.isArray(list) && list.length<=128);
@@ -143,6 +143,7 @@ function createWorkers(docker,audit) {
                 labels['educode.parent']!==Id && info.HostConfig.Runtime==='runsc');
             if (owned.has(token)) continue;
             await dispose(target);
+            if(labels['educode.kind']==='run')reapedRuns++;
             audit({event:'worker_reaped',student:labels['educode.student'],operation:labels['educode.kind']==='run'?'run':'worker',
                 timestamp:new Date().toISOString(),id:token,reason:'MANAGER_RESTART',result:'killed'});
         }
@@ -216,6 +217,6 @@ function createWorkers(docker,audit) {
         active.set(id,p.student);
         return {id,target,verify,close,revalidate,alive};
     }
-    return {allocate,reap,freeze,get blocked(){return blocked;}};
+    return {allocate,reap,freeze,get reapedRuns(){return reapedRuns;},get blocked(){return blocked;}};
 }
 module.exports={profile,validateWorker,createWorkers};

@@ -31,6 +31,9 @@ function bindSocket(socket,security) {
         if(!data || !validVersion(data.id) || !kindOK(data.kind) || !turnOK(data.turn) ||
             data.turn<=last || typeof data.begin!=='boolean')return;
         const {kind,id,turn,begin,after,path,lang}=data;
+        if(!Number.isSafeInteger(after)||after<0||after>30000000 ||
+            ((kind==='terminal'||begin) && (typeof path!=='string'||path.length>4096)) ||
+            (kind==='run' && begin && !['python','cpp','c'].includes(lang)))return;
         last=turn;
         detach();
         const viewer=current={id,turn,kind,controller:new AbortController()};

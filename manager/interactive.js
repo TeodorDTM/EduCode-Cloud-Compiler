@@ -53,6 +53,13 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
     }
     function reserve({student,kind}) {
         const mine=owned(student).filter(e=>e.kind===kind);
+        if(mine.length>=16 && kind==='terminal' && mine.some(e=>e.done && !e.tail)){
+            evict(mine.splice(mine.findIndex(e=>e.done && !e.tail),1)[0]);
+        }
+        if(entries.size>=256){
+            const stale=[...entries.values()].find(e=>e.done&&!e.tail);
+            if(stale)evict(stale);
+        }
         check(entries.size<256 && mine.length< (kind==='run'?64:16) &&
             mine.filter(e=>!e.started).length<4,'BUSY');
         const id=boot+random(),e={id,student,kind,input:0,revision:0};
@@ -110,7 +117,7 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
                 for(const other of owned(student))if(terminal(other) && other.started && !other.ending)
                     cancel(other,'SANDBOX_RESTART');
                 const stopped=await runtime.reapShell(row);
-                if(journal)await journal.clearShell(row);
+                if(journal && journal.shells.get(student)===row)await journal.clearShell(row);
                 log({student,kind:'terminal'},'session_reaped',startup?'MANAGER_RESTART':'EXIT');
                 if(stopped)await runtime.open(student,row.binding,AbortSignal.timeout(22000));
             } finally {leave();}
@@ -144,8 +151,10 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
                         check(tag===OUT && report.length+chunk.length<=65536,'DESTINATION');
                         report+=chunk;
                     } else {
-                        for(let i=0;i<chunk.length;i+=8192)e.tail.push(tag,chunk.subarray(i,i+8192));
-                        e.link?.pump();
+                        for(let i=0;i<chunk.length;i+=8192){
+                            e.tail.push(tag,chunk.subarray(i,i+8192));
+                            e.link?.pump();
+                        }
                     }
                 }
             });
@@ -193,7 +202,14 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
             ['SANDBOX_RESTART','MANAGER_UNAVAILABLE'].includes(reason)?'interrupted':'killed';
         status(e,state,{exitCode,reason:reason||(exitCode?'NONZERO_EXIT':'EXIT')});
         if(e.forgotten)return evict(e);
-        e.ttl=later(retainMs,()=>evict(e));
+        e.ttl=later(retainMs,()=>{
+            if(!terminal(e))return evict(e);
+            // Retain a bounded reason for the next school day, without output.
+            e.link?.end();
+            e.lastSeq=e.tail.seq;
+            e.tail=e.marker=e.warning=null;
+            e.ttl=later(43200000,()=>evict(e));
+        });
     }
     function start(e,r,tier) {
         const limits=policy(e.kind,tier);
@@ -213,7 +229,7 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
             if(left<=60000 || e.warned)e.link.send({warning:left<=60000?Math.ceil(left/1000):null});
             e.warned=left<=60000;
         },6000).unref();
-        void execute(e);
+        e.completion=execute(e);
     }
     async function subscribe(r,link,signal) {
         const {student,id,kind}=r;
@@ -237,8 +253,15 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
             // through and thereby quarantine an otherwise valid generation.
             const verification=AbortSignal.timeout(11000);
             if(e.started && (terminal(e)||begin) && (e.path!==r.path||e.lang!==r.lang))return missing();
-            if(e.stream && !e.stream.destroyed)await runtime.reattach(student,e.stream,verification);
-            else await runtime.verify(student,e.binding,verification);
+            if(e.stream && !e.stream.destroyed){
+                const stream=e.stream;
+                try {await runtime.reattach(student,stream,verification);}
+                catch(error){
+                    if(stream===e.stream && !stream.destroyed)cancel(e,'SANDBOX_UNVERIFIED');
+                    log(e,'reconcile','SANDBOX_UNVERIFIED');
+                    throw error;
+                }
+            } else await runtime.verify(student,e.binding,verification);
         } finally {leave();}
         if(signal.aborted)return;
         if(entries.get(id)!==e)return missing();
@@ -263,6 +286,11 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
             busy=true;
             try {
                 const tail=e.tail;
+                if(!tail && initial && cursor<e.lastSeq){
+                    initial=false;
+                    cursor=e.lastSeq;
+                    if(!link.send({resume:true,gap:true,after:cursor,input:e.input}))return;
+                }
                 if(tail){
                     const base=(tail.items[0]?.seq??tail.seq+1)-1;
                     if(initial || cursor<base){
@@ -327,10 +355,15 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
     function health(){
         const live=[...entries.values()].filter(e=>e.started&&!e.done);
         const shells=live.filter(terminal),runs=live.filter(e=>!terminal(e));
-        return {shellCleanupBlocked:blocked,runs:{active:runs.length,orphaned:runs.filter(e=>!e.link).length,expired:expired.run},
+        return {shellCleanupBlocked:blocked,runs:{active:runs.length,reaped:runtime.workers.reapedRuns??0,orphaned:runs.filter(e=>!e.link).length,expired:expired.run},
             sessions:{active:shells.length,detached:shells.filter(e=>!e.link).length,expired:expired.terminal}};
     }
-    return {reserve,subscribe,stopRun,forget,health,
+    async function drain(student) {
+        const pending=owned(student).map(e=>e.completion);
+        forget(student);
+        await Promise.all(pending);
+    }
+    return {reserve,subscribe,stopRun,forget,drain,health,
         busy:student=>closing.has(student)||owned(student).some(e=>e.started&&!e.done),
         async recover(){for(const row of journal.shells.values())await reset(row,true);}};
 }

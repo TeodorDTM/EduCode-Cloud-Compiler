@@ -47,7 +47,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         let student=null, operation=null, timer, idle, watch, counted=false, dispatching=false, done=false;
         let admitted=false, stream, session, plan, received=0, ready=false, ticket, result, reason, value;
         let leave,release,row,payload,receivedAll,completed=false;
-        let header=Buffer.allocUnsafe(headerLimit), used=0;
+        let header=task?null:Buffer.allocUnsafe(headerLimit), used=0;
         const inputHeader=Buffer.alloc(4);
         let offset=0,left=0;
         function timeout(ms) {
@@ -113,6 +113,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             finish(error instanceof SandboxError ? error.code : 'SANDBOX_UNVERIFIED');
         }
         function feed(chunk) {
+            if (done)return;
             if (!ready || !stream) return finish('INVALID_REQUEST');
             received+=chunk.length;
             if (received>(plan.input??plan.size) || stream.writableLength>MiB) return finish('TOO_LARGE');
@@ -220,6 +221,10 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
                 socket.on('drain',()=>subscription.pump?.());
                 await interactive.subscribe(r,subscription,signal);
                 return closed;
+            }
+            if(operation==='remove' && interactive.busy(student)){
+                await interactive.drain(student);
+                if(done)return;
             }
             if(['open','resume','remove'].includes(operation)) leave=gate.enter(student,operation==='remove');
             if (operation==='open') return finish(null,await runtime.open(student,r.expected,signal));

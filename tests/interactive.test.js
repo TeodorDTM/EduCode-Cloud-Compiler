@@ -98,7 +98,8 @@ test('verification denial precedes any replay',async()=>{
     await until(()=>text(a));
     f.runtime.reattach=f.runtime.verify=async()=>{throw new SandboxError();};
     await assert.rejects(f.watch(id,'run',false),{code:'SANDBOX_UNVERIFIED'});
-    await stop(f,id);
+    await until(()=>f.jobs.at(-1).cleaned);
+    assert.equal(f.accept.health().runs.active,0);
 });
 test('concurrent duplicate requests across web clients launch one pipeline',async()=>{
     const f=fixture(),id=await f.reserve();
@@ -206,4 +207,27 @@ test('a replaced worker is interrupted, never reported as a successful exit',asy
     job.stream.push(null);
     assert.equal((await a.wait('interrupted')).reason,'SANDBOX_RESTART');
     assert.equal(job.cleaned,1);
+});
+test('cleanup after owner removal cancels detached shells and drops retained output',async()=>{
+    const f=fixture({idleMs:500}),id=await f.reserve('terminal'),a=await f.watch(id,'terminal');
+    await a.wait('running');
+    a.stream.destroy();
+    await until(()=>f.accept.health().sessions.detached);
+    f.runtime.remove=async()=>true;
+    assert.equal(await f.client.remove(7),true);
+    assert.equal(f.reaped.length,1);
+    assert.equal(f.accept.health().sessions.active,0);
+    await (await f.watch(id,'terminal',false)).wait('unknown');
+});
+test('idle reason outlives scrollback and does not hold a terminal slot',async()=>{
+    const f=fixture({idleMs:80,retainMs:30}),id=await f.reserve('terminal'),a=await f.watch(id,'terminal');
+    await a.wait('running');
+    f.jobs.at(-1).stream.push('history');
+    await a.wait('killed');
+    await delay(55);
+    assert.equal(f.accept.health().pools.terminal.active,0);
+    const b=await f.watch(id,'terminal',false);
+    assert.equal((await b.wait('killed')).reason,'IDLE');
+    assert.ok(b.events.some(e=>e.gap));
+    assert.equal(text(b),'');
 });
