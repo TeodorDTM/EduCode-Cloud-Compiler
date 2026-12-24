@@ -10,7 +10,7 @@ Bază main la `4e6c405`, ramură `codex/reconnect-1415`. [Plan](PLAN.md) · [Pro
 | Web | backend/server.js și backend/services/{containerRuntime,dockerService,interactive,terminalSessions}.js |
 | Interfață | frontend/{workspace,terminal}.html, frontend/css/live.css și frontend/js/{live,script_terminal,script_workspace,workspace-tabs,workspace-terminals}.js |
 | Probe locale | tests/{interactive-fixture.cjs,interactive.test.js,reconnect.loopback.test.js}, frontend/qa/{live.test.cjs,live-serve.cjs,live-browser.js}, tools/run_tests.py |
-| Probe pe gazdă | infra/verify/{reconnect.sh,reconnect.py,reconnect.js,test_reconnect_lab.py} |
+| Probe pe gazdă | infra/verify/{reconnect.sh,reconnect.py,reconnect.js,publication.py,test_reconnect_lab.py} |
 | Documentație | docs/{PLAN,LIVE-1415,THREAT-1415,RESULTS-1415,LIMITS-0809,MANAGER-03,THREAT-0809,RESULTS-1011}.md |
 
 Lista exactă se obține cu `git diff --name-only 4e6c405 HEAD`. Fără dependențe, migrări sau schimbări de imagine. Extensia nativă se reconstruiește pentru versiunea Node instalată pe gazdă.
@@ -22,9 +22,9 @@ Node 22.22.1, Linux. Testele folosesc exclusiv date sintetice, fluxuri simulate,
 | Comandă | Rezultat local |
 |---|---|
 | `npm run build:manager` | Compilare reușită |
-| `npm test` | 628/628. Infra 56, storage 121, sandbox-host 58, sandbox-node 126, manager 174, build-tabs 4, app 47, frontend 33, tooling 9 |
+| `npm test` | 630/630. Infra 56, storage 121, sandbox-host 58, sandbox-node 126, manager 176, build-tabs 4, app 47, frontend 33, tooling 9 |
 | `npm run test:frontend` | 33/33, incluse în offline |
-| `npm run test:loopback` | 56/56. Total distinct 684 față de 658 inițiale |
+| `npm run test:loopback` | 56/56. Total distinct 686 față de 658 inițiale |
 | `bash -n infra/verify/reconnect.sh`, `shellcheck -x infra/verify/reconnect.sh`, `./infra/verify/reconnect.sh --dry-run` | Reușite. Modul implicit este simulare |
 | Chrome headless, interfață locală | Run, cădere, reconectare, Stop, nerepetarea ieșirii, expirare, terminal nou în proiect, tastatură și reload cu același ID au trecut. Monaco, xterm și socketurile sunt simulate |
 
@@ -40,10 +40,31 @@ node frontend/qa/live-serve.cjs
 dev-browser -b educode-live-qa --headless --idle-timeout 2m --quiet-page -t 25 run frontend/qa/live-browser.js
 ```
 
+## Reluare după „Instalare incompletă sau diferită”
+
+Pe Kubuntu, operatorul a confirmat simularea și a oprit webul. Prima încercare cu --apply s-a oprit la comparația codului. Nu s-a creat niciun cont sintetic, nu s-a repornit managerul și comanda health de după && nu s-a executat. Compararea separată a celor 58 de fișiere de program a găsit 11 absente și 32 diferite în /opt/educode. Arhiva de la pasul 4 le include pe toate. Fișierele package.json, package-lock.json, educode.env, plans.conf și egress.py au corespuns la verificarea locală.
+
+1. Lasă webul oprit. Din rădăcina proiectului verifică starea curentă, fără sudo. Ultima comandă trebuie să refuze instalarea veche. Compară și fișierele 14–15, inclusiv permisiunile lor, și unitățile manager și web. Nu contactează Docker sau systemd.
+
+```bash
+cd /home/teodor/EduCode
+git status --short --branch
+free -h
+cat /proc/swaps
+findmnt --mountpoint /srv/educode -o TARGET,FSTYPE
+./infra/verify/reconnect.sh --check-install
+```
+
+2. Pe laboratorul dedicat și gol, urmează [reluarea instalării existente 03 și 07](RESULTS-1011.md#reluarea-pe-instalarea-existentă-03-și-07). Dacă volumul este închis, începe la pasul 3. Verifică memoria înainte de dezactivarea swapului global. Deschide numai volumul existent. Nu inițializa și nu migra date. Dacă volumul este deja montat și sănătos, păstrează-l deschis și oprește webul, managerul, verificatorul și socketurile lor înainte de pasul 4.
+3. Execută integral pasul 4 din aceeași secțiune, inclusiv verificările cmp și reconstruirea extensiei. După actualizare, cere și `./infra/verify/reconnect.sh --check-install` cu rezultat `PASS · instalare 14+15 verificată`. La orice eroare păstrează serviciile oprite și verifică fișierele indicate.
+4. Execută pasul 5 din aceeași secțiune. După succesul probelor 03 și confirmarea inventarului gol, continuă de la [pasul 4 pentru reconectare](#pași-în-ordine-pe-kubuntu). Instalarea corectă nu confirmă încă supraviețuirea sesiunilor.
+
 ## Fișă Kubuntu
 
 | Probă | Stare |
 |---|---|
+| Simulare inițială raportată de operator | result: passed |
+| Prima verificare a instalării la --apply, înainte de crearea resurselor | result: failed · cod instalat diferit |
 | Client întrerupt 2 s, recuperare și Stop | result: not run |
 | Client întrerupt 18,5 s, DISCONNECTED și eliminare | result: not run |
 | Restart proces web dedicat în timpul unui Run și al unei sesiuni PTY | result: not run |
@@ -61,6 +82,7 @@ dev-browser -b educode-live-qa --headless --idle-timeout 2m --quiet-page -t 25 r
 4. Din rădăcina checkout-ului, numai pe laboratorul gol, rulează blocul următor. Scriptul cere explicit --apply și privilegii de operator, refuză argumentele suplimentare, verifică instalarea, webul oprit, preflight-ul dedicat și inventarul. Nu modifică firewall-ul, interfețele sau configurația rețelei.
 
 ```bash
+./infra/verify/reconnect.sh --check-install &&
 sudo systemctl stop educode-web.service &&
 sudo ./infra/verify/reconnect.sh --apply &&
 sudo -u educode-web /usr/bin/node /opt/educode/manager/health.js

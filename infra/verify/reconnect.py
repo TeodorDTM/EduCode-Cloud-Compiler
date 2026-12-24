@@ -6,7 +6,6 @@ import re
 import secrets
 import select
 import signal
-import stat
 import subprocess
 import sys
 import time
@@ -17,20 +16,22 @@ import manager_lab as lab
 import publication
 from operations import expire, require, stopped_web
 
+REQUIRED = (
+    "manager/interactive.js", "backend/services/interactive.js", "backend/services/terminalSessions.js",
+    "frontend/js/live.js", "frontend/js/workspace-terminals.js", "frontend/js/script_terminal.js",
+    "frontend/terminal.html", "frontend/css/live.css", "infra/verify/reconnect.js",
+)
+
 
 def check_install():
-    publication.check_install()
-    for name in ("manager/interactive.js", "backend/services/interactive.js", "backend/services/terminalSessions.js",
-                 "frontend/js/live.js", "frontend/js/workspace-terminals.js", "frontend/js/script_terminal.js",
-                 "frontend/terminal.html", "frontend/css/live.css", "infra/verify/reconnect.js"):
-        path = lab.BASE / name
-        m = path.lstat()
-        require(m.st_uid == 0 and stat.S_ISREG(m.st_mode) and not m.st_mode & 0o022 and
-                m.st_size < 1 << 20 and path.resolve() == path and
-                path.read_bytes() == (publication.CHECKOUT / name).read_bytes())
+    publication.check_install(protected=REQUIRED, guide="docs/RESULTS-1415.md")
 
 
 def main():
+    if sys.argv[1:] == ["--check-install"]:
+        check_install()
+        print("PASS · instalare 14+15 verificată. Probele de reconectare nu au fost executate.")
+        return
     require(sys.argv[1:] == ["--apply"] and os.geteuid() == 0)
     check_install()
     stopped_web()
@@ -123,14 +124,14 @@ def main():
                 and not ops.lookup("network", student.network))
         empty()
         print("PASS curățare", flush=True)
+    print("PASS 14+15")
 
 
 if __name__ == "__main__":
     signal.signal(signal.SIGALRM, expire)
     signal.signal(signal.SIGTERM, expire)
-    signal.alarm(360)
+    signal.alarm(10 if sys.argv[1:] == ["--check-install"] else 360)
     try:
         main()
-        print("PASS 14+15")
     except Exception as error:
         sys.exit(f"FAIL 14+15 · {type(error).__name__}. Verifică jurnalul și contul sintetic.")

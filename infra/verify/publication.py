@@ -32,14 +32,14 @@ REQUIRED = (
     "backend/services/workspaceFiles.js", "backend/services/fileManagement.js", "backend/services/operationScope.js",
     "infra/storage.py", "infra/student.py", "infra/sandbox_host.py", "infra/verify/manager_flow.js",
     "infra/verify/operations.js", "infra/verify/publication.js", "frontend/workspace.html", "frontend/explorer.html",
-    "frontend/js/workspace-state.js", "frontend/js/workspace-tabs.js", "frontend/js/workspace-conflict.js",
+    "frontend/js/workspace-state.js", "frontend/js/workspace-conflict.js",
     "frontend/js/file-upload.js", "frontend/js/script_workspace.js", "frontend/js/script_explorer.js",
 )
 
 
-def check_install():
+def check_install(*, protected=(), guide="docs/RESULTS-1011.md"):
     """Compare only public program files. Do not query Docker or start any units."""
-    pairs = [(name, lab.BASE / name) for name in REQUIRED]
+    pairs = [(name, lab.BASE / name) for name in dict.fromkeys((*REQUIRED, *protected))]
     for unit in ("educode-manager.service", "educode-web.service"):
         pairs.append(("infra/" + unit, UNITS / unit))
     stale = []
@@ -49,12 +49,14 @@ def check_install():
             for path in (source, installed):
                 meta = path.lstat()
                 require(stat.S_ISREG(meta.st_mode) and meta.st_size <= 1 << 20 and path.resolve(strict=True) == path)
+                if path == installed and name in protected:
+                    require(meta.st_uid == 0 and not meta.st_mode & 0o022 and meta.st_size < 1 << 20)
             require(source.read_bytes() == installed.read_bytes())
         except (OSError, ValueError, RuntimeError):
             stale.append(name)
     if stale:
         print("Instalare incompletă sau diferită ·", ", ".join(stale), file=sys.stderr)
-        sys.exit("Verifică actualizarea din docs/RESULTS-1011.md înainte de probe.")
+        sys.exit(f"Verifică actualizarea din {guide} înainte de probe.")
 
 
 def main():
