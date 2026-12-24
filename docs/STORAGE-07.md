@@ -77,6 +77,8 @@ La actualizarea din 03/07 către 10–11 urmează [reluarea cu serviciile oprite
 
 Într-o fereastră Konsole locală, fără înregistrare, rulează din rădăcina proiectului comenzile separat. `check-terminal` verifică prim-planul, dezactivează temporar afișarea caracterelor și verifică restabilirea setărilor. Nu citește parola, nu accesează volumul și nu pornește servicii. Autentificarea sudo poate cere parola contului local.
 
+**Dacă lipsește primul PASS și apare cererea sudo**, prima probă legată cu && a reușit, dar ieșirea ei poate fi capturată. Copierea delimitatorilor Markdown împreună cu comenzile poate porni un al doilea Bash în [substituția de comandă](https://man7.org/linux/man-pages/man1/bash.1.html). Cu ieșirea redirecționată, [sudo poate porni procesul în fundal](https://github.com/sudo-project/sudo/blob/main/src/exec_pty.c). Lasă fereastra respectivă deoparte. Deschide Konsole din meniul KDE și tastează doar `cd ~/EduCode && ./infra/setup-storage.sh check-terminal`. Verifică dacă vezi PASS înainte de sudo. Nu lipi liniile delimitatoare ale blocului. Nu forța trecerea unui proces în prim-plan.
+
 ```bash
 ./infra/setup-storage.sh check-terminal
 sudo ./infra/setup-storage.sh check-terminal

@@ -149,6 +149,9 @@ def private_prompt(*, probe=False):
         if not os.isatty(fd):
             raise TerminalFailure("Intrarea nu este un terminal interactiv.")
         if os.tcgetpgrp(fd) != os.getpgrp():
+            if not os.isatty(1):
+                raise TerminalFailure("Comanda trebuie să ruleze în prim-plan. Ieșirea este redirecționată. "
+                                      "Deschide o fereastră Konsole nouă din meniu și copiază doar comenzile.")
             raise TerminalFailure("Comanda trebuie să ruleze în prim-plan.")
         original = termios.tcgetattr(fd)
     except TerminalFailure:

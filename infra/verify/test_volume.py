@@ -176,6 +176,27 @@ for source, expected in ((None, 0), (subprocess.PIPE, 0), (subprocess.DEVNULL, 1
                 v.main(["check-terminal", flag])
             self.assertEqual(failure.exception.code, 2)
 
+    def test_captured_stdout_and_background_group_give_actionable_diagnostic(self):
+        # Model a launcher that assigns the child a separate process group
+        # when stdout is a pipe. Never foreground it or read terminal data.
+        probe = """
+import os, subprocess, sys, termios
+master, slave = os.openpty()
+out = os.dup(1)
+os.login_tty(slave)
+before = termios.tcgetattr(0)
+result = subprocess.run([sys.argv[1], 'check-terminal'], process_group=0,
+                        stdout=subprocess.PIPE, stderr=out)
+assert not result.stdout and termios.tcgetattr(0) == before
+sys.exit(result.returncode)
+"""
+        result = subprocess.run([sys.executable, "-IB", "-c", probe, INFRA/"setup-storage.sh"],
+                                capture_output=True, timeout=5, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("prim-plan", result.stdout)
+        self.assertIn("redirecționată", result.stdout)
+        self.assertIn("Konsole", result.stdout)
+
     def test_prompt_restores_terminal_on_success_and_rejects_background_process(self):
         master, slave = os.openpty()
         self.addCleanup(os.close, master)
