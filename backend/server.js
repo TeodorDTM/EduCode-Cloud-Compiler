@@ -15,7 +15,7 @@ const {
 } = require('./controllers/authController');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('./services/emailService');
 const {
-    createContainerForUser, removeContainerForUser,
+    createContainerForUser,
     getContainerStream, setupProjectInContainer, listProjectDestinations, createProjectFolder,
     checkSyntaxInContainer,
     saveFileInContainer, readFileFromContainer, readWorkspaceFile, writeWorkspaceFile,
@@ -39,6 +39,15 @@ const server = http.createServer(app);
 server.headersTimeout=15000;
 server.requestTimeout=120000;
 const security = require('./security');
+const deletion=require('./services/accountDeletion');
+const deletions=deletion.worker(security,{
+    manager:(id,op)=>require('./services/containerRuntime').runtime.run(id,{op}),
+    notify:require('./services/emailService').sendDeletionEmail
+});
+const ready=security.ready;
+let stopWorker;
+server.on('listening',()=>{stopWorker=deletions.start();});
+server.on('close',()=>stopWorker?.());
 const protection = require('./middleware/httpSecurity');
 app.disable('x-powered-by');
 app.enable('strict routing');
@@ -47,6 +56,7 @@ const io = new Server(server, {maxHttpBufferSize: 6*1024*1024, connectTimeout:10
     allowRequest:async(req,done)=>{try{done(null,security.validOrigin(req,true)&&!await security.limit('socket-ip:'+req.socket.remoteAddress,120,60000));}catch{done(null,false);}}});
 
 app.use(protection.headers);
+app.use(async(req,res,next)=>{await ready;next();});
 app.use('/api',protection.apiGate);
 app.use(['/api/fs','/api/read','/api/save','/api/debug','/api/diagnostics','/api/projects'],require('./services/operationScope').monitor(security));
 app.use(['/api/fs','/api/save'],(req,res,next)=>{
@@ -67,7 +77,7 @@ app.use(['/api/save','/api/fs/write'],async(req,res,next)=>{
 const transfers=require('./services/transfers');
 app.use('/api/fs/transfers',transfers.router(sandboxFailure,security,authMiddleware,protection.uploadGuard));
 app.use('/api/fs/upload',protection.uploadGuard,express.json({limit:'22mb'}));
-app.use(['/api/login','/api/register','/api/verify','/api/forgot-password','/api/reset-password','/api/resend-verification','/api/change-password','/api/oauth/complete'],express.json({limit:'16kb'}));
+app.use(['/api/login','/api/register','/api/verify','/api/forgot-password','/api/reset-password','/api/resend-verification','/api/change-password','/api/account','/api/oauth/complete'],express.json({limit:'16kb'}));
 app.use(express.json({limit:'6mb'}));
 app.use('/api',(req,res,next)=>{req.body ||= {};if(typeof req.body!=='object'||Array.isArray(req.body))return res.status(400).json({success:false,error:'Invalid request body.'});next();});
 app.use('/api',protection.accountLimits);
@@ -138,24 +148,23 @@ app.post('/api/change-password', authMiddleware, async (req, res) => {
     catch (err) { res.status(400).json({ success: false, error: String(err) }); }
 });
 
-// Sterge contul + containerul Docker
-app.delete('/api/account/:userId', authMiddleware, async (req, res) => {
-    const userId = req.user.userId;
-    if(Date.now()-req.user.sessionCreated>5*60000)return res.status(403).json({success:false,code:'REAUTH_REQUIRED',error:'For your security, sign in again, then return to Profile to delete your account.'});
-    try {
-        await require('./services/accountDeletion').withAccountDeletion(userId,async()=>{
-        // 1. Stergem containerul Docker
-        if (!await removeContainerForUser(userId)) throw Error('Could not remove workspace data.');
-
-        // 2. Stergem datele din DB
-        await require('./services/accountDeletion').deleteAccountRows(security,userId);
-        });
-        await security.logout(req,res);
-        res.json({success:true});
-    } catch (err) {
-        if (sandboxFailure(res,err)) return;
-        audit('deletion','deny');
-        res.status(503).json({ success: false, error: 'Account deletion could not finish. Your account remains available. Please try again later.' });
+app.get('/api/account/window',(req,res)=>res.json({days:deletions.days}));
+app.delete(['/api/account','/api/account/:userId'],authMiddleware,async(req,res)=>{
+    const {userId,sessionCreated}=req.user;
+    const deny=()=>res.status(403).json({success:false,code:'REAUTH_REQUIRED',
+        error:'Autentifică-te din nou și confirmă parola în Profil.'});
+    if(Date.now()-sessionCreated>300000)return deny();
+    if(req.body.confirm!=='ȘTERGE')return res.status(400).json({success:false,error:'Confirmă cererea de ștergere.'});
+    const user=await security.get('SELECT parola_hash FROM users WHERE id=?',[userId]);
+    if(!user || !await require('./services/security').checkPassword(req.body.password,user.parola_hash))return deny();
+    try{
+        const due=await deletions.request(req.user,user.parola_hash);
+        security.clear(res);
+        res.status(202).json({success:true,due});
+        void deletions.wake();
+    }catch{
+        audit('deletion','deny','request');
+        res.status(409).json({success:false,error:'Verifică starea contului înainte de a reîncerca.'});
     }
 });
 
@@ -444,5 +453,5 @@ security.events.on('revoke',userId=>{
 security.events.on('session-revoke',id=>{for(const socket of io.sockets.sockets.values())if(socket.data.user?.sessionId===id)socket.disconnect(true);});
 protection.pages(app);
 const PORT=process.env.PORT||3000;
-if(require.main===module)security.ready.then(()=>server.listen(PORT,process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1',()=>audit('startup','ok'))).catch(error=>{audit('startup','deny');process.exitCode=1;});
-module.exports={app,server,io,security};
+if(require.main===module)ready.then(()=>server.listen(PORT,process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1',()=>audit('startup','ok'))).catch(error=>{audit('startup','deny');process.exitCode=1;});
+module.exports={app,server,io,security,deletions,ready};

@@ -31,7 +31,7 @@ SUITES = {
                 "tests/manager-boundary.test.js": 4, "infra/verify/test_manager.py": 12},
     "build-tabs": {"tests/build-diagnostics.test.js": 3, "tests/workspace-tab-order.test.js": 1},
     "app": {
-        "tests/privacy-logs.test.js": 1, "tests/revocation.test.js": 1, "tests/auth-controller.test.js": 6, "tests/auth-integration.test.js": 10,
+        "tests/privacy-logs.test.js": 1, "tests/deletion.test.js": 15, "tests/revocation.test.js": 1, "tests/auth-controller.test.js": 6, "tests/auth-integration.test.js": 10,
         "tests/contact-policy.test.js": 3, "tests/mobile-viewport.test.js": 1,
         "tests/password-policy.test.js": 1, "tests/profile-actions.test.js": 4,
         "tests/settings.test.js": 4, "tests/terminal-sessions.test.js": 3,
@@ -43,7 +43,7 @@ SUITES = {
     "loopback": {
         "tests/reconnect.loopback.test.js": 2, "tests/transfers.loopback.test.js": 8, "tests/publication.loopback.test.js": 7,
         "tests/browser-fixtures.loopback.test.js": 2,
-        "tests/account-settings.loopback.test.js": 6, "tests/security.loopback.test.js": 13,
+        "tests/account-settings.loopback.test.js": 7, "tests/security.loopback.test.js": 13,
         "tests/oauth.loopback.test.js": 7, "tests/project-destinations.loopback.test.js": 6,
         "tests/project-preview.loopback.test.js": 5,
     },

@@ -27,31 +27,80 @@ test('profile settings and account deletion persist correctly and recover from f
   assert.equal(f.operations.filter(o=>o.name==='removeContainerForUser').length,0);
   await login();
  });
- await t.test('Docker failure preserves the session and account so deletion can be retried',async()=>{
-  f.control.failRemoval=true;
-  assert.equal((await call('/api/account/1','DELETE',{})).status,503);
-  assert.equal((await call('/api/session')).status,200);
-  assert.ok(await f.security.get('SELECT id FROM users WHERE id=1'));
-  f.control.failRemoval=false;
+ const actions=[];
+ const wait=require('node:timers/promises').setTimeout;
+ const until=async test=>{
+   for(let i=0;i<200;i++){if(await test())return;await wait(10);}
+   assert.fail('Deletion did not advance');
+ };
+ let fail=true;
+ t.mock.method(require('../backend/services/containerRuntime').runtime,'run',async(id,{op})=>{
+   assert.equal(id,1);
+   actions.push(op);
+   return !(fail && op==='purgeContainer');
  });
- await t.test('database cleanup rolls back completely if a dependent deletion fails',async()=>{
+ await t.test('refuse missing confirmation or incorrect password before any side effect',async()=>{
+  assert.equal((await call('/api/account/1','DELETE',{})).status,400);
+  assert.equal((await call('/api/account/1','DELETE',{password:'wrong',confirm:'ȘTERGE'})).status,403);
+  assert.equal((await call('/api/session')).status,200);
+  assert.deepEqual(actions,[]);
+ });
+ await t.test('manager failure preserves the account but leaves all sessions revoked',async()=>{
   await f.run("INSERT INTO oauth_identities VALUES('google','subject-test',1)");
   await f.security.challenge('security@example.test','reset');
+  const response=await call('/api/account/1','DELETE',{password:'Local-test-passphrase-2026!',confirm:'ȘTERGE'});
+  assert.equal(response.status,202);
+  assert.match(response.headers.get('set-cookie'),/Expires=Thu, 01 Jan 1970/);
+  await until(async()=> (await f.deletions.status(1))?.state==='hold');
+  assert.equal(f.emails.at(-1).purpose,'deletion');
+  assert.deepEqual(actions,['holdAccount']);
+  assert.equal((await call('/api/session')).status,401);
+  const blocked=await call('/api/login','POST',{email:'security@example.test',parola:'Local-test-passphrase-2026!'});
+  assert.equal(blocked.status,401);
+  assert.match((await blocked.json()).error,/administratorul/);
+  await f.run("UPDATE account_deletions SET due=0 WHERE user_id=1");
+  await f.deletions.tick();
+  assert.equal((await f.deletions.status(1)).state,'purgeContainer');
+  assert.ok(await f.security.get('SELECT id FROM users WHERE id=1'));
+  fail=false;
+ });
+ await t.test('database cleanup rolls back completely if a dependent deletion fails',async()=>{
   await f.run("CREATE TRIGGER fail_deletion BEFORE DELETE ON oauth_identities BEGIN SELECT RAISE(ABORT,'test failure'); END");
-  assert.equal((await call('/api/account/1','DELETE',{})).status,503);
+  await f.deletions.retry(1);await f.deletions.tick();
+  assert.equal((await f.deletions.status(1)).state,'erasing');
   assert.ok(await f.security.get('SELECT id FROM projects WHERE user_id=1'));
   assert.ok(await f.security.get('SELECT user_id FROM user_settings WHERE user_id=1'));
-  assert.equal((await call('/api/session')).status,200);
+  assert.equal((await call('/api/session')).status,401);
   await f.run('DROP TRIGGER fail_deletion');
  });
- await t.test('successful deletion removes all related rows and revokes the cookie without touching another account',async()=>{
-  const response=await call('/api/account/1','DELETE',{});assert.equal(response.status,200);
-  assert.match(response.headers.get('set-cookie'),/Expires=Thu, 01 Jan 1970/);
+ await t.test('replacement backend resumes to completion and rejects HTTP and socket reuse',async()=>{
+  await new Promise(resolve=>f.io.close(resolve));
+  await f.deletions.retry(1);
+  delete require.cache[require.resolve('../backend/server')];
+  const replacement=require('../backend/server');
+  await replacement.ready;
+  await require('./loopback.cjs')(replacement.server);
+  t.after(()=>new Promise(resolve=>replacement.io.close(resolve)));
+  await until(async()=> (await replacement.deletions.status(1)).state==='completed');
+  const url='http://127.0.0.1:'+replacement.server.address().port;
+  assert.equal((await fetch(url+'/api/session',{headers:{cookie}})).status,401);
+  const ws=new (require('ws'))(url.replace('http:','ws:')+'/socket.io/?EIO=4&transport=websocket',{headers:{cookie,Origin:url}});
+  try{
+   await new Promise((resolve,reject)=>{
+    ws.on('error',reject);ws.on('message',buffer=>{
+      const packet=buffer.toString();
+      if(packet.startsWith('0'))ws.send('40');
+      if(packet.startsWith('44'))resolve();
+      if(packet.startsWith('40'))reject(Error('Accepted revoked socket'));
+    });
+   });
+  }finally{ws.terminate();}
+  assert.deepEqual(actions,['holdAccount','stopAccount','purgeContainer','purgeContainer','purgeNetwork','purgeHome','purgeQuota','retireAccount']);
   for(const table of ['projects','user_settings','oauth_identities','sessions','security_events'])
    assert.equal((await f.security.get('SELECT count(*) AS n FROM '+table+' WHERE user_id=1')).n,0);
   assert.equal((await f.security.get("SELECT count(*) AS n FROM auth_challenges WHERE email='security@example.test'")).n,0);
   assert.equal(await f.security.get('SELECT id FROM users WHERE id=1'),undefined);
   assert.ok(await f.security.get('SELECT id FROM users WHERE id=2'));
-  assert.equal((await call('/api/session')).status,401);
+  assert.equal(await f.security.active(1),false);
  });
 });

@@ -8,7 +8,7 @@ function authorized(security,user,fn) {
 function monitor(security) {
     const pending=new Map();
     function cancel(match) {
-        for(const [controller,user] of pending)if(match(user))controller.abort('REVOKED');
+        for(const [controller,user] of pending)if(user && match(user))controller.abort('REVOKED');
     }
     security.events.on('revoke',id=>cancel(user=>user.userId===id));
     security.events.on('session-revoke',id=>cancel(user=>user.sessionId===id));

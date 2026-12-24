@@ -25,6 +25,10 @@ async function apiGate(req,res,next){
 }
 async function accountLimits(req,res,next){
  const action=req.path;
+ if(req.method==='DELETE' && /^\/account(?:\/|$)/i.test(action)){
+  const retry=await security.limit('deletion:'+req.user.userId,5,900000);
+  if(retry)return res.set('Retry-After',String(retry)).status(429).json({success:false,error:'Încearcă mai târziu.'});
+ }
  if(PUBLIC.has(action)&&action!=='/logout'||action==='/oauth/complete'||action==='/change-password'){
   const address=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():String(req.user?.userId||req.ip);
   const delivery=['/register','/forgot-password','/resend-verification'].includes(action);

@@ -35,7 +35,7 @@ def check():
     logs = subprocess.run(["git", "grep", "--cached", "-IlzE",
                            r"console[.[]|process[.](stdout|stderr)[.]write|writeSync[(][12],",
                            "--", "backend/*.js", "manager/*.js", "shared/*.js",
-                           ":(exclude)manager/health.js", ":(exclude)shared/audit.js",
+                           ":(exclude)backend/scripts/accounts.js", ":(exclude)manager/health.js", ":(exclude)shared/audit.js",
                            ":(exclude)manager/main.js"], stdout=subprocess.PIPE)
     if logs.returncode not in (0, 1):
         logs.check_returncode()

@@ -26,8 +26,8 @@ async function fixture(overrides={}){
  fake.writeWorkspaceFile=async(id,path,content)=>files.set(path,content);
  fake.checkSyntaxInContainer=async()=>'';
  require.cache[require.resolve('../backend/services/dockerService')]={exports:Object.assign(fake,overrides)};
- require.cache[require.resolve('../backend/services/emailService')]={exports:{sendVerificationEmail:async(email,code)=>emails.push({email,code,purpose:'verify'}),sendPasswordResetEmail:async(email,code)=>emails.push({email,code,purpose:'reset'})}};
- const app=require('../backend/server');await app.security.ready;
+ require.cache[require.resolve('../backend/services/emailService')]={exports:{sendDeletionEmail:async(email,due)=>emails.push({email,due,purpose:'deletion'}),sendVerificationEmail:async(email,code)=>emails.push({email,code,purpose:'verify'}),sendPasswordResetEmail:async(email,code)=>emails.push({email,code,purpose:'reset'})}};
+ const app=require('../backend/server');await app.ready;
  const hash=await require('../backend/services/security').hashPassword('Local-test-passphrase-2026!');
  await run('INSERT INTO users(id,nume,prenume,email,parola_hash,is_verified) VALUES(1,?,?,?,?,1)',['Security','Test','security@example.test',hash]);
  await run('INSERT INTO users(id,nume,prenume,email,parola_hash,is_verified) VALUES(2,?,?,?,?,1)',['Other','User','other@example.test',hash]);

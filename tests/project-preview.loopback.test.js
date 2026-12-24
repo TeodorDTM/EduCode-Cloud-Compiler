@@ -25,7 +25,7 @@ async function fixture(t) {
     let app;
     vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../backend/server.js'), 'utf8'), {
         require(name) {
-            if (name === 'http') return { createServer(value) { app = value; return { listen() {} }; } };
+            if (name === 'http') return { createServer(value) { app = value; return { listen() {},on(){} }; } };
             if (name === 'socket.io') return { Server:class {on(){} use(){}} };
             if (name === 'dotenv') return { config() {} };
             if (name === './middleware/auth') return authModule.exports;
