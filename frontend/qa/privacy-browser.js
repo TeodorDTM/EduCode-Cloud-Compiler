@@ -90,6 +90,20 @@ try{
     await b.click('[data-logout="current"]');
     await b.waitForFunction(()=>location.pathname==='/auth');
     console.log('PASS unsaved work warning, failed save and keyboard return');
+    await login(b,'security@example.test');
+    await visit(a,'/home');
+    await visit(b,'/profile');
+    await b.waitForFunction(()=>!document.querySelector('#btn-delete-account').disabled);
+    await seed(a);await seed(b);
+    await b.type('#delete-password','Local-test-passphrase-2026!');
+    await b.click('#btn-delete-account');
+    await b.waitForSelector('dialog[open] .danger');
+    await b.click('dialog .danger');
+    await b.waitForFunction(()=>document.querySelector('#login-error')?.textContent.includes('administratorul'));
+    await a.waitForFunction(()=>location.pathname==='/auth');
+    await clean(a);await clean(b);
+    assert(await b.evaluate(async()=> (await fetch('/api/session')).status===401),'session revoked');
+    console.log('PASS deletion request, recovery message and remote tab cleanup');
     assert(!errors.length,'browser error: '+errors.join(','));
     console.log('PASS reauthentication, window and keyboard cancellation');
 }finally{await a.close();await b.close();}
