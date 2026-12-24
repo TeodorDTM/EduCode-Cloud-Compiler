@@ -36,6 +36,19 @@ class Hygiene(unittest.TestCase):
                                     input="\n".join(ignored + wanted) + "\n", check=True)
         self.assertCountEqual(result.stdout.splitlines(), ignored)
 
+    def test_logging_check_reports_path_without_echoing_data(self):
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            folder = Path(repo, "backend/services")
+            folder.mkdir(parents=True)
+            (folder/"mail.js").write_text("console.error('test@example.test')")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            result = subprocess.run(["python3", "-IB", ROOT / "tools/check_repo.py"],
+                                    cwd=repo, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("backend/services/mail.js", result.stderr)
+            self.assertNotIn("example.test", result.stderr)
+
     def test_index_including_forced_and_staged_files(self):
         with tempfile.TemporaryDirectory() as repo:
             def git(*args):

@@ -773,8 +773,8 @@ if __name__ == "__main__":
                         row = item[key]
                         print(f"  {key}: {row['used_bytes']} / {row['limit_bytes']} octeți, "
                               f"{row['used_inodes']} / {row['limit_inodes']} inode")
-    except (ValueError, KeyError, OSError, TypeError, IndexError, subprocess.SubprocessError) as error:
-        message = str(error) if type(error) is ValueError else "Verifică Docker, XFS și metadatele locale."
+    except (ValueError, KeyError, OSError, TypeError, IndexError, subprocess.SubprocessError):
+        message = "Verifică Docker, XFS și metadatele locale."
         if "--json" in sys.argv:
             print(json.dumps({"error": message}, ensure_ascii=False))
         else:

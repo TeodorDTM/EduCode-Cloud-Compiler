@@ -2,12 +2,29 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fixture=require('./security-fixture.cjs');
 test('profile settings and account deletion persist correctly and recover from failures',async t=>{
- const f=await fixture();t.after(()=>f.close());await require('./loopback.cjs')(f.server);
+ let dispatch;
+ const f=await fixture({writeWorkspaceFile:(...args)=>dispatch(...args)});t.after(()=>f.close());await require('./loopback.cjs')(f.server);
  const base='http://127.0.0.1:'+f.server.address().port;
  let cookie;
  const call=(path,method='GET',body)=>fetch(base+path,{method,headers:{Origin:base,'X-EduCode-Request':'1','Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const login=async()=>{const res=await call('/api/login','POST',{email:'security@example.test',parola:'Local-test-passphrase-2026!'});assert.equal(res.status,200);cookie=res.headers.get('set-cookie').split(';')[0];};
  await login();
+ await t.test('revocation cancels the scoped save after JSON parsing and before dispatch',async()=>{
+  let authorized,aborted,active;
+  dispatch=async owner=>{
+   const context=require('../backend/services/operationScope').current();
+   authorized=await context.authorize(owner);
+   await f.security.revoke(owner);
+   aborted=context.signal.aborted;
+   active=await context.authorize(owner);
+   throw Error('cancelled');
+  };
+  const save=await call('/api/fs/write','POST',{filePath:'/home/student/workspace/Test/main.py',content:'draft',baseVersion:'x'});
+  assert.equal(save.status,400);
+  assert.deepEqual([authorized,aborted,active],[true,true,false]);
+  assert.equal((await call('/api/session')).status,401);
+  await login();
+ });
  await t.test('profile and editor settings are stored and survive a fresh read',async()=>{
   const profile={nume:'Updated',prenume:'Student',telefon:'+40712345678',scoala:'School'};
   assert.equal((await call('/api/profile/1','PUT',profile)).status,200);

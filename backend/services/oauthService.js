@@ -54,7 +54,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             subject = String(profile.id);
         }
         if (typeof email !== 'string' || !email.includes('@') || email.length > 254 || !subject) throw Error('verified_email');
-        const names = String(profile.name || profile.login || email.split('@')[0]).trim().split(/\s+/);
+        const names = String(profile.name || profile.login || 'Student').trim().split(/\s+/);
         return { provider, subject, email: email.trim().toLowerCase(), name: String(profile.given_name || names.shift() || 'Student').slice(0,100),
             surname: String(profile.family_name || names.join(' ')).slice(0,100) };
     }

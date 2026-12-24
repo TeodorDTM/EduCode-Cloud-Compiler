@@ -138,13 +138,13 @@ app.get(['/api/profile','/api/profile/:userId'], authMiddleware, (req, res) => {
 
 app.put(['/api/profile','/api/profile/:userId'], authMiddleware, async (req, res) => {
     const { nume, prenume, telefon, scoala } = req.body;
-    try { await updateProfile(req.user.userId, { nume, prenume, telefon, scoala }); res.json({ success: true }); }
+    try { await updateProfile(req.user.userId, { nume, prenume, telefon, scoala },req.user.sessionId); res.json({ success: true }); }
     catch (err) { res.status(err.code ? 500 : 400).json({ success: false, error: 'Profilul nu a putut fi salvat. Verifică datele.' }); }
 });
 
 app.post('/api/change-password', authMiddleware, async (req, res) => {
     const { userId, oldPassword, newPassword } = req.body;
-    try { await changePassword(req.user.userId,oldPassword,newPassword);security.clear(res);res.json({success:true}); }
+    try { await changePassword(req.user.userId,oldPassword,newPassword,req.user.sessionId);security.clear(res);res.json({success:true}); }
     catch (err) { res.status(400).json({ success: false, error: 'Verifică parola curentă și cerințele pentru noua parolă.' }); }
 });
 

@@ -24,16 +24,27 @@ async function loginUser(value,pass){
  }
  return user;
 }
-async function forgotPassword(value){const address=normalizeEmail(value),user=await find(address);return user?.is_verified?{resetCode:await security.challenge(address,'reset'),email:address}:{};}
+async function forgotPassword(value){const address=normalizeEmail(value),user=await find(address);return user?.is_verified && await security.active(user.id)?{resetCode:await security.challenge(address,'reset'),email:address}:{};}
 async function resetPassword(value,code,newPassword){
  const address=normalizeEmail(value),hash=await hashPassword(password(newPassword));await security.consume(address,'reset',code);
  const user=await find(address);if(!user?.is_verified)throw Error('Cod incorect sau expirat.');
  await security.run('UPDATE users SET parola_hash=?,reset_code=NULL,reset_expires=NULL WHERE id=?',[hash,user.id]);await security.revoke(user.id);await security.audit('password_reset',user.id);
 }
-async function updateProfile(userId,data){await security.run('UPDATE users SET nume=?,prenume=?,telefon=?,scoala=? WHERE id=?',[text(data.nume),text(data.prenume),phone(data.telefon||'',data.phoneCountry||'RO'),text(data.scoala||'',200,false),userId]);}
-async function changePassword(userId,oldPassword,newPassword){
+// Recheck inside the write, including after a slow password comparison.
+async function updateAccount(userId,sessionId,assignments,values){
+ const now=Date.now();
+ const changed=await security.run(`UPDATE users SET ${assignments} WHERE id=? AND EXISTS
+  (SELECT 1 FROM sessions WHERE user_id=users.id AND id=? AND expires>? AND last_seen>?)`,
+  [...values,userId,sessionId,now,now-900000]);
+ if(!changed.changes)throw Error('Sesiune încheiată.');
+}
+async function updateProfile(userId,data,sessionId){
+ await updateAccount(userId,sessionId,'nume=?,prenume=?,telefon=?,scoala=?',
+  [text(data.nume),text(data.prenume),phone(data.telefon||'',data.phoneCountry||'RO'),text(data.scoala||'',200,false)]);
+}
+async function changePassword(userId,oldPassword,newPassword,sessionId){
  password(newPassword);const user=await security.get('SELECT * FROM users WHERE id=?',[userId]);if(!user||!await checkPassword(oldPassword,user.parola_hash))throw Error('Parola curentă este incorectă.');
- await security.run('UPDATE users SET parola_hash=?,reset_code=NULL,reset_expires=NULL WHERE id=?',[await hashPassword(newPassword),userId]);
+ await updateAccount(userId,sessionId,'parola_hash=?,reset_code=NULL,reset_expires=NULL',[await hashPassword(newPassword)]);
  await security.run('DELETE FROM auth_challenges WHERE email=? AND purpose=?',[user.email.toLowerCase(),'reset']);await security.revoke(userId);await security.audit('password_changed',userId);
 }
 module.exports={registerUser,resendVerification,verifyUser,loginUser,forgotPassword,resetPassword,updateProfile,changePassword};
