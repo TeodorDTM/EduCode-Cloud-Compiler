@@ -319,6 +319,19 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
         },
         run:(owner,spec,options={},expected,signal)=>ensureSandboxVerified(owner,'exec',{spec,options,expected,signal}),
         reattach:(owner,stream,signal)=>ensureSandboxVerified(owner,'attach',{stream,signal}),
+        async lifecycle(action,student,signal) {
+            if(!require('../shared/lifecycle').includes(action) || !account(student) ||
+                deleting.has(student) || signal?.aborted)throw new SandboxError();
+            deleting.add(student);
+            const d=deadline(16000,signal);
+            let lease;
+            try {
+                lease=await d.wait(host.acquire(action,student,d.signal));
+                if(!same(lease.proof,{v:1,student,action}))throw new SandboxError();
+                return true;
+            } catch {throw new SandboxError('CLEANUP_FAILED');}
+            finally {lease?.release();d.clear();deleting.delete(student);}
+        },
         async remove(owner,signal) {
             const student=String(owner);
             if (!account(owner) || deleting.has(student) || signal?.aborted) throw new SandboxError();

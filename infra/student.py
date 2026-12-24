@@ -483,6 +483,7 @@ class Student:
         apply_quota(pid, self.data["sys"], self.data["sys_inodes"])
 
     def create(self, plan, limits):
+        require(not os.path.lexists(STUDENTS / (".retired-" + self.sid)), "Identificator retras.")
         if self.data is None:
             require(not lookup("container", self.name) and not lookup("network", self.network),
                     "Nume Docker deja folosit.")
@@ -583,6 +584,8 @@ class Student:
 
     def delete(self):
         if self.data is not None:
+            require(self.data["phase"] not in ("held", "sealed", "layerGone", "networkGone", "homeGone", "released"),
+                    "Continuă procedura de ștergere a contului.")
             # Only numeric manager identities can have a second live home bind.
             if re.fullmatch(r"[1-9][0-9]{0,31}", self.sid):
                 require(not docker("ps", "-aq", "--filter", "label=educode.worker=v1",

@@ -17,6 +17,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import student as ops
+import account_lifecycle as lifecycle
 from storage import block, encrypted, audit
 
 SOCKET = "/run/educode-verify.sock"
@@ -173,10 +174,10 @@ def filter_traffic(network):
     return servers
 
 
-def verify(student, reply, *, bootstrap=False):
+def verify(student, reply, *, bootstrap=False, phase="ready"):
     d = student.data
     reply["failure"] = "metadata"
-    require(d and d["phase"] == "ready" and d["id"] == student.sid)
+    require(d and d["phase"] == phase and d["id"] == student.sid)
     for key in ("container", "network"):
         require(isinstance(d[key], str) and REF.fullmatch(d[key]))
     require(d["original"] in ("free", "plus", "pro") and d["plan"] in ("free", "plus", "pro"))
@@ -224,7 +225,7 @@ def parse(line):
     payload = json.loads(line)
     require(type(payload) is list and len(payload) == 2)
     action, sid = payload
-    require(action in ("prepare", "check", "live", "delete", "plan") and type(sid) is str and
+    require(action in ("prepare", "check", "live", "delete", "plan") + lifecycle.ACTIONS and type(sid) is str and
             re.fullmatch(r"[1-9][0-9]{0,31}", sid))
     return action, sid
 
@@ -252,7 +253,15 @@ def evidence(action, sid, locks, reply):
         return dict(v=1, student=sid, activePlan=data["plan"])
     ops.safe_dir(ops.STUDENTS, private=True)
     locks.enter_context(locked(ops.STUDENTS, fcntl.LOCK_SH if action in ("check", "live") else fcntl.LOCK_EX))
+    if lifecycle.retired(ops, sid, action):
+        return dict(v=1, student=sid, action=action)
     student = ops.Student(sid)
+    if action in lifecycle.ACTIONS:
+        reply["failure"] = "metadata"
+        ops.host_check(False)
+        lifecycle.step(ops, student, action,
+                       lambda: verify(student, reply, phase=student.data["phase"]))
+        return dict(v=1, student=sid, action=action)
     if student.data:
         cid = student.data.get("container")
         if isinstance(cid, str) and REF.fullmatch(cid):

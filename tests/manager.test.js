@@ -288,3 +288,20 @@ test('cold login double-checks Sentry, then verifies each subsequent exec throug
     assert.equal(f.count('launch'),1);
     assert.equal(f.count('stop'),1);
 });
+
+test('lifecycle accepts only exact operations and owner-matched acknowledgments, never an open',async()=>{
+    const f=harness();
+    const seen=[];
+    f.runtime.lifecycle=async(op,student)=>{seen.push([op,student]);return true;};
+    for(const op of require('../shared/lifecycle')){
+        await deny(f,{op,student:'7',path:'/home/student'},'INVALID_REQUEST');
+        assert.equal(await f.client.run(7,{op}),true);
+        assert.deepEqual(seen.at(-1),[op,'7']);
+    }
+    assert.equal(f.calls.length,0);
+    const runtime=require('../manager/containerRuntime').createRuntime({},{
+        acquire:async()=>({proof:{student:'8',v:1,action:'holdAccount'},release(){}})
+    },()=>{});
+    await assert.rejects(runtime.lifecycle('holdAccount','7'));
+    await assert.rejects(runtime.lifecycle('open','7'));
+});

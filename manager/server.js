@@ -6,11 +6,12 @@ const {Output}=require('./limits');
 const {Gate,writes}=require('./publication');
 const {Scheduler}=require('./scheduler');
 const {Artifacts}=require('./artifacts');
+const lifecycle=require('../shared/lifecycle');
 const {known,job}=require('./jobs');
 const {headerLimit,MiB,SandboxError,frame,frames,READY,OUT,EXIT,DENY,STATE}=require('../shared/protocol');
 
 function createManager({runtime,journal,credentials,identity,audit,maxActive=64,rate=300,streamMs,idleMs,watchMs=1000,capacity,now,graceMs,retainMs,tailBytes}) {
-    const gate=new Gate();
+    const gate=new Gate(), pendingJobs=new Map(), changing=new Set();
     const uploads=journal?.uploadFiles && new (require('./uploads').Uploads)(journal,now);
     const sessions=new Map(), buckets=new Map(), inFlight=new Map(), scheduler=new Scheduler(capacity), artifacts=new Artifacts();
     let active=0;
@@ -29,7 +30,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         const pending=inFlight.get(student)||0;
         // A viewer and its supervised phase can both be long-lived. Keep
         // the last slot inside each ceiling available for Stop and revocation.
-        const control=operation==='stopRun' || operation==='forgetSessions' || operation==='remove';
+        const control=lifecycle.includes(operation) || operation==='stopRun' || operation==='forgetSessions' || operation==='remove';
         if(pending>=12 || (!control && ((pending>=11 && interactive.busy(student)) ||
             (active>=maxActive && interactive.busy()))))
             throw new SandboxError('BUSY');
@@ -94,6 +95,8 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
                 await release?.();
                 if(row && completed && reason!=='CLEANUP_FAILED')await journal.end(row);
             } catch {reason='CLEANUP_FAILED';}
+            pendingJobs.delete(finish);
+            if(lifecycle.includes(operation) && leave)changing.delete(student);
             leave?.();
             if (counted) active--;
             if (admitted) {
@@ -204,7 +207,34 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             consume(student,operation);
             admitted=true;
             timeout(25000);
-            if(operation==='reserve')return finish(null,interactive.reserve(r));
+            if(changing.has(student))throw new SandboxError('BUSY');
+            if(lifecycle.includes(operation)){
+                changing.add(student);
+                leave=()=>{};
+                if(operation==='holdAccount'){
+                    for(const [cancel,id] of pendingJobs)if(id===student)cancel('STOP');
+                    await interactive.drain(student);
+                }
+                if(done)return;
+                leave=gate.enter(student,true);
+                if(interactive.busy(student) || scheduler.busy(student) || runtime.workers.blocked)
+                    throw new SandboxError('BUSY');
+                artifacts.clear(student);
+                if(await runtime.lifecycle(operation,student,signal)!==true)throw new SandboxError('CLEANUP_FAILED');
+                if(operation==='retireAccount'){
+                    const old=journal?.pending().find(entry=>entry.student===student);
+                    if(old)await journal.end(old);
+                    if(uploads)for(const u of uploads.owned(student))await uploads.drop(u);
+                    interactive.forget(student);
+                }
+                return finish(null,true);
+            }
+            pendingJobs.set(finish,student);
+            if(operation==='reserve'){
+                await runtime.tier(student,signal);
+                if(!done)return finish(null,interactive.reserve(r));
+                return;
+            }
             if(operation==='stopRun')return finish(null,interactive.stopRun(r));
             if(operation==='forgetSessions')return finish(null,interactive.forget(student));
             if(operation==='begin'||operation==='follow'){

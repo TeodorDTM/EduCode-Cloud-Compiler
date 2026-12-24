@@ -17,7 +17,7 @@ LEGACY = {f"tests/{name}.test.js" for name in (
 # Counts include Node subtests. A passing file without registered cases is not a test.
 SUITES = {
     "infra": {"infra/verify/test_offline.py": 56},
-    "storage": {"infra/verify/test_storage.py": 12, "infra/verify/test_volume.py": 26,
+    "storage": {"infra/verify/test_retirement.py": 3, "infra/verify/test_storage.py": 12, "infra/verify/test_volume.py": 26,
                 "infra/verify/test_backup.py": 14, "infra/verify/test_content.py": 18, "infra/verify/test_recovery.py": 24,
                 "infra/verify/test_reboot.py": 15, "infra/verify/test_resilience.py": 12,
                 "infra/verify/test_legacy_import.py": 7},
@@ -27,7 +27,7 @@ SUITES = {
     "manager": {"infra/verify/test_operations.py": 6, "infra/verify/test_atomic_files.py": 16,
                 "infra/verify/test_publication_lab.py": 6, "infra/verify/test_transfer_lab.py": 2, "infra/verify/test_reconnect_lab.py": 4,
                 "tests/downloads.test.js": 7, "tests/uploads.test.js": 11, "tests/publication.test.js": 15, "tests/supervision.test.js": 25, "tests/workers.test.js": 22,
-                "tests/operation-limits.test.js": 14, "tests/manager.test.js": 15, "tests/interactive.test.js": 16,
+                "tests/operation-limits.test.js": 14, "tests/manager.test.js": 16, "tests/interactive.test.js": 16,
                 "tests/manager-boundary.test.js": 4, "infra/verify/test_manager.py": 12},
     "build-tabs": {"tests/build-diagnostics.test.js": 3, "tests/workspace-tab-order.test.js": 1},
     "app": {

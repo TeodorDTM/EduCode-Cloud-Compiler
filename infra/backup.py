@@ -121,7 +121,7 @@ def sources(root):
         require(stat.S_ISDIR((root/name).lstat().st_mode))
     result = {"platform":root}
     for path in sorted(inventory(root/"students")):
-        if path.name == ".next":
+        if path.name == ".next" or re.fullmatch(r"[.]retired-[1-9][0-9]{0,31}", path.name):
             require(stat.S_ISREG(path.lstat().st_mode))
             continue
         # Owner directories are trusted platform state. Check home itself
@@ -284,6 +284,10 @@ def snapshot(root, key):
 
 def restore(root,name,key,student=None,*,test=False,platform=False,export=False,legacy=False):
     require(SET.fullmatch(name))
+    if student is not None:
+        require(STUDENT.fullmatch(student))
+        if os.path.lexists(root / "students" / (".retired-" + student)):
+            raise s.Failure("account_retired")
     directory = root/"backups"/name
     require(stat.S_ISDIR(directory.lstat().st_mode))
     recovery = root/"recovery"

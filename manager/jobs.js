@@ -7,7 +7,9 @@ const {account,fullId}=require('./sandboxPolicy');
 const {policy}=require('./limits');
 const guest=require('./guest');
 
+const lifecycle=require('../shared/lifecycle');
 const schema={
+    ...Object.fromEntries(lifecycle.map(action=>[action,[]])),
     reserve:['kind'],begin:['id','kind','after','path','lang'],follow:['id','kind','after','path'],
     stopRun:['id'],forgetSessions:[],
     open:['expected'],remove:[],resume:['session'],init:['expected'],mkdirWorkspace:['path'],
@@ -105,7 +107,7 @@ function job(request,tier='pro',artifactSize=0) {
     try {validate(request);}
     catch (error) {throw error instanceof SandboxError ? error : new SandboxError('INVALID_REQUEST');}
     const {op,path,lang,name,fileName,destination,size,artifact}=request;
-    if (['open','remove','resume','begin','follow','reserve','stopRun','forgetSessions'].includes(op)) return null;
+    if (lifecycle.includes(op) || ['open','remove','resume','begin','follow','reserve','stopRun','forgetSessions'].includes(op)) return null;
     const limits=policy(op,tier);
     if (size>limits.file || request.total>limits.file) throw new SandboxError('FILE_LIMIT');
     for (const value of [path,destination,name && posix.join(path,name,fileName||'')]) {
