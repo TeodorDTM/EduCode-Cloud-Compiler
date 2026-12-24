@@ -15,3 +15,7 @@ Se aplică [03](THREAT-03.md), [04](THREAT-04.md) și [08–09](THREAT-0809.md).
 Managerul înregistrează evenimente structurate session_create, reattach, duplicate_start, detach, reconcile, grace_expired, expiry, session_reaped și session_reap_failed. Câmpurile sunt timpul UTC, elevul pseudonim, tipul și motivul sau starea. ID-urile de operații din 08 sunt independente de ID-ul de reatașare. Fără conținut, comenzi, căi, variabile, chei de sesiune ori erori brute. Nu exporta jurnalul. Păstrează-l numai pentru operatorii autorizați, maximum șapte zile în laborator inclusiv copii. Fără backup al bufferelor sau al reperelor active. La ștergerea confirmată a contului, managerul elimină istoricul asociat. Nu se pretinde ștergerea fizică imediată a memoriei JS.
 
 Health expune runs.active pentru lanțurile în curs, runs.orphaned pentru cele fără abonat, runs.expired pentru expirări și refuzuri cu motiv diferit de STOP, runs.reaped pentru workeri Run orfani eliminați. sessions.active include detașatele, sessions.detached este submulțimea lor, sessions.expired contabilizează expirările și întreruperile. Contoarele cumulative se resetează la restart. Urmărește separat pools, cleanupBlocked și shellCleanupBlocked. Un contor zero nu înlocuiește inspecția externă.
+
+## Actualizare 16–17
+
+[Modelul pentru PC comun și loguri](PRIVACY-1617.md#jurnale-și-amenințări) acoperă file vechi, cache, revocare și limitele browserului. [Ștergerea recuperabilă](DELETION-17.md) adaugă ordinea efectelor, protecția la reutilizarea ID-ului și limita restaurării dintr-un set anterior.

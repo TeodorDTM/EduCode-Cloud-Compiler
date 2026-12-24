@@ -104,3 +104,17 @@ Health folosește exclusiv cererea exactă `{"op":"health"}` cu SO_PEERCRED. Com
 | Terminal în browser | xterm 5.000 linii. Pagina Terminal serializează până la 600 linii în sessionStorage per filă, cu ID-ul shell-ului, cursorul procesat și termen verificat la restaurare de 12 h. Workspace reține proiectul și ID-ul, fără copie de ecran. Fără storage, reconectarea rămâne disponibilă pe pagina vie |
 
 Cât timp există operații interactive, managerul păstrează ultimul loc din cele 64 globale și din cele 12 ale fiecărui cont cu astfel de operații pentru control (Stop, revocare, ștergere). Fiecare abonament și fiecare fază internă activă ocupă câte un loc. În lipsa altor sarcini, încap 31 de terminale cu abonament simultan sau până la 32 dacă unele sunt detașate. Un val de conexiuni în curs de validare ori atingerea limitei de cereri poate produce în continuare BUSY sau RATE_LIMIT. Stop se poate repeta cu același ID.
+
+## Sesiuni și ștergere 16 și 17
+
+| Mecanism | Valoare în prototip |
+|---|---|
+| Sesiuni SQLite | 10 per elev, 15 min de inactivitate, 12 h absolut. Curățare la 5 min. `security_events` expiră la 30 zile |
+| Browser | Avertizare cu 2 min înainte, control la 2 s, activitate obișnuită cel mult o dată la 30 s, verificare HTTP la 30 s, Socket.IO la 15 s și la fiecare mesaj. Verificarea altor file așteaptă 250 ms, curățarea asincronă cel mult 800 ms |
+| Ciorne | În filă cel mult sesiunea și termenul propriu, 12 h pentru Workspace și 15 min pentru perechea de recuperare. O singură copie criptată opțională, limitată de stocarea browserului și de sesiune |
+| Solicitarea ștergerii | JSON maximum 16 KiB, 5 încercări per cont în 15 min, autentificare veche de cel mult 5 min și parola actuală. `DELETE_HOLD_DAYS` 1–30, implicit 7 |
+| Reluare | La pornire, la cerere și la fiecare 15 s. Cel mult 16 conturi per selecție, rezervare 120 s, 8 încercări per etapă. Întârziere 15 s × 2 la puterea numărului de erori precedente, plafon 1 h |
+| Verificator și manager | Maximum 32 de cifre pentru identificatorul de mediu, fără argumente libere la operațiile de retragere. Alarmă verificator 15 s, termen client de verificare 16 s. Refuzurile păstrează starea pentru reluare |
+| Operator | `accounts.js list` cel mult 10.000 de rezultate per stare, `health` doar agregate. [Intervenții și aprobări](DELETION-17.md) |
+
+Orele sunt termene de politică și limite software. Întârzierea unui tab suspendat, a serverului sau a furnizorului de e-mail se verifică separat.

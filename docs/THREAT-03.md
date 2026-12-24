@@ -13,3 +13,7 @@ Presupunem că atacatorul controlează complet Express, inclusiv SQLite, sesiuni
 **Risc rezidual.** Identitatea de la kernel dovedește doar cine apelează serviciul. Un web compromis poate pretinde orice ID numeric, inclusiv pentru a citi, modifica sau șterge datele acelui elev, crea conturi fictive sau consuma capacitatea comună. Verificarea proprietarului leagă resursele de ID-ul declarat. Izolarea, cotele, filtrul și limitele reduc efectul asupra gazdei. Autorizarea independentă a persoanei ar cere o sursă de identitate din afara webului. Nu există atomicitate între Docker și SQLite sau între inspect și start. O întrerupere poate lăsa o operație deja expediată în curs. Închiderea unui flux nu garantează dispariția descendenților din invitat. Nu deschide pilotul înaintea celorlalte controale P0.
 
 [Modelul 08–09](THREAT-0809.md) descrie izolarea operațiilor de fișiere și Run, inclusiv curățarea după închiderea fluxului. Riscurile de identitate și de indisponibilitate a daemonului rămân.
+
+## Actualizare 16–17
+
+[Modelul pentru PC comun și loguri](PRIVACY-1617.md#jurnale-și-amenințări) acoperă file vechi, cache, revocare și limitele browserului. [Ștergerea recuperabilă](DELETION-17.md) adaugă ordinea efectelor, protecția la reutilizarea ID-ului și limita restaurării dintr-un set anterior.

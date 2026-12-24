@@ -57,3 +57,7 @@ Au trecut 447 de teste offline și 38 pe server local. În această continuare s
 - Înregistrarea aprobată cere `--overlay2=none --allow-suid=true --directfs=false`. Persistența și sudo extind controlul în invitat. Compară cu ajutorul versiunii instalate și cu argumentele Sentry. [Opțiunile runsc](https://github.com/google/gvisor/blob/master/runsc/config/flags.go) pot varia între versiuni. Absența dovezii sau o valoare necunoscută necesită revizie. Controlul selectiv nu certifică toate opțiunile interne.
 - Limitele individuale nu rezervă capacitate globală. Monitorizează presiunea memoriei, latența stocării, inode-urile, spațiul fizic, cererile de manager și vârsta ultimului set extern verificat. Filtrul IP al gazdei nu autentifică toate serviciile de pe IP-uri partajate. Persistența unui pachet sau accesul la un mirror nu garantează integritatea acestuia.
 - Nu deschide pilotul înaintea reviziei independente, a probelor pe volumul nou și pe Ubuntu Server, a recuperării externe și a celorlalte controale P0. Dacă nu se poate demonstra izolarea cerută, păstrează execuția blocată și evaluează gazde sau VM-uri dedicate.
+
+## Actualizare 16–17
+
+[Modelul pentru PC comun și loguri](PRIVACY-1617.md#jurnale-și-amenințări) acoperă file vechi, cache, revocare și limitele browserului. [Ștergerea recuperabilă](DELETION-17.md) adaugă ordinea efectelor, protecția la reutilizarea ID-ului și limita restaurării dintr-un set anterior.
