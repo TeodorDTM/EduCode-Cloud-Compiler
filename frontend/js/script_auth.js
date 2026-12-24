@@ -203,6 +203,10 @@
     }));
 
     const params = new URLSearchParams(location.search);
+    if(params.get('ended')==='1'){
+        ui.setError('login-error','Sesiunea s-a încheiat. Ciornele din browser au fost șterse. După autentificare, verifică ultima versiune salvată.');
+        window.history.replaceState(null,'','/auth');
+    }
     if(params.get('deletion')==='pending'){
         ui.setSuccess('login-error','Am înregistrat cererea. Pentru anulare, contactează administratorul școlii înainte de termenul din e-mail.');
         window.history.replaceState(null,'','auth');

@@ -146,7 +146,7 @@ function initControls() {
 function saveSettings() {
     const revision = ++settingsRevision;
     const snapshot = JSON.stringify(currentSettings);
-    EduPrivacy.storage.setItem('educode_editor_settings', snapshot);
+    try{EduPrivacy.storage.setItem('educode_editor_settings', snapshot);}catch{}
     clearTimeout(badgeTimer);
     document.getElementById('autosave-badge')?.classList.remove('visible');
     showStatus('Saving…', '');

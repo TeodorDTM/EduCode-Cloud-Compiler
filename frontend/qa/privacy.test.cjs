@@ -102,3 +102,38 @@ test('idle timeout warns two minutes early with keyboard-accessible choices',asy
     buttons[0].onclick();
     await shown;
 });
+test('a suspended dirty tab locks on wake and explains unconfirmed work without identifying anyone',async()=>{
+    const {context:c,redirects}=fixture(-1);
+    c.EduPrivacy.register({dirty:()=>true});
+    c.sessionStorage.setItem('draft','secret');
+    await c.tick();
+    assert.equal(c.sessionStorage.length,0);
+    assert.deepEqual(redirects,['/auth?action=login&ended=1']);
+});
+test('a device snapshot needs consent, round trips only dirty tabs and expires with the session',async()=>{
+    const localStorage=memory(),button={},owner={view:'one',expires:Date.now()+900000};
+    let consent=false,requests=0;
+    const context={window:{crypto},crypto,localStorage,document:{getElementById:()=>button},
+        getSession:()=>owner,getAuthHeaders:()=>({}),EduPrivacy:{leaving:false},
+        EduDialog:{alert:async()=>{},confirm:async()=>consent},atob,btoa,TextEncoder,TextDecoder,
+        fetch:async()=>{requests++;return {ok:true,json:async()=>({key:Buffer.alloc(32,1).toString('base64')})};}};
+    vm.runInNewContext(fs.readFileSync('frontend/js/private-drafts.js','utf8'),context);
+    const ws={storage:memory(),tabs:new Map([[1,{dirty:true,model:{}}]]),key:'draft',persist(){
+        this.storage.setItem(this.key,JSON.stringify({tabs:[{content:'private',dirty:true},{content:'saved'}]}));
+    }};
+    await context.setupPrivateDrafts(ws);
+    await button.onclick();
+    assert.equal(requests+localStorage.length,0);
+    consent=true;
+    await button.onclick();
+    assert.equal(requests,1);
+    assert.doesNotMatch(localStorage.getItem('synq-draft'),/private|saved|AQEBAQEBAQEB/);
+    ws.storage.clear();
+    await context.setupPrivateDrafts(ws);
+    assert.deepEqual(JSON.parse(ws.storage.getItem(ws.key)).tabs,[{content:'private',dirty:true}]);
+    ws.storage.clear();
+    owner.view='two';
+    await context.setupPrivateDrafts(ws);
+    assert.equal(localStorage.length+ws.storage.length,0);
+    assert.equal(requests,2);
+});

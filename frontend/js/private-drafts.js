@@ -52,7 +52,7 @@ async function setupPrivateDrafts(ws){
     let previous;
     try{previous=JSON.parse(localStorage.getItem('synq-draft'));}catch{return;}
     if(previous && (previous.owner!==owner || previous.expires<=Date.now())){
-        localStorage.removeItem('synq-draft');
+        try{localStorage.removeItem('synq-draft');}catch{return;}
         previous=null;
     }
     button.hidden=false;

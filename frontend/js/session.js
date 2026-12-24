@@ -30,7 +30,7 @@ const EduPrivacy=window.EduPrivacy=(()=>{
     for(const key of ['educode_session','educode_editor_settings','educode_ws_active'])
         attempt(()=>localStorage.removeItem(key));
     function send(message){
-        if(channel)return attempt(()=>channel.postMessage(message));
+        if(channel){try{channel.postMessage(message);return;}catch{}}
         attempt(()=>{localStorage.setItem(boundary,message);localStorage.removeItem(boundary);});
     }
     function receive(message){
@@ -71,7 +71,10 @@ const EduPrivacy=window.EduPrivacy=(()=>{
         ];
         await Promise.race([Promise.allSettled(jobs.map(job=>job())),new Promise(r=>setTimeout(r,800))]);
     }
-    async function exit(announce=true,destination='/auth?action=login'){
+    function ended(){
+        return editor?.dirty()?'/auth?action=login&ended=1':'/auth?action=login';
+    }
+    async function exit(announce=true,destination=ended()){
         if(closed)return;
         if(announce)send('exit');
         await purge();
@@ -160,7 +163,7 @@ const EduPrivacy=window.EduPrivacy=(()=>{
         });
         return warning;
     }
-    async function prepare(){
+    async function prepare(confirmed=false){
         if(closed)return false;
         otherDirty=false;
         send('check');
@@ -169,10 +172,10 @@ const EduPrivacy=window.EduPrivacy=(()=>{
             await EduDialog.alert('Ai modificări nesalvate în altă filă. Revino în acea filă pentru a le salva, descărca sau abandona.');
             return false;
         }
-        return prompt();
+        return confirmed || prompt();
     }
-    async function logout(everywhere=false,forced=false){
-        if(closed || (!forced && !await prepare()))return;
+    async function logout(everywhere=false,forced=false,confirmed=false){
+        if(closed || (!forced && !await prepare(confirmed)))return;
         if(forced)hide();
         try{
             const r=await fetch(everywhere?'/api/logout-all':'/api/logout',{
@@ -184,7 +187,7 @@ const EduPrivacy=window.EduPrivacy=(()=>{
                 return;
             }
         }
-        await exit();
+        await exit(true,forced?ended():'/auth?action=login');
     }
 
     let lastActivity=0,lastCheck=0;
@@ -215,7 +218,7 @@ const EduPrivacy=window.EduPrivacy=(()=>{
         if(Date.now()>=deadline){clearInterval(timer);return logout(false,true);}
         if(Date.now()-lastCheck>=30000)void check();
         if(deadline-Date.now()<=120000 && !warning){
-            if(await prompt(true))await logout(false,true);
+            if(await prompt(true))await logout(false,false,true);
         }
     }
     if(view){
