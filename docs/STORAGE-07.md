@@ -58,12 +58,16 @@ sudo ./infra/setup-storage.sh close --apply
 
 La un refuz, oprește succesiunea de comenzi. Păstrează codul `stage` și numele operației. Nu trimite parole, registrul volumului, configurația web, ieșiri din invitat sau istoricul terminalului.
 
+La deschiderea volumului, așteaptă cererea de parolă a utilitarului cryptsetup într-un terminal local privat. Scriptul dezactivează afișarea caracterelor înainte de prompt. Tastează parola LUKS și apasă Enter o dată. Dacă apar caracterele tastate, oprește-te cu Ctrl+C. Dacă parola a fost expusă, urmează [rotația](#rotație-antet-și-pierdere) după redeschidere, cu serviciile oprite. Păstrează accesul existent până când ai verificat noul slot și recuperarea.
+
 | Cod | Ce verifici înainte de reluare |
 |---|---|
 | swap_active, swap_status, core_pattern | Verifică `free -h`, `cat /proc/swaps` și `cat /proc/sys/kernel/core_pattern`. Sunt necesare doar antetul listei de swap și `\|/bin/false`. Reaplică profilul 07 după reboot |
 | mapper_node, mount_identity | Verifică dispozitivul `/dev/mapper/educode-data` și montarea exactă `/srv/educode`. După reboot, dacă ambele lipsesc, urmează redeschiderea volumului existent. Pentru [proba modificărilor externe](RESULTS-1011.md#reluarea-probei-externe-după-reboot) lasă webul oprit |
 | setup_context, setup_lock | Verifică ruta de operare, identitatea operatorului și eventualele operații administrative concurente. Nu elimina blocarea |
 | volume_record, mountpoint, backing_device | Verifică instalarea 07, proprietarii, registrul existent, montările și suportul dedicat. Nu recrea volumul și nu suprascrie registrul |
+| luks_terminal | Deschide o fereastră nouă de terminal local. Rulează comanda în prim-plan, fără redirecționări. Verifică dacă terminalul permite ascunderea caracterelor |
+| luks_open_cancelled | Deschiderea a fost întreruptă. Rezultatul autentificării este necunoscut. Dacă profilul 07 este încă activ și serviciile au rămas oprite, rulează `sudo ./infra/setup-storage.sh open --apply && sudo ./infra/setup-storage.sh health` din rădăcina proiectului |
 | luks_open, luks_open_exit, luks_open_timeout | Confirmă local identitatea suportului și diagnosticul cryptsetup. Codul singur nu identifică o parolă greșită |
 | xfs_identity, xfs_mount, xfs_quotas, layout | Verifică identitatea XFS, montarea, prjquota și directoarele private. Păstrează serviciile oprite până la confirmarea completă |
 

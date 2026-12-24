@@ -2,10 +2,12 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import termios
 import unittest
 from unittest.mock import patch
 
@@ -82,6 +84,58 @@ class Volume(unittest.TestCase):
                 v.mount_volume("open", "loop", 32)
             create.assert_not_called()
         self.command.assert_not_called()
+
+    def test_existing_volume_prompt_disables_echo_and_restores_terminal_on_cancel(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        original = termios.tcgetattr(slave)
+        events = StringIO()
+
+        def cancel(*args, **kwargs):
+            self.assertFalse(termios.tcgetattr(slave)[3] & (termios.ECHO | termios.ECHONL))
+            raise KeyboardInterrupt
+
+        self.command.side_effect = cancel
+        with patch.object(v, "locked"), patch.object(v.s, "no_spill"), patch.object(v, "trusted"), \
+                patch.object(v, "bare"), patch.object(v.s, "mounts", return_value=[]), \
+                patch.object(v.s, "pin", return_value={"kind": "loop", "uuid": "fixture"}), \
+                patch.object(v, "attach", return_value=Path("/dev/fixture")), patch.object(v.s, "check_header"), \
+                patch.object(v.os.path, "lexists", side_effect=[True, False, False]), \
+                patch.object(v.os, "tcgetpgrp", return_value=os.getpgrp()), \
+                patch.object(v.sys, "stdin") as tty, redirect_stderr(events), \
+                patch.object(v, "layout") as layout, self.assertRaises(SystemExit) as failure:
+            tty.fileno.return_value = slave
+            v.main(["open", "--apply"])
+        self.assertEqual(failure.exception.code, 130)
+        self.assertEqual(termios.tcgetattr(slave), original)
+        self.command.assert_called_once_with("cryptsetup", "open", "--type", "luks2", Path("/dev/fixture"),
+                                             v.s.NAME, prompt=True)
+        layout.assert_not_called()
+        self.assertIn("luks_open_cancelled", events.getvalue())
+        self.assertNotIn("Traceback", events.getvalue())
+
+    def test_open_refuses_redirected_input_before_prompt(self):
+        with open(os.devnull) as stream, patch.object(v.sys, "stdin", stream), \
+                patch.object(v.s, "check_header"), patch.object(v.os.path, "lexists", return_value=False), \
+                self.assertRaisesRegex(v.s.Failure, "^luks_terminal$"):
+            v.unlock(Path("/dev/fixture"), {"uuid": "fixture"})
+        self.command.assert_not_called()
+
+    def test_prompt_restores_terminal_on_success_and_rejects_background_process(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        before = termios.tcgetattr(slave)
+        with patch.object(v.sys, "stdin") as tty, redirect_stderr(StringIO()), \
+                patch.object(v.os, "tcgetpgrp", side_effect=[os.getpgrp(), os.getpgrp() + 1]):
+            tty.fileno.return_value = slave
+            with v.private_prompt():
+                self.assertFalse(termios.tcgetattr(slave)[3] & termios.ECHO)
+            self.assertEqual(termios.tcgetattr(slave), before)
+            with self.assertRaisesRegex(v.s.Failure, "^luks_terminal$"), v.private_prompt():
+                self.fail("Background process admitted")
+        self.assertEqual(termios.tcgetattr(slave), before)
 
     def test_cli_dry_run_and_reject_arbitrary_devices(self):
         for args,ok in [([],True), (["create","--dev"],True), (["create","--new-lv",str(v.s.LV)],True),

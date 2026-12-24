@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import termios
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -133,10 +134,37 @@ def create(kind, size):
         os.fsync(out.fileno())
 
 
+@contextmanager
+def private_prompt():
+    # cryptsetup alone reads the passphrase. Disable echo before it can
+    # display its prompt and discard typeahead on both transitions.
+    try:
+        fd = sys.stdin.fileno()
+        require(os.isatty(fd) and os.tcgetpgrp(fd) == os.getpgrp())
+        original = termios.tcgetattr(fd)
+    except (OSError, ValueError, termios.error):
+        raise s.Failure("luks_terminal") from None
+    hidden = original.copy()
+    hidden[3] &= ~(termios.ECHO | termios.ECHONL)
+    try:
+        try:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, hidden)
+            if termios.tcgetattr(fd)[3] & (termios.ECHO | termios.ECHONL):
+                raise s.Failure("luks_terminal")
+            print("Așteaptă promptul LUKS. Tastează parola local și apasă Enter. Caracterele rămân ascunse.",
+                  file=sys.stderr, flush=True)
+            yield
+        finally:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, original)
+    except termios.error:
+        raise s.Failure("luks_terminal") from None
+
+
 def unlock(raw, record):
     s.check_header(raw, record["uuid"])
     require(not os.path.lexists(s.MAPPER))
-    run("cryptsetup", "open", "--type", "luks2", raw, s.NAME, prompt=True)
+    with private_prompt():
+        run("cryptsetup", "open", "--type", "luks2", raw, s.NAME, prompt=True)
     s.mapping(s.SYS / s.node_id(s.MAPPER), record, mounted=False)
 
 
@@ -186,7 +214,10 @@ def mount_volume(action, kind, size):
             with s.stage("backing_device"):
                 raw = attach() if record["kind"] == "loop" else s.LV
             with s.stage("luks_open"):
-                unlock(raw, record)
+                try:
+                    unlock(raw, record)
+                except KeyboardInterrupt:
+                    raise s.Failure("luks_open_cancelled") from None
     else:
         with s.stage("mountpoint"):
             bare()
@@ -334,6 +365,11 @@ def main(argv):
                 s.verify()
     except Exception as error:
         s.audit(action, "deny", error)
+        if isinstance(error, s.Failure) and str(error) == "luks_open_cancelled":
+            print("Deschidere întreruptă. Lasă serviciile oprite și reia open când ești pregătit.", file=sys.stderr)
+            sys.exit(130)
+        if isinstance(error, s.Failure) and str(error) == "luks_terminal":
+            sys.exit("Folosește un terminal local interactiv, fără redirecționări. Verifică docs/STORAGE-07.md.")
         if isinstance(error, s.Failure) and str(error) == "swap_active":
             sys.exit("Swap activ. Verifică memoria cu free -h și urmează pornirea din docs/STORAGE-07.md.")
         if isinstance(error, s.Failure) and str(error) == "core_pattern":
