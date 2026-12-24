@@ -46,6 +46,12 @@ def step(ops, student, action, verify):
     require(not ops.docker("ps", "-aq", "--filter", "label=educode.worker=v1",
                            "--filter", "label=educode.student=" + sid))
     c, net = student.owned("container"), student.owned("network")
+    # A missing name is insufficient after a lost response. Check the original
+    # immutable ID too. Never follow a renamed or replaced object.
+    if not c:
+        require(not ops.docker("container", "ls", "-a", "--no-trunc", "-q", "--filter", "id=" + data["container"]))
+    if not net:
+        require(not ops.docker("network", "ls", "--no-trunc", "-q", "--filter", "id=" + data["network"]))
     if net:
         require(set(net.get("Containers") or {}) <= {data["container"]} and
                 (c or not net.get("Containers")))
@@ -53,6 +59,7 @@ def step(ops, student, action, verify):
     if action in ACTIONS[:3]:
         require(phase in (("ready", "held") if action != "stopAccount" else ("held", "sealed")))
         require(c and net and c["HostConfig"]["Runtime"] == "runsc")
+        student.container_project()
         verify()
         if action == "releaseAccount":
             student.save(phase="ready")
@@ -67,13 +74,19 @@ def step(ops, student, action, verify):
         require(phase in ("sealed", "layerGone") and net)
         if c:
             require(phase == "sealed" and not c["State"]["Running"])
-            pid = ops.upper_project(c)
+            _, pid = student.container_project()
             require(pid == data["sys_project"])
             ops.quota(f"limit -p isoft=0 ihard=0 {pid}")
             row = ops.report(pid, inodes=True)
             require(row and row["soft_inodes"] == row["limit_inodes"] == 0)
             ops.docker("rm", data["container"])
         require(not student.owned("container"))
+        if phase == "sealed":
+            # Docker owns the layer's block limit. Never edit a free project
+            # after removal. Require zero usage before retiring its binding.
+            blocks, files = ops.report(data["sys_project"]), ops.report(data["sys_project"], inodes=True)
+            require(not blocks or blocks["used_bytes"] == 0)
+            require(not files or files["used_inodes"] == files["limit_inodes"] == files["soft_inodes"] == 0)
         student.save(phase="layerGone")
         return
     require(not c)

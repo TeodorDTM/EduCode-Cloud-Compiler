@@ -127,6 +127,7 @@ def sources(root):
         # Owner directories are trusted platform state. Check home itself
         # only within the individual fault boundary.
         require(STUDENT.fullmatch(path.name) and stat.S_ISDIR(path.lstat().st_mode))
+        require(not os.path.lexists(root / "students" / (".retired-" + path.name)))
         result["home-"+path.name] = path/"home"
     require(len(result) <= MAX_ITEMS)
     return result
@@ -288,6 +289,7 @@ def restore(root,name,key,student=None,*,test=False,platform=False,export=False,
         require(STUDENT.fullmatch(student))
         if os.path.lexists(root / "students" / (".retired-" + student)):
             raise s.Failure("account_retired")
+        print("Verifică registrul curent al retragerilor înainte de a folosi copia din carantină.", file=sys.stderr)
     directory = root/"backups"/name
     require(stat.S_ISDIR(directory.lstat().st_mode))
     recovery = root/"recovery"

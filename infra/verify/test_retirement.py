@@ -27,7 +27,7 @@ class Retirement(unittest.TestCase):
         self.filter = self.enterContext(patch.object(egress, "membership"))
         self.enterContext(patch.object(ops, "report", return_value=dict(
             used_bytes=0, limit_bytes=0, soft_inodes=0, used_inodes=0, limit_inodes=0)))
-        self.enterContext(patch.object(ops, "upper_project", return_value=8))
+        self.policy = self.enterContext(patch.object(ops, "check_policy", return_value=8))
         self.enterContext(patch.object(ops, "project", return_value=ops.MIN_HOME))
         self.enterContext(patch.object(ops, "lookup", side_effect=lambda kind, name: self.objects.get(kind)))
         self.enterContext(patch.object(ops, "remove_home", side_effect=lambda path: path.rmdir()))
@@ -37,14 +37,17 @@ class Retirement(unittest.TestCase):
         s.home.mkdir()
         s.data = {}
         s.save(id="7", phase="ready", instance="c"*32, container="a"*64, network="b"*64,
-               project=ops.MIN_HOME, sys_project=8)
-        self.objects.update(container=dict(Id="a"*64, Config=dict(Labels=s.labels),
+               project=ops.MIN_HOME, sys_project=8, sys=123, image="image", original="free")
+        self.objects.update(container=dict(Id="a"*64, Image="image", Config=dict(Labels={**s.labels, "educode.plan": "free"}),
                             HostConfig=dict(Runtime="runsc"), State=dict(Running=True)),
                             network=dict(Id="b"*64, Labels=s.labels))
         (ops.STUDENTS / "8" / "home").mkdir(parents=True)
         self.verify = Mock()
 
     def docker(self, *args):
+        if args[:2] in (("container", "ls"), ("network", "ls")):
+            self.assertEqual(args[-1], "id=" + ("a" if args[0] == "container" else "b") * 64)
+            return ""
         if args[0] == "ps":
             self.assertEqual(args[-1], "label=educode.student=7")
             return ""
@@ -85,6 +88,25 @@ class Retirement(unittest.TestCase):
         self.quota.assert_not_called()
         self.assertTrue(self.objects["container"]["State"]["Running"])
 
+    def test_deny_unverified_policy_renamed_container_and_nonempty_layer(self):
+        self.policy.side_effect = ValueError()
+        with self.assertRaises(ValueError):
+            self.step("holdAccount")
+        self.policy.side_effect = None
+        self.step("holdAccount")
+        self.step("stopAccount")
+        original = self.objects.pop("container")
+        with patch.object(ops, "docker", side_effect=lambda *a: "a"*64 if a[0] == "container" else ""):
+            with self.assertRaises(ValueError):
+                self.step("purgeContainer")
+        self.objects["container"] = original
+        with patch.object(ops, "report", return_value=dict(used_bytes=1, used_inodes=1, limit_inodes=0, soft_inodes=0)):
+            with self.assertRaises(ValueError):
+                self.step("purgeContainer")
+        self.assertEqual(ops.Student("7").data["phase"], "sealed")
+        self.step("purgeContainer")
+        self.assertEqual(ops.Student("7").data["phase"], "layerGone")
+
     def test_exclude_from_new_backups_and_block_old_restore(self):
         import secrets
         key = secrets.token_urlsafe(32).encode()
@@ -97,6 +119,9 @@ class Retirement(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "account_retired"):
             backup.restore(self.root, old, key, "7")
         self.assertTrue(backup.restore(self.root, old, key, "8").is_dir())
+        (ops.STUDENTS / "7" / "home").mkdir(parents=True)
+        with self.assertRaises(ValueError):
+            backup.sources(self.root)
 
 
 class LabGuards(unittest.TestCase):

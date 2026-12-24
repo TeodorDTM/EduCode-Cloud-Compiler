@@ -88,6 +88,7 @@ def main():
         target, witness = ids
         original = ops.Student(target).data
         neighbor = ops.Student(witness).data
+        started = ops.Student(target).owned("container")["State"]["StartedAt"]
         with subprocess.Popen(args(target, "exercise"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               bufsize=0, **params) as child:
             try:
@@ -109,6 +110,7 @@ def main():
                     if stage == "restored":
                         c = ops.Student(target).owned("container")
                         require(c["Id"] == original["container"] and c["State"]["Running"])
+                        require(c["State"]["StartedAt"] != started)
                     if stage == "active":
                         require(len(containers("educode.kind=run") & containers("educode.student=" + target)) == 1)
                         require((intents / ("shell-" + target)).exists())
@@ -128,6 +130,10 @@ def main():
         blocks, files = ops.report(pid), ops.report(pid, inodes=True)
         require(not blocks or blocks["limit_bytes"] == blocks["used_bytes"] == 0)
         require(not files or files["limit_inodes"] == files["used_inodes"] == files["soft_inodes"] == 0)
+        pid = original["sys_project"]
+        blocks, files = ops.report(pid), ops.report(pid, inodes=True)
+        require(not blocks or blocks["used_bytes"] == 0)
+        require(not files or files["used_inodes"] == files["limit_inodes"] == files["soft_inodes"] == 0)
         with lab_preflight.egress.locked() as policy:
             require(original["network"] not in policy["networks"] and neighbor["network"] in policy["networks"])
             lab_preflight.egress.verify(policy)
