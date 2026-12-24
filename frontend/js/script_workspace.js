@@ -196,7 +196,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Run ──────────────────────────────────────────────────────
     const runButton = document.getElementById('btn-run');
     const take = document.getElementById('run-take');
-    const peers = typeof BroadcastChannel==='function'?new BroadcastChannel('synq-runs-'+userId):null;
+    const runKey='synq_run_v1_'+userId;
+    let peers;
+    try { peers=new BroadcastChannel('synq-runs-'+userId); } catch { /* Single tab. */ }
+    function remember(id){
+        try {
+            if(id)sessionStorage.setItem(runKey,JSON.stringify({id,expires:Date.now()+600000}));
+            else sessionStorage.removeItem(runKey);
+        } catch { /* Reload recovery is optional. */ }
+    }
     let offered=null, saving=false, diagnostics='', retry=false;
     function setBusy(busy){
         runButton.setAttribute('aria-busy',String(busy));
@@ -211,6 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const live=EduLive.channel(socket,{kind:'run',
         created:id=>{
+            remember(id);
             peers?.postMessage({id});
             stopButton.disabled=false;
         },
@@ -233,6 +242,7 @@ document.addEventListener('DOMContentLoaded', () => {
             acceptsInput=state==='running';
             runStatus.textContent=EduLive.describe(message);
             if(live.active)return;
+            remember(null);
             if(state==='taken')offer(live.id);
             else if(live.id)peers?.postMessage({ended:live.id});
             if(inputSpan){inputSpan.textContent=currentInputLine;inputSpan=null;}
@@ -241,6 +251,12 @@ document.addEventListener('DOMContentLoaded', () => {
             diagnostics='';runTicket=null;
         }
     });
+    try {
+        const raw=sessionStorage.getItem(runKey);
+        const previous=raw && raw.length<=160 && JSON.parse(raw);
+        if(EduLive.valid(previous?.id) && previous.expires>Date.now())live.open({id:previous.id});
+        else remember(null);
+    } catch { remember(null); }
     if(peers){
         peers.onmessage=({data})=>{
             if(data?.ask && live.active && live.id)peers.postMessage({id:live.id});
@@ -267,7 +283,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const id=offered;
         offer(null);
         outputContent.replaceChildren();currentInputLine='';inputSpan=null;
-        live.open({id});outputContent.focus();
+        remember(id);live.open({id});outputContent.focus();
     });
     runButton.addEventListener('click',async()=>{
         if(retry)return live.retry();

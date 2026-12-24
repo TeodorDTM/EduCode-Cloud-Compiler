@@ -31,6 +31,8 @@ try {
                         handlers['live-id']({id:this.id,turn:p.turn});
                     }
                     if(n==='live-watch'){
+                        peers[p.kind]=s;
+                        this.id=p.id;this.begin=p.begin;
                         this.turn=p.turn;this.n=0;this.path=p.path;this.after=p.after;
                         this.push({resume:true,input:0,after:p.after});
                         this.push({state:'running'});
@@ -60,5 +62,11 @@ try {
         document.querySelector('#output-content').textContent.split('only-once').length===2 &&
         document.querySelector('#run-status').textContent.includes('oprire la cerere'));
     if(!ok||errors.length)throw Error('UI regression '+JSON.stringify(errors));
-    console.log('PASS Run, reconectare, Stop, expirare, terminal nou și tastatură');
+    await p.focus('#btn-run');await p.keyboard.press('Enter');
+    await p.waitForSelector('#btn-run:disabled');
+    const before=await p.evaluate(()=>peers.run.id);
+    await p.reload();
+    await p.waitForSelector('#btn-stop:enabled');
+    if(!await p.evaluate(id=>peers.run.id===id && !peers.run.begin,before))throw Error('repeated start on reload');
+    console.log('PASS Run, reconectare, Stop, expirare, terminal nou, tastatură și reload');
 } finally {await p.close();}
