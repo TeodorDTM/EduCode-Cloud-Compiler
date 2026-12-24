@@ -260,3 +260,24 @@ test('idle reason outlives scrollback and does not hold a terminal slot',async()
     assert.ok(b.events.some(e=>e.gap));
     assert.equal(text(b),'');
 });
+test('hold drains active Run and shell before acknowledgment and spares the witness',async()=>{
+    const f=fixture();
+    const run=await f.watch(await f.reserve());
+    await run.wait('running');
+    const terminal=await f.watch(await f.reserve('terminal'),'terminal');
+    await terminal.wait('running');
+    const other=await f.watch(await f.reserve('terminal',8),'terminal',true,0,8);
+    await other.wait('running');
+    const calls=[];
+    f.runtime.lifecycle=async(op,id)=>{
+        calls.push([op,id]);
+        assert.equal(f.accept.health().runs.active,0);
+        assert.equal(f.accept.health().sessions.active,1);
+        return true;
+    };
+    assert.equal(await f.client.run(7,{op:'holdAccount'}),true);
+    assert.deepEqual(calls,[['holdAccount','7']]);
+    assert.deepEqual(f.reaped.map(e=>e.student),['7']);
+    assert.ok(!other.stream.destroyed);
+    await f.client.run(8,{op:'forgetSessions'});
+});

@@ -258,7 +258,8 @@ def evidence(action, sid, locks, reply):
     student = ops.Student(sid)
     if action in lifecycle.ACTIONS:
         reply["failure"] = "metadata"
-        ops.host_check(False)
+        ops.host_check(True)
+        runtime_binary()
         lifecycle.step(ops, student, action,
                        lambda: verify(student, reply, phase=student.data["phase"]))
         return dict(v=1, student=sid, action=action)
