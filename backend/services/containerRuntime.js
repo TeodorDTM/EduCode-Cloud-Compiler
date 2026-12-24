@@ -76,11 +76,15 @@ function createClient(connect=()=>net.createConnection({path:socketPath}),timeou
             socket.once('error',error=>stream.destroy(safe(error)));
             if (response.session) sessions.set(stream,response.session);
             const limit={terminal:43200,language:1800,run:900,install:300}[job.op]??120;
-            arm((limit+15)*1000);
+            arm(['begin','follow'].includes(job.op)?43215000:(limit+15)*1000);
             stream.on('error',()=>{});
             async function pump() {
                 for await (const [tag,chunk] of replies) {
                     if (stream.destroyed) return;
+                    if (tag===STATE && ['begin','follow'].includes(job.op)) {
+                        onState?.(JSON.parse(chunk));
+                        continue;
+                    }
                     if (tag===DENY) throw new SandboxError(JSON.parse(chunk));
                     if (tag===EXIT) {
                         status=JSON.parse(chunk);

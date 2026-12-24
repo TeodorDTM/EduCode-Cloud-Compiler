@@ -30,7 +30,7 @@ function policy(op,tier) {
         output:65536,stderr:32768,frames:4096,idle:0};
     switch(op) {
     case 'run':
-        Object.assign(base,{kind:op,concurrent:p.run,queue:p.queue,ms:p.seconds*1000,idle:25000,
+        Object.assign(base,{kind:op,grace:15000,concurrent:p.run,queue:p.queue,ms:p.seconds*1000,idle:25000,
             memory:256*MiB,pids:128,file:transfer,output:5*MiB,stderr:MiB,rate:MiB,line:16384,frames:8192});
         break;
     case 'build':

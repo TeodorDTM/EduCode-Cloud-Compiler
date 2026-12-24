@@ -28,7 +28,18 @@ class Journal {
         this.rows=new Map();
         const meta=fs.lstatSync(dir);
         check(meta.isDirectory() && meta.uid===process.getuid() && (meta.mode&0o7777)===0o700);
-        const files=fs.readdirSync(dir);
+        this.shells=new Map();
+        const files=fs.readdirSync(dir).filter(name=>{
+            if(!/^shell-[1-9]\d{0,31}$/.test(name))return true;
+            const path=dir+'/'+name,m=fs.lstatSync(path);
+            check(this.shells.size<32 && m.isFile() && m.nlink===1 && m.size<=1024 &&
+                m.uid===meta.uid && (m.mode&0o7777)===0o600);
+            const row=JSON.parse(fs.readFileSync(path,'utf8'));
+            check(row.student===name.slice(6) && fullId(row.binding) && /^[a-f0-9]{32}$/.test(row.instance) &&
+                typeof row.started==='string' && row.started.length<=80);
+            this.shells.set(row.student,row);
+            return false;
+        });
         this.uploadFiles=files.filter(name=>/^upload-[a-f0-9]{64}$/.test(name));
         check(this.uploadFiles.length<=256 && files.length-this.uploadFiles.length<=128);
         for(const name of files) {
@@ -49,6 +60,31 @@ class Journal {
                 (!row.recursive || validateFolderName(row.recursive)===row.recursive));
             this.rows.set(name,row);
         }
+    }
+    // One crash marker per personal sandbox, fsynced before any PTY start.
+    // Synchronous so cancellation cannot race publication of a late marker.
+    markShell({student,container:binding,instance,started}) {
+        const row={student,binding,instance,started},old=this.shells.get(student);
+        if(old) {
+            check(old.binding===binding && old.started===started && old.instance===instance);
+            return old;
+        }
+        check(this.shells.size<32);
+        const tmp=this.dir+'/.'+randomBytes(16).toString('hex');
+        const fd=fs.openSync(tmp,'wx',0o600);
+        try {fs.writeFileSync(fd,JSON.stringify(row));fs.fsyncSync(fd);}
+        finally {fs.closeSync(fd);}
+        fs.renameSync(tmp,this.dir+'/shell-'+student);
+        this.shells.set(student,row);
+        const d=fs.openSync(this.dir,fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);
+        try {fs.fsyncSync(d);} finally {fs.closeSync(d);}
+        return row;
+    }
+    async clearShell(row) {
+        check(this.shells.get(row.student)===row);
+        await fs.promises.unlink(this.dir+'/shell-'+row.student);
+        await this.sync();
+        this.shells.delete(row.student);
     }
     pending() {return [...this.rows.values()];}
     async sync() {

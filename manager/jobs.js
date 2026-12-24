@@ -8,6 +8,8 @@ const {policy}=require('./limits');
 const guest=require('./guest');
 
 const schema={
+    reserve:['kind'],begin:['id','kind','after','path','lang'],follow:['id','kind','after','path'],
+    stopRun:['id'],forgetSessions:[],
     open:['expected'],remove:[],resume:['session'],init:['expected'],mkdirWorkspace:['path'],
     terminal:['path'],language:['path'],install:[],
     projectList:['path'],projectInspect:['path'],projectMkdir:['path','name'],
@@ -35,6 +37,16 @@ function validate(r) {
     if (!known(op)) throw new SandboxError('UNKNOWN_OPERATION');
     const fields=schema[op];
     check(Object.keys(r).every(k=>k==='student'||k==='op'||fields.includes(k)));
+    if(fields.includes('id'))check(validVersion(r.id));
+    if(fields.includes('kind'))check(['run','terminal'].includes(r.kind));
+    if(op==='begin'||op==='follow'){
+        check(Number.isSafeInteger(r.after) && r.after>=0 && r.after<=30000000);
+        if(r.kind==='terminal')check(r.lang===undefined && validateProjectDirectory(r.path)===r.path);
+        else if(op==='begin')check(validateFilePath(r.path)===r.path && r.path.startsWith('/home/student/') &&
+            ['python','c','cpp'].includes(lang) && posix.extname(r.path)==={python:'.py',c:'.c',cpp:'.cpp'}[lang]);
+        else check(r.path===undefined);
+        return;
+    }
     if (op==='download'){
         if(r.range!==undefined)check(Array.isArray(r.range) && r.range.length===2 &&
             r.range.some(v=>v!==null) && r.range.every(v=>v===null||Number.isSafeInteger(v) && v>=0));
@@ -93,7 +105,7 @@ function job(request,tier='pro',artifactSize=0) {
     try {validate(request);}
     catch (error) {throw error instanceof SandboxError ? error : new SandboxError('INVALID_REQUEST');}
     const {op,path,lang,name,fileName,destination,size,artifact}=request;
-    if (['open','remove','resume'].includes(op)) return null;
+    if (['open','remove','resume','begin','follow','reserve','stopRun','forgetSessions'].includes(op)) return null;
     const limits=policy(op,tier);
     if (size>limits.file || request.total>limits.file) throw new SandboxError('FILE_LIMIT');
     for (const value of [path,destination,name && posix.join(path,name,fileName||'')]) {

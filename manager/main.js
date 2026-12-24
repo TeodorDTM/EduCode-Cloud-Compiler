@@ -23,7 +23,7 @@ const accept=createManager({
     credentials:socket=>native.peer(socket._handle?.fd)
 });
 async function serve() {
-    await runtime.workers.reap();await accept.sweep();
+    await runtime.workers.reap();await accept.reapShells();await accept.sweep();
     let sweeping=false;
     setInterval(async()=>{
         if (sweeping) return;

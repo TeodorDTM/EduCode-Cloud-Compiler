@@ -130,6 +130,9 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                 response = {container,started:true};
             } else if (operation === 'open') {
                 response = {container,started:false};
+            } else if (operation === 'verify') {
+                await recheck();
+                response=container;
             } else if (operation === 'attach') {
                 stage = 'terminal_generation';
                 if (!same(streams.get(request.stream),generation(p)) || request.stream.destroyed) throw new SandboxError();
@@ -172,6 +175,11 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                 stage='worker_verify';
                 if (worker) await d.wait(worker.verify(lease,true,true));
                 current();
+                if(request.options?.beforeStart){
+                    await d.wait(request.options.beforeStart(p));
+                    current();
+                    await recheck();
+                }
                 stage = 'exec_start';
                 const stream = await d.wait(exec.start({abortSignal}));
                 if (typeof stream?.on !== 'function' || stream.destroyed) throw new SandboxError();
@@ -205,9 +213,10 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                     finally {check.clear();}
                 }
                 response = {stream,binding:container,cleanup:worker?.close,inspect:()=>inspectExit(),
+                    resize:Tty && ((cols,rows)=>exec.resize(cols,rows,AbortSignal.timeout(1500))),
                     freeze:worker && (()=>workers.freeze(p,worker.id)),
                     pollExit:request.options?.worker?.kind==='run'?()=>inspectExit(true):undefined,
-                    alive:worker && (async()=>{
+                    alive:(worker || Tty && request.options?.beforeStart) && (async()=>{
                         const check=deadline(1200);
                         try {
                             const info=await check.wait(target.inspect({abortSignal:check.signal}));
@@ -280,6 +289,25 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
             const {container,started} = await ensureSandboxVerified(owner,'open',{expected,signal});
             if (started) await ensureSandboxVerified(owner,'live',{expected:container,signal});
             return container;
+        },
+        verify:(owner,expected,signal)=>ensureSandboxVerified(owner,'verify',{expected,signal}),
+        async reapShell({binding,student,instance,started}) {
+            const target=docker.getContainer(binding);
+            const inspect=()=>target.inspect({abortSignal:AbortSignal.timeout(1500)});
+            const matches=info=>info.Id===binding && info.Name==='/edu_'+student &&
+                info.Config.Labels['educode.student']===student && info.Config.Labels['educode.managed']==='true' &&
+                info.Config.Labels['educode.instance']===instance && info.HostConfig.Runtime==='runsc';
+            try {
+                const info=await inspect();
+                if(!matches(info))throw new SandboxError();
+                if(info.State.StartedAt!==started || !info.State.Running)return;
+                if(await quarantine(binding)==='stop_failed')throw new SandboxError();
+                const after=await inspect();
+                if(!matches(after) || after.State.Running)throw new SandboxError();
+                return true;
+            } catch(error) {
+                if(error.statusCode!==404)throw new SandboxError('CLEANUP_FAILED');
+            }
         },
         run:(owner,spec,options={},expected,signal)=>ensureSandboxVerified(owner,'exec',{spec,options,expected,signal}),
         reattach:(owner,stream,signal)=>ensureSandboxVerified(owner,'attach',{stream,signal}),

@@ -20,7 +20,7 @@ function request(method,path,signal,body,upgrade=false) {
             resolve(socket);
         });
         req.on('response',res=>{
-            const expected=method==='GET'?200:body?201:204;
+            const expected=method==='GET'||path.includes('/resize?')?200:body?201:204;
             if (upgrade || res.statusCode!==expected) {
                 res.destroy();
                 return reject(Object.assign(Error('Engine refused'),{statusCode:res.statusCode}));
@@ -73,6 +73,11 @@ function getContainer(id) {
             const id=pinned(result.Id);
             return {
                 id,
+                resize(cols,rows,abortSignal) {
+                    if(!Tty || !Number.isInteger(cols) || cols<2 || cols>500 ||
+                        !Number.isInteger(rows) || rows<1 || rows>250)throw Error('Invalid size');
+                    return request('POST','/exec/'+id+'/resize?h='+rows+'&w='+cols,abortSignal);
+                },
                 inspect:({abortSignal})=>request('GET','/exec/'+id+'/json',abortSignal),
                 start:({abortSignal})=>request('POST','/exec/'+id+'/start',abortSignal,{Detach:false,Tty},true)
             };

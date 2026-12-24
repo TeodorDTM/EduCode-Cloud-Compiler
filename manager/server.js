@@ -9,7 +9,7 @@ const {Artifacts}=require('./artifacts');
 const {known,job}=require('./jobs');
 const {headerLimit,MiB,SandboxError,frame,frames,READY,OUT,EXIT,DENY,STATE}=require('../shared/protocol');
 
-function createManager({runtime,journal,credentials,identity,audit,maxActive=64,rate=300,streamMs,idleMs,watchMs=1000,capacity,now}) {
+function createManager({runtime,journal,credentials,identity,audit,maxActive=64,rate=300,streamMs,idleMs,watchMs=1000,capacity,now,graceMs,retainMs,tailBytes}) {
     const gate=new Gate();
     const uploads=journal?.uploadFiles && new (require('./uploads').Uploads)(journal,now);
     const sessions=new Map(), buckets=new Map(), inFlight=new Map(), scheduler=new Scheduler(capacity), artifacts=new Artifacts();
@@ -30,8 +30,14 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         if(pending>=12) throw new SandboxError('BUSY');
         inFlight.set(student,pending+1);
     }
-    function health() {return {...scheduler.health(),pendingUploads:uploads?.rows.size??0,pendingPublications:journal?.pending().length??0,cleanupBlocked:runtime.workers.blocked};}
-    function accept(socket) {
+    const interactive=require('./interactive').registry({runtime,gate,journal,audit,graceMs,retainMs,tailBytes,
+        phase:(request,hooks)=>new Promise(resolve=>invoke(null,{request,...hooks,resolve}))});
+    function health() {return {...scheduler.health(),...interactive.health(),pendingUploads:uploads?.rows.size??0,pendingPublications:journal?.pending().length??0,cleanupBlocked:runtime.workers.blocked||interactive.health().shellCleanupBlocked};}
+    function accept(socket) {invoke(socket);}
+    // Internal phases share the exact scheduler, verifier, budgets and finalizer.
+    // Only accept() is exposed to the listener. A peer cannot supply hooks.
+    function invoke(socket,task) {
+        let subscription,partial='',deadline=Infinity;
         const control=new AbortController();
         const {signal}=control;
         let student=null, operation=null, timer, idle, watch, counted=false, dispatching=false, done=false;
@@ -48,6 +54,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             const ms=idleMs??plan.limits.idle;
             if (ms && !done) {
                 clearTimeout(idle);
+                task?.activity(Math.min(deadline,Date.now()+ms));
                 idle=setTimeout(()=>finish('IDLE'),ms);
             }
         }
@@ -89,6 +96,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             if (reason && !['STOP','DISCONNECTED','SANDBOX_UNVERIFIED'].includes(reason)) scheduler.hit(reason);
             audit({event:'manager',timestamp:new Date().toISOString(),student,operation,
                 id:ticket?.id,state:ticket?.state,result:reason || (plan?.limits.kind==='file' && Number.isInteger(value) && value!==0)?'deny':'allow',reason:ticket?.reason??reason});
+            if(task)return task.resolve({reason,exit:value});
             if (socket.destroyed) return;
             if (reason==='DISCONNECTED') return socket.destroy();
             const linger=setTimeout(()=>socket.destroy(),1000);
@@ -110,13 +118,28 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
                 if(received===plan.size)receivedAll();
                 return;
             }
-            if (!stream.write(chunk) && operation!=='run') {
+            if (!stream.write(chunk) && !task && operation!=='run') {
                 socket.pause();
                 stream.once('drain',()=>socket.resume());
             }
         }
         function input(chunk) {
             if (done) return;
+            if(subscription) {
+                try {
+                    if(!subscription.control || chunk.length>524288)throw Error();
+                    partial+=decoder.write(chunk);
+                    let end;
+                    while(!done && (end=partial.indexOf('\n'))>=0) {
+                        if(end>400000)throw Error();
+                        const msg=JSON.parse(partial.slice(0,end));
+                        partial=partial.slice(end+1);
+                        subscription.control(msg);
+                    }
+                    if(partial.length>400000)throw Error();
+                } catch {finish('INVALID_REQUEST');}
+                return;
+            }
             if (operation!=='run') return feed(chunk);
             // Length-prefixed stdin. A zero frame means Stop, even before READY.
             for(let i=0;i<chunk.length && !done;) {
@@ -135,11 +158,17 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         }
         function notify(t) {
             if (done) return;
+            if(task)return task.notify(t);
             if (socket.writableLength>65536) return finish('TOO_LARGE');
             socket.write(frame(STATE,{id:t.id,state:t.state,position:t.state==='queued'?t.position:undefined,operation}));
         }
         async function send(tag,data) {
             if (signal.aborted) throw new SandboxError();
+            if(task) {
+                if(tag===READY)task.ready(result,feed);
+                else task.output(tag,data);
+                return;
+            }
             if (!socket.write(frame(tag,data))) await once(socket,'drain',{signal});
         }
         async function poll() {
@@ -165,13 +194,37 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             consume(student);
             admitted=true;
             timeout(25000);
+            if(operation==='reserve')return finish(null,interactive.reserve(r));
+            if(operation==='stopRun')return finish(null,interactive.stopRun(r));
+            if(operation==='forgetSessions')return finish(null,interactive.forget(student));
+            if(operation==='begin'||operation==='follow'){
+                const closed=new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+                subscription={
+                    blocked:()=>socket.writableNeedDrain,
+                    ready(){
+                        clearTimeout(timer);
+                        timeout(43210000);
+                        socket.write(frame(READY,{}));
+                    },
+                    send(packet){
+                        if(done)return false;
+                        if(socket.writableLength>262144){finish('TOO_LARGE');return false;}
+                        return socket.write(frame(STATE,packet));
+                    },
+                    end:()=>finish(null,0)
+                };
+                socket.on('drain',()=>subscription.pump?.());
+                await interactive.subscribe(r,subscription,signal);
+                return closed;
+            }
             if(['open','resume','remove'].includes(operation)) leave=gate.enter(student,operation==='remove');
             if (operation==='open') return finish(null,await runtime.open(student,r.expected,signal));
             if (operation==='remove') {
-                if (scheduler.busy(student) || runtime.workers.blocked) throw new SandboxError('BUSY');
+                if (interactive.busy(student) || scheduler.busy(student) || runtime.workers.blocked) throw new SandboxError('BUSY');
                 artifacts.clear(student);
                 const removed=await runtime.remove(student,signal);
                 const old=journal?.pending().find(entry=>entry.student===student);
+                if(removed)interactive.forget(student);
                 if(removed && old)await journal.end(old);
                 if(removed && uploads)for(const u of uploads.owned(student))await uploads.drop(u);
                 return finish(null,removed);
@@ -208,14 +261,15 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             timeout(12000);
             const worker=['terminal','install'].includes(operation)?null:limits;
             leave=gate.enter(student,false);
-            result=await runtime.run(student,plan.spec,{tier,worker,id:ticket.id},upload?.binding??artifact?.binding??r.expected,signal);
+            result=await runtime.run(student,plan.spec,{tier,worker,id:ticket.id,beforeStart:task?.beforeStart},upload?.binding??artifact?.binding??r.expected,signal);
             stream=result.stream;
             if (done) return stream.destroy();
             stream.on('error',fail);
+            deadline=Date.now()+(streamMs??limits.ms);
             timeout(streamMs??limits.ms);
             activity();
             if (result.alive) watch=setTimeout(poll,watchMs);
-            if (operation==='terminal') {
+            if (operation==='terminal' && !task) {
                 session=randomUUID();
                 sessions.set(session,{student,stream});
             }
@@ -334,6 +388,16 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             dispatch(request).catch(fail).finally(finalize);
             if(tail.length)input(tail);
         }
+        if(task) {
+            if(active>=maxActive)return task.resolve({reason:'BUSY'});
+            counted=true;
+            active++;
+            dispatching=true;
+            task.setup(finish);
+            dispatch(task.request).catch(fail).finally(finalize);
+            return;
+        }
+        const decoder=new (require('node:string_decoder').StringDecoder)();
         for (const event of ['end','close','error']) socket.on(event,()=>finish('DISCONNECTED'));
         let peer;
         try {peer=credentials(socket);}
@@ -415,6 +479,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
         catch {audit({event:'file_reap',student:row.student,result:'deny',reason:'CLEANUP_FAILED',timestamp:new Date().toISOString()});}
     };
     accept.health=health;
+    accept.reapShells=interactive.recover;
     return accept;
 }
 module.exports={createManager};
