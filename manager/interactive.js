@@ -205,12 +205,14 @@ function registry({runtime,gate,journal,audit,phase,graceMs,retainMs=120000,tail
         Object.assign(e,{started:true,path:r.path,lang:r.lang,graceMs:graceMs??limits.grace,tail:new Tail(tailBytes)});
         log(e,'session_create','START');
         status(e,'starting');
-        if(terminal(e))e.warning=setInterval(()=>{
-            if(!e.expires || !e.link)return;
+        e.warning=setInterval(()=>{
+            if(!e.link || e.link.blocked())return;
+            e.link.send({pulse:true});
+            if(!terminal(e) || !e.expires)return;
             const left=Math.max(0,e.expires-Date.now());
             if(left<=60000 || e.warned)e.link.send({warning:left<=60000?Math.ceil(left/1000):null});
             e.warned=left<=60000;
-        },10000).unref();
+        },6000).unref();
         void execute(e);
     }
     async function subscribe(r,link,signal) {

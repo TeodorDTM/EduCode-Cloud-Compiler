@@ -27,7 +27,7 @@ function saveBuffer(id) {
     const tab = tabs.get(id);
     if (!tab || tab.restoring || !tab.term.buffer) return;
     try {
-        sessionStorage.setItem(BUFFER_KEY + id, JSON.stringify({version:2,
+        sessionStorage.setItem(BUFFER_KEY + id, JSON.stringify({version:3,sessionId:tab.sessionId,expires:Date.now()+43200000,
             ansi:tab.serializeAddon.serialize({scrollback:600}), cols:tab.term.cols, rows:tab.term.rows,
             seq:tab.seq
         }));
@@ -41,12 +41,13 @@ function restoreBuffer(tab) {
             if (!raw) { resolve(); return; }
             let saved;
             try { saved = JSON.parse(raw); } catch { saved = null; }
-            if (saved?.version === 2) {
+            if (saved?.version===3 && EduLive.valid(tab.sessionId) && tab.sessionId===saved.sessionId &&
+                saved.expires>Date.now() && Number.isSafeInteger(saved.seq) && saved.seq>=0 &&
+                saved.cols>=2 && saved.cols<=500 && saved.rows>=1 && saved.rows<=250) {
                 tab.term.resize(saved.cols, saved.rows);
-                tab.term.write(saved.ansi, () => { tab.seq = saved.seq || 0; resolve(); });
+                tab.term.write(saved.ansi, () => { tab.seq = saved.seq; resolve(); });
             } else {
-                // One-time legacy migration. Colors already discarded by the old version cannot be recovered.
-                tab.term.write(raw.replace(/\n/g, '\r\n'), resolve);
+                sessionStorage.removeItem(BUFFER_KEY + tab.id); resolve();
             }
         } catch { resolve(); }
     });
@@ -86,21 +87,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!session) return;
     STORAGE_KEY += '_' + session.userId;
     BUFFER_KEY += session.userId + '_';
-    // Migrate the previous unscoped session once.
-    if (!sessionStorage.getItem(STORAGE_KEY)) {
-        const legacy = sessionStorage.getItem('educode_terminal_tabs');
-        if (legacy) {
-            sessionStorage.setItem(STORAGE_KEY, legacy);
-            try { for (const t of JSON.parse(legacy).tabs || []) {
-                const key = 'educode_term_buf_' + t.id;
-                const buffer = sessionStorage.getItem(key);
-                if (buffer) sessionStorage.setItem(BUFFER_KEY + t.id, buffer);
-                sessionStorage.removeItem(key);
-            } } catch {}
-            sessionStorage.removeItem('educode_terminal_tabs');
-        }
-    }
-
     document.getElementById('badge-user').textContent = session.name || 'Student';
 
     document.getElementById('btn-new-tab').addEventListener('click', () => createTab());
@@ -117,7 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const saved = loadTabState();
     if (saved && saved.tabs && saved.tabs.length > 0) {
         nextId = saved.nextId || 1;
-        saved.tabs.forEach(t => createTab(t.label, t.id, t.sessionId));
+        saved.tabs.slice(0,4).forEach(t => createTab(t.label, t.id, t.sessionId));
         if (saved.activeId && tabs.has(saved.activeId)) switchTab(saved.activeId);
     } else {
         createTab();
@@ -140,9 +126,10 @@ function createTab(forcedLabel, forcedId, savedSessionId) {
         <svg class="term-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>
         </svg>
-        <span class="term-tab-name">${label}</span>
+        <span class="term-tab-name"></span>
         <button class="term-tab-close" title="Close">×</button>`;
 
+    tabEl.querySelector('.term-tab-name').textContent=label;
     tabEl.addEventListener('click', e => { if (!e.target.classList.contains('term-tab-close')) switchTab(id); });
     tabEl.querySelector('.term-tab-close').addEventListener('click', e => { e.stopPropagation(); closeTab(id); });
     document.getElementById('term-tabs').appendChild(tabEl);
@@ -169,50 +156,25 @@ function createTab(forcedLabel, forcedId, savedSessionId) {
     term.loadAddon(serializeAddon);
     const socket = io({autoConnect:false});
     const tab = { id, term, fitAddon, serializeAddon, socket, panelEl, tabEl, label,
-        sessionId:savedSessionId || crypto.randomUUID(), seq:0, restoring:true };
+        sessionId:savedSessionId, seq:0, restoring:true };
     tabs.set(id, tab);
 
     switchTab(id);
 
-    // Socket listeners (registered immediately — never after await)
-    term.onData(data => socket.emit('terminal-input', data));
-
-    socket.on('terminal-data', packet => {
-        if (tabs.has(id)) term.write(packet.data, () => { tab.seq = packet.seq; saveBuffer(id); });
-    });
-    socket.on('terminal-resume', ({gap, fresh}) => {
-        if (gap) term.write('\r\n\x1b[33m[EduCode] Some detached output expired.\x1b[0m\r\n');
-        if (fresh && tab.seq) { tab.seq = 0; term.write('\r\n'); }
-    });
-    socket.on('terminal-ended', () => term.writeln('\r\n[EduCode] Shell ended. Close this tab or refresh to start a new shell.'));
-    socket.on('terminal-detached', () => socket.disconnect());
-    socket.on('terminal-output', data => term.write(data));
-
-    socket.on('disconnect', () => {
-        if (!tabs.has(id)) return;
-        saveBuffer(id);
-
-        tabEl.style.opacity = '0.55';
-    });
-
-    socket.on('connect_error', () => {
-        if (tabs.has(id)) term.writeln('\r\n\x1b[31m[EduCode] Cannot connect to server.\x1b[0m');
-    });
-
-    socket.on('connect', () => {
-        if (!tabs.has(id)) return;
-        tabEl.style.opacity = '1';
-        // Restore once per xterm instance, never again on socket reconnect.
-        term.write('', () => {
-            if (tabs.has(id) && socket.connected) socket.emit('start-terminal-session', { terminalId:tab.sessionId, after:tab.seq });
-        });
-    });
-
+    socket.on('disconnect',()=>saveBuffer(id));
     restoreBuffer(tab).then(() => {
         if (!tabs.has(id)) return;
         tab.restoring = false;
         if (activeId === id) fitAddon.fit();
-        socket.connect();
+        tab.live=EduLive.shell({socket,term,panel:panelEl,path:'/home/student/workspace',
+            id:tab.sessionId,after:tab.seq,save:value=>{
+                tab.sessionId=value;tab.seq=0;
+                try {sessionStorage.removeItem(BUFFER_KEY+id);} catch {}
+                saveTabState();
+            },parsed:seq=>{
+                tab.seq=seq;
+                if(!tab.snapshot)tab.snapshot=setTimeout(()=>{tab.snapshot=null;saveBuffer(id);},1500);
+            }});
     });
     saveTabState();
     return id;
@@ -261,7 +223,7 @@ function closeTab(id) {
         return;
     }
     const tab = tabs.get(id);
-    tab.socket.emit('close-terminal-session', {terminalId:tab.sessionId});
+    tab.live?.close();clearTimeout(tab.snapshot);
     tabs.delete(id);
     try { tab.socket.disconnect(); } catch {}
     try { tab.term.dispose();      } catch {}
@@ -297,6 +259,6 @@ new ResizeObserver(() => {
 window.addEventListener('educode-terminal-key',event=>{
     const tab=tabs.get(activeId);
     if(tab?.socket.connected && ['\t','\u001b','\u0003','\u001b[A','\u001b[B'].includes(event.detail)) {
-        tab.socket.emit('terminal-input',event.detail);tab.term.focus();
+        tab.live?.input(event.detail);tab.term.focus();
     }
 });

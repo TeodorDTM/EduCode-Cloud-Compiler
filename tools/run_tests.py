@@ -38,7 +38,7 @@ SUITES = {
         "tests/workspace-state.test.js": 12, "tests/workspace-terminals.test.js": 3,
     },
     "frontend": {"frontend/qa/regression.test.cjs": 3, "frontend/qa/conflict.test.cjs": 9,
-                 "frontend/qa/transfers.test.cjs": 10, "frontend/qa/upload.test.cjs": 4},
+                 "frontend/qa/transfers.test.cjs": 10, "frontend/qa/live.test.cjs": 6, "frontend/qa/upload.test.cjs": 4},
     "tooling": {"tools/test_hygiene.py": 2, "tools/test_lab.py": 4, "tools/test_selection.py": 3},
     "loopback": {
         "tests/reconnect.loopback.test.js": 2, "tests/transfers.loopback.test.js": 8, "tests/publication.loopback.test.js": 7,

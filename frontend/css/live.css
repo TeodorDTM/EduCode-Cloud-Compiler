@@ -1,0 +1,17 @@
+.session-message, .run-notice {
+    display:flex; align-items:center; gap:.6rem; flex-wrap:wrap;
+    background:#111827; color:#bae6fd; font: .85rem/1.45 system-ui,sans-serif;
+}
+.session-message { padding:.35rem .75rem; }
+.session-message.connected {
+    position:absolute; width:1px; height:1px; overflow:hidden; padding:0; clip-path:inset(50%);
+}
+.session-message button, .run-notice button {
+    background:#164e63; color:#fff; font:inherit; border:1px solid #67e8f9;
+    border-radius:.3rem; padding:.25rem .55rem; cursor:pointer;
+}
+.session-message button:focus-visible, .run-notice button:focus-visible {
+    outline:2px solid white; outline-offset:2px;
+}
+.term-panel.active { flex-direction:column; }
+.term-panel .term-surface { flex:1; }

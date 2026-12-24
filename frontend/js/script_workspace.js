@@ -152,24 +152,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── Output panel ─────────────────────────────────────────────
     const outputContent = document.getElementById('output-content');
-    let isProgramRunning = false;
     let acceptsInput = false;
     const stopButton = document.getElementById('btn-stop');
     const runStatus = document.getElementById('run-status');
-    stopButton.addEventListener('click', () => {
-        if (!isProgramRunning || !socket.connected) return;
-        stopButton.disabled = true;
-        acceptsInput = false;
-        runStatus.textContent = 'Se oprește…';
-        socket.emit('stop-run');
-    });
-    socket.on('run-state', ({operation, state, position}) => {
-        if (!isProgramRunning || stopButton.disabled) return;
-        acceptsInput = operation === 'run' && state === 'running';
-        const label = operation === 'run' ? 'Execuție' : operation === 'build' ? 'Compilare' : 'Citire';
-        runStatus.textContent = state === 'queued' ? label + ' în coadă · poziția ' + position :
-            state === 'busy' ? 'O execuție este deja activă.' : label + '…';
-    });
     let currentInputLine = '';
     let inputSpan        = null;
     let runTicket = null;
@@ -209,60 +194,100 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ── Run ──────────────────────────────────────────────────────
-    document.getElementById('btn-run').addEventListener('click', async () => {
-        const tab = activeWorkspaceTab();
-        if (!tab?.model || !/\.(py|cpp|c)$/.test(tab.fileName) || isProgramRunning) return;
-        isProgramRunning = true;
-        try {
-            if (!await workspace.save(tab) || tab.dirty || tab.model.isDisposed()) { isProgramRunning = false; return; }
-        } catch { isProgramRunning = false; return; }
-        if (!socket.connected) {
-            isProgramRunning = false;
-            runStatus.textContent = 'Conexiune întreruptă.';
-            return;
+    const runButton = document.getElementById('btn-run');
+    const take = document.getElementById('run-take');
+    const peers = typeof BroadcastChannel==='function'?new BroadcastChannel('synq-runs-'+userId):null;
+    let offered=null, saving=false, diagnostics='', retry=false;
+    function setBusy(busy){
+        runButton.setAttribute('aria-busy',String(busy));
+        const tab=activeWorkspaceTab();
+        runButton.disabled=busy||!tab?.model||!/\.(py|cpp|c)$/.test(tab.fileName);
+    }
+    function offer(id){
+        offered=id;
+        take.hidden=!id;
+        stopButton.disabled=!id||!socket.connected;
+        runStatus.textContent=id?'Execuție în altă filă. Poți opri sau prelua controlul.':'';
+    }
+    const live=EduLive.channel(socket,{kind:'run',
+        created:id=>{
+            peers?.postMessage({id});
+            stopButton.disabled=false;
+        },
+        output:p=>{
+            if(runTicket && diagnostics.length<524288)diagnostics+=p.data;
+            printToOutput(stripAnsiCodes(p.data),p.stderr?'error':'normal');
+        },
+        build:({exitCode})=>{
+            if(runTicket)window.buildDiagnostics.finish(runTicket,{exitCode,output:diagnostics,
+                errorCount:exitCode?Math.max(1,(diagnostics.match(/(?:fatal )?error:|[A-Za-z]*Error:/gi)||[]).length):0});
+            runTicket=null;
+            diagnostics='';
+        },
+        status:message=>{
+            const {state}=message,disabled=EduLive.buttons(message);
+            retry=state==='unavailable' && live.active;
+            setBusy(disabled.run);
+            runButton.querySelector('span').textContent=retry?'Reîncearcă':'Run';
+            stopButton.disabled=disabled.stop||!live.id;
+            acceptsInput=state==='running';
+            runStatus.textContent=EduLive.describe(message);
+            if(live.active)return;
+            if(state==='taken')offer(live.id);
+            else if(live.id)peers?.postMessage({ended:live.id});
+            if(inputSpan){inputSpan.textContent=currentInputLine;inputSpan=null;}
+            printToOutput('\n\n>> '+runStatus.textContent+'\n','system-msg');
+            if(runTicket)window.buildDiagnostics.fail(runTicket,'Compilare neconfirmată');
+            diagnostics='';runTicket=null;
         }
-        stopButton.disabled = false;
-        runStatus.textContent = 'Pregătire…';
-        runTicket = window.buildDiagnostics.begin(tab);
-        const {projectName, language:projectLang, filePath} = tab;
+    });
+    if(peers){
+        peers.onmessage=({data})=>{
+            if(data?.ask && live.active && live.id)peers.postMessage({id:live.id});
+            if(live.active||saving)return;
+            if(EduLive.valid(data?.id))offer(data.id);
+            if(offered && data?.ended===offered)offer(null);
+        };
+        peers.postMessage({ask:true});
+    }
+    socket.on('connect',()=>{if(offered)offer(offered);});
+    socket.on('disconnect',()=>{if(offered)stopButton.disabled=true;});
+    socket.on('stop-result',m=>{
+        if(offered && m.id===offered){
+            if(m.ok)offer(null);
+            else runStatus.textContent='Oprire neconfirmată. Reîncearcă.';
+        }
+    });
+    stopButton.addEventListener('click',()=>{
+        if(offered)socket.emit('stop-run',{id:offered});
+        else live.stop();
+    });
+    take.addEventListener('click',()=>{
+        if(!offered||saving||live.active)return;
+        const id=offered;
+        offer(null);
+        outputContent.replaceChildren();currentInputLine='';inputSpan=null;
+        live.open({id});outputContent.focus();
+    });
+    runButton.addEventListener('click',async()=>{
+        if(retry)return live.retry();
+        const tab=activeWorkspaceTab();
+        if(!tab?.model || !/\.(py|cpp|c)$/.test(tab.fileName) || saving || live.active)return;
+        saving=true;setBusy(true);
+        try {
+            if(!await workspace.save(tab)||tab.dirty||tab.model.isDisposed())return;
+        } catch {return;}
+        finally {saving=false;setBusy(false);}
+        if(!socket.connected){runStatus.textContent='Conexiune întreruptă. Reîncearcă.';return;}
+        offer(null);
+        runTicket=window.buildDiagnostics.begin(tab);
         clearEditorMarkers(tab);
-        inputSpan = null;
-        outputContent.innerHTML = '';
-        printToOutput(`[EduCode] Running ${projectName} (${projectLang})...\n\n`, 'system-msg');
-        isProgramRunning = true;
-        currentInputLine = '';
+        inputSpan=null;currentInputLine='';diagnostics='';
+        outputContent.replaceChildren();
+        printToOutput('[EduCode] '+tab.projectName+' ('+tab.language+')\n\n','system-msg');
         updateInputLine();
         outputContent.focus();
-        socket.emit('run-code-interactive', {filePath, lang: projectLang, projectName});
-    });
-
-    socket.on('run-output', data => {
-        printToOutput(stripAnsiCodes(data.text), data.type === 'stderr' ? 'error' : 'normal');
-    });
-
-    socket.on('run-build', data => {
-        if (runTicket) {
-            window.buildDiagnostics.finish(runTicket, data);
-            if (data.errorCount) runTicket = null;
-        }
-    });
-
-    function endRun(result = {}) {
-        if (!isProgramRunning) return;
-        isProgramRunning = acceptsInput = false;
-        stopButton.disabled = true;
-        const messages = {TIMEOUT:'Limita de timp a fost depășită.', IDLE:'Expirat din cauza inactivității.',
-            BUSY:'Serviciu ocupat. Încearcă din nou.', OUTPUT_LIMIT:'Ieșire trunchiată.', STOP:'Execuție oprită.',
-            DISCONNECTED:'Conexiune întreruptă.'};
-        runStatus.textContent = messages[result.reason] || (result.exitCode === 0 ? 'Execuție încheiată.' : 'Execuția a eșuat.');
-        if (inputSpan) { inputSpan.textContent = currentInputLine; inputSpan = null; }
-        printToOutput('\n\n>> ' + runStatus.textContent + '\n', 'system-msg');
-        if (runTicket && result.exitCode !== 0) window.buildDiagnostics.fail(runTicket, 'Build or execution failed');
-        runTicket = null;
-    }
-    socket.on('run-finished', endRun);
-    socket.on('disconnect', () => {
-        if (!stopButton.disabled || runTicket) endRun({reason:'DISCONNECTED'});
+        live.open({path:tab.filePath,lang:tab.language});
     });
 
     outputContent.addEventListener('keydown', e => {
@@ -274,7 +299,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (e.key === 'Enter') {
             e.preventDefault();
             if (inputSpan) inputSpan.textContent = currentInputLine + '\n';
-            socket.emit('run-input', currentInputLine);
+            live.input(currentInputLine+'\n');
             currentInputLine = ''; inputSpan = null; updateInputLine();
         }
     });
@@ -287,7 +312,7 @@ document.addEventListener('DOMContentLoaded', () => {
             currentInputLine += lines[i];
             if (i < lines.length - 1) {
                 if (inputSpan) inputSpan.textContent = currentInputLine + '\n';
-                socket.emit('run-input', currentInputLine);
+                live.input(currentInputLine+'\n');
                 currentInputLine = ''; inputSpan = null; updateInputLine();
             }
         }

@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="css/responsive.css">
     <script src="js/responsive.js" defer></script>
     <link rel="stylesheet" href="css/file-upload.css">
+    <link rel="stylesheet" href="css/live.css">
 </head>
 <body class="workspace-body">
 
@@ -175,7 +176,10 @@
 
                 <!-- OUTPUT pane -->
                 <div class="ws-pane" id="pane-output" style="display:none;">
-                    <span id="run-status" role="status" aria-live="polite"></span>
+                    <div class="run-notice">
+                        <span id="run-status" role="status" aria-live="polite"></span>
+                        <button type="button" id="run-take" hidden>Preia execuția</button>
+                    </div>
                     <div class="output-container" id="output-content" tabindex="0"></div>
                 </div>
 
@@ -241,6 +245,7 @@
 <script src="js/semantic-editor.js"></script>
 <script src="js/editor-themes.js"></script>
 <script src="js/build-diagnostics.js"></script>
+<script src="js/live.js"></script>
 <script src="js/script_workspace.js"></script>
 
 <script src="js/workspace-panels.js"></script>

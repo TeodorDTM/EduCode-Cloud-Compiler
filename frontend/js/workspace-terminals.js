@@ -32,7 +32,7 @@
     } catch { /* Start with fresh shells. */ }
     function persist() {
         for (const [path, group] of groups) saved[path] = {active:group.active, next:group.next,
-            shells:[...group.shells.values()].map(shell => ({id:shell.id, number:shell.number}))};
+            shells:[...group.shells.values()].map(shell => ({id:shell.id, number:shell.number, sessionId:shell.sessionId}))};
         try { sessionStorage.setItem(storageKey,JSON.stringify(saved)); } catch { /* Live sessions still work. */ }
     }
     function fitActive(focus = false) {
@@ -75,31 +75,10 @@
             fontFamily:"'JetBrains Mono', 'Consolas', monospace",fontSize:14,lineHeight:1.25,scrollback:5000});
         const fit = new FitAddon.FitAddon(); term.loadAddon(fit);
         const socket = io({autoConnect:false});
-        const shell = {id,number,panel,surface,tab,term,fit,socket,seq:0,received:0,attached:false};
+        const shell = {id,number,panel,surface,tab,term,fit,socket,sessionId:restored?.sessionId};
         group.shells.set(id,shell);
-        term.onData(data => {if(shell.attached && socket.connected) socket.emit('terminal-input',data);});
-        socket.on('connect', () => {
-            tab.style.opacity = '1';
-            term.write('', () => {
-                const current = getSession();
-                if (!group.shells.has(id) || !socket.connected) return;
-                if (!current?.userId || String(current.userId) !== String(user.userId)) {term.writeln('\r\n[EduCode] Please sign in again.'); return;}
-                socket.emit('start-terminal-session',{terminalId:id,projectPath:group.path,after:shell.seq});
-            });
-        });
-        socket.on('terminal-resume',({gap,fresh}) => {
-            if (gap || (fresh && shell.seq)) {term.reset(); shell.seq = shell.received = 0;}
-            shell.attached = true;
-        });
-        socket.on('terminal-data',packet => {
-            if (!group.shells.has(id) || packet.seq <= shell.received) return;
-            shell.received = packet.seq; term.write(packet.data, () => {shell.seq = packet.seq;});
-        });
-        socket.on('terminal-output',data => term.write(data));
-        socket.on('disconnect',() => {shell.attached = false; tab.style.opacity = '.55';});
-        socket.on('terminal-detached',() => {socket.disconnect(); term.writeln('\r\n[EduCode] Terminal opened in another window.');});
-        socket.on('terminal-ended',() => {shell.attached = false; term.writeln('\r\n[EduCode] Shell ended. Close this terminal or open a new one.');});
-        socket.on('connect_error',() => {tab.style.opacity = '.55';});
+        shell.live=EduLive.shell({socket,term,panel,path:group.path,id:shell.sessionId,
+            save:value=>{shell.sessionId=value;persist();}});
         tab.addEventListener('click',event => {if(!event.target.closest('button')) showShell(group,id,true);});
         tab.addEventListener('keydown',event => {
             if(event.target!==tab) return;
@@ -112,13 +91,13 @@
         });
         close.addEventListener('click',event => {
             event.stopPropagation();
-            socket.emit('close-terminal-session',{terminalId:id});
+            shell.live.close();
             group.shells.delete(id); socket.disconnect(); term.dispose(); panel.remove(); tab.remove();
             if (!group.shells.size) createShell(group);
             else showShell(group,group.active===id ? group.shells.keys().next().value : group.active);
             persist();
         });
-        showShell(group,id); socket.connect(); return shell;
+        showShell(group,id); return shell;
     }
     function syncProject() {
         if (!workspace?.ready) return;
@@ -128,7 +107,7 @@
         if (!group) {
             group = {...context,shells:new Map(),next:1,active:null}; groups.set(group.path,group);
             const previous = saved[group.path];
-            const restored = Array.isArray(previous?.shells) ? previous.shells.filter(s=>s && /^[\w-]{1,80}$/.test(s.id) && Number.isInteger(s.number) && s.number>0).slice(0,30) : [];
+            const restored = Array.isArray(previous?.shells) ? previous.shells.filter(s=>s && /^[\w-]{1,80}$/.test(s.id) && Number.isInteger(s.number) && s.number>0).slice(0,4) : [];
             for (const shell of restored) if(!group.shells.has(shell.id)) createShell(group,shell);
             if (!group.shells.size) createShell(group);
             if (group.shells.has(previous?.active)) group.active = previous.active;
@@ -149,8 +128,8 @@
     }).observe(panels);
     window.addEventListener('educode-terminal-key',event=>{
         const shell=activeGroup?.shells.get(activeGroup.active);
-        if(shell?.attached && shell.socket.connected && ['\t','\u001b','\u0003','\u001b[A','\u001b[B'].includes(event.detail)) {
-            shell.socket.emit('terminal-input',event.detail);shell.term.focus();
+        if(shell?.live.running && shell.socket.connected && ['\t','\u001b','\u0003','\u001b[A','\u001b[B'].includes(event.detail)) {
+            shell.live.input(event.detail);shell.term.focus();
         }
     });
     window.addEventListener('pagehide',() => {persist();for(const group of groups.values()) for(const shell of group.shells.values()) shell.socket.disconnect();});
