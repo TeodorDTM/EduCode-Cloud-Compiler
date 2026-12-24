@@ -339,6 +339,13 @@ class Request(socketserver.StreamRequestHandler):
                         line = self.rfile.readline(66)
                         if not line:
                             return
+                        # A fresh lease may revalidate one already-running
+                        # worker. It cannot authorize its creation or start.
+                        if not live and line.startswith(b"@"):
+                            require(len(line) == 66 and line.endswith(b"\n"))
+                            confirmation = worker_evidence(line[1:-1].decode("ascii"), result, True)
+                            self.wfile.write(json.dumps(confirmation).encode() + b"\n")
+                            break
                         require(len(line) == 65 and line.endswith(b"\n"))
                         cid = line[:-1].decode("ascii")
                         require(not live or cid == first)

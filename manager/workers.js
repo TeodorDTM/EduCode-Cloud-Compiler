@@ -183,6 +183,18 @@ function createWorkers(docker,audit) {
             check(confirmed.worker===id && confirmed.live===live && confirmed.pid===info.State.Pid &&
                 confirmed.started===info.State.StartedAt);
         }
+        async function alive(abortSignal) {
+            const info=await target.inspect({abortSignal});
+            return info.Id===id && info.State.Running===true && info.RestartCount===0 &&
+                info.State.Pid===confirmed.pid && info.State.StartedAt===confirmed.started;
+        }
+        async function revalidate(lease,abortSignal) {
+            const info=await target.inspect({abortSignal});
+            validateWorker(info,id,spec,'running');
+            const proof=await lease.confirm(id,true);
+            check(proof.worker===id && proof.live===true && proof.pid===confirmed.pid &&
+                proof.started===confirmed.started && await alive(abortSignal));
+        }
         async function remove() {
             if (!identified) identify(await timed(750,target.inspect));
             await dispose(target);
@@ -202,7 +214,7 @@ function createWorkers(docker,audit) {
             throw new SandboxError(blocked?'CLEANUP_FAILED':'STOP');
         }
         active.set(id,p.student);
-        return {id,target,verify,close};
+        return {id,target,verify,close,revalidate,alive};
     }
     return {allocate,reap,freeze,get blocked(){return blocked;}};
 }

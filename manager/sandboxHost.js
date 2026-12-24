@@ -29,11 +29,11 @@ function acquire(action, student, signal) {
                     pending=null;
                     return reply.resolve(proof);
                 }
-                function confirm(id) {
+                function confirm(id,existing=false) {
                     if (pending || socket.destroyed || !/^[0-9a-f]{64}$/.test(id)) throw Error('Invalid worker');
                     return new Promise((resolve,reject)=>{
                         pending={resolve,reject};
-                        socket.write(id+'\n');
+                        socket.write((existing?'@':'')+id+'\n');
                     });
                 }
                 resolve({proof,confirm, get closed(){return socket.destroyed;}, release:()=>socket.destroy()});

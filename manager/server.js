@@ -32,7 +32,11 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
     }
     const interactive=require('./interactive').registry({runtime,gate,journal,audit,graceMs,retainMs,tailBytes,
         phase:(request,hooks)=>new Promise(resolve=>invoke(null,{request,...hooks,resolve}))});
-    function health() {return {...scheduler.health(),...interactive.health(),pendingUploads:uploads?.rows.size??0,pendingPublications:journal?.pending().length??0,cleanupBlocked:runtime.workers.blocked||interactive.health().shellCleanupBlocked};}
+    function health() {
+        const summary=interactive.health();
+        return {...scheduler.health(),...summary,pendingUploads:uploads?.rows.size??0,
+            pendingPublications:journal?.pending().length??0,cleanupBlocked:runtime.workers.blocked||summary.shellCleanupBlocked};
+    }
     function accept(socket) {invoke(socket);}
     // Internal phases share the exact scheduler, verifier, budgets and finalizer.
     // Only accept() is exposed to the listener. A peer cannot supply hooks.
@@ -351,6 +355,7 @@ function createManager({runtime,journal,credentials,identity,audit,maxActive=64,
             }
             if (done) return;
             if (!plan.input && received!==plan.size) throw new SandboxError('INVALID_REQUEST');
+            if(task && result.alive && !await result.alive())return finish('SANDBOX_RESTART');
             const status=await result.inspect();
             if (done) return;
             // 75 is a handled refusal. Unexpected helper failures (including

@@ -34,7 +34,7 @@ function dnsSpec(p) {
 
 function createRuntime(docker,host,audit,timeoutMs = 10000) {
     const workers=require('./workers').createWorkers(docker,audit);
-    const streams = new WeakMap();
+    const streams = new WeakMap(), runningWorkers=new WeakMap();
     const deleting = new Set();
 
     // On verifier outage, resolve for emergency stop only. Never use a
@@ -134,6 +134,13 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                 await recheck();
                 response=container;
             } else if (operation === 'attach') {
+                const existing=runningWorkers.get(request.stream);
+                if(existing){
+                    stage='worker_resume';
+                    workerPhase=true;
+                    await d.wait(existing.revalidate(lease,abortSignal));
+                    await recheck();
+                }
                 stage = 'terminal_generation';
                 if (!same(streams.get(request.stream),generation(p)) || request.stream.destroyed) throw new SandboxError();
             } else if (operation === 'exec' || operation === 'live') {
@@ -201,6 +208,7 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                     return;
                 }
                 streams.set(stream,generation(p));
+                if(worker)runningWorkers.set(stream,worker);
                 async function inspectExit(poll=false) {
                     const check=deadline(poll?1200:timeoutMs,request.signal);
                     try {
@@ -221,7 +229,7 @@ function createRuntime(docker,host,audit,timeoutMs = 10000) {
                         try {
                             const info=await check.wait(target.inspect({abortSignal:check.signal}));
                             return info.Id===container && info.State.Running===true && info.State.Pid===p.pid &&
-                                info.State.StartedAt===p.started;
+                                info.State.StartedAt===p.started && (!worker || await check.wait(worker.alive(check.signal)));
                         } catch {return false;}
                         finally {check.clear();}
                     })};

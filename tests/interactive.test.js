@@ -172,3 +172,38 @@ test('journal restores only pinned generation markers and cleanup failure blocks
     assert.deepEqual(b.reaped,[row]);
     assert.deepEqual(fs.readdirSync(dir),[]);
 });
+test('live Run recheck refuses a changed worker profile before replay and retains cleanup',async()=>{
+    const f=require('./sandbox-fixture.cjs').fixture();
+    const p=require('../manager/jobs').job({op:'run',lang:'python',student:'7',path:home+'/main.py'});
+    const result=await f.runtime.run('7',p.spec,{tier:'free',worker:p.limits,id:require('node:crypto').randomUUID()});
+    await f.runtime.reattach('7',result.stream);
+    f.mocks.workerInspect=info=>{info.HostConfig.Memory=0;};
+    await assert.rejects(f.runtime.reattach('7',result.stream),{code:'SANDBOX_UNVERIFIED'});
+    assert.equal(f.count('stop'),0);
+    result.stream.destroy();
+    await result.cleanup();
+    assert.equal(f.workers.size,0);
+});
+test('PTY generation reaper refuses another owner and never stops a replacement',async()=>{
+    const f=require('./sandbox-fixture.cjs').fixture();
+    const row={student:'7',binding:f.info.Id,instance:f.proof.instance,started:f.info.State.StartedAt};
+    await assert.rejects(f.runtime.reapShell({...row,student:'8'}));
+    await f.runtime.reapShell({...row,started:'older'});
+    assert.equal(f.count('stop'),0);
+    f.mocks.stop=async()=>{f.info.State.Running=false;};
+    assert.equal(await f.runtime.reapShell(row),true);
+    assert.equal(f.count('stop'),1);
+});
+test('a replaced worker is interrupted, never reported as a successful exit',async()=>{
+    const f=fixture(),launch=f.runtime.run;
+    f.runtime.run=async(...args)=>{
+        const job=await launch(...args);
+        return {...job,alive:async()=>args[2].worker.kind!=='run'};
+    };
+    const a=await f.watch(await f.reserve());
+    await a.wait('running');
+    const job=f.jobs.at(-1);
+    job.stream.push(null);
+    assert.equal((await a.wait('interrupted')).reason,'SANDBOX_RESTART');
+    assert.equal(job.cleaned,1);
+});
