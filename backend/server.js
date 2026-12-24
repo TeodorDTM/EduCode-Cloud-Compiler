@@ -16,7 +16,7 @@ const { sendVerificationEmail, sendPasswordResetEmail } = require('./services/em
 const {
     createContainerForUser, removeContainerForUser,
     getContainerStream, setupProjectInContainer, listProjectDestinations, createProjectFolder,
-    runCodeInteractive, checkSyntaxInContainer,
+    checkSyntaxInContainer,
     saveFileInContainer, readFileFromContainer, readWorkspaceFile, writeWorkspaceFile,
     listFilesInContainer, readFilePreviewFromContainer,
     createFileInContainer, deleteInContainer,
@@ -410,91 +410,33 @@ io.on('connection', (socket) => {
         },
         projects:userId=>security.all('SELECT title,path FROM projects WHERE user_id=?',[userId])
     });
-    let terminalHandle = null;
-    let startingTerminal=false;
-    let currentRun=null;
-    let activeRunStream    = null;
+    terminalSessions.bindSocket?.(socket,security);
 
+    // Pre-14 clients cannot retry a start safely. Keep the error events they
+    // understand. Only injected stream adapters support a legacy terminal.
+    let handle;
     socket.on('start-terminal-session',async(data={})=>{
-        if(!data||typeof data!=='object'||startingTerminal)return;
-        startingTerminal=true;
-        try{
-            if(await security.limit('shell-start:'+socket.data.user.userId,60,60000))throw Error('Too many terminal requests.');
-            terminalSessions.detach(terminalHandle,socket);
-            terminalHandle=null;
-            terminalHandle=await terminalSessions.attach(socket.data.user.userId,data.terminalId,Number(data.after)||0,socket,data.projectPath);
-            if(!socket.connected)terminalSessions.detach(terminalHandle,socket);
-        } catch (error) {
-            const message = error instanceof SandboxError ? error.message :
-                'Could not open terminal. Check the project folder and available sessions.';
-            socket.emit('terminal-output','\r\n[EduCode] ' + message + '\r\n');
-        }
-        finally{startingTerminal=false;}
-    });
-
-    socket.on('close-terminal-session', (data) => {
         try {
-            const identity = socket.data.user;
-            if (typeof data.terminalId === 'string') {
-                const key=`${identity.userId}:${data.terminalId}`;
-                terminalSessions.close(key);
-                if(terminalHandle?.key===key)terminalHandle=null;
-            }
-        } catch { return; }
-    });
-    socket.on('terminal-input', (data) => {
-        if(typeof data!=='string'||data.length>65536)return;
-        if (terminalHandle?.entry.sockets.has(socket)) {
-            const stream=terminalHandle.entry.stream;
-            if (stream.writableLength>1024*1024) return terminalSessions.close(terminalHandle.key);
-            stream.write(data);
-        }
-
-    });
-
-    socket.on('run-code-interactive', async (data = {}) => {
-        if (!data || typeof data!=='object') return;
-        if (currentRun) return socket.emit('run-state',{state:'busy'});
-        const request=currentRun={};
-        try {
-            const identity=socket.data.user;
-            if(await security.limit('run:'+identity.userId,30,60000)) throw new SandboxError('RATE_LIMIT');
-            if(request.cancelled) throw new SandboxError('STOP');
-            activeRunStream=await runCodeInteractive(identity.userId,data.projectName,data.code,data.lang,socket,data.filePath,request);
-            if (activeRunStream && !activeRunStream.destroyed) {
-                activeRunStream.once('close',()=>{currentRun=null;activeRunStream=null;});
-                if(request.cancelled || socket.connected===false)activeRunStream.destroy();
-            } else currentRun=null;
-        } catch (err) {
-            currentRun=null;
-            activeRunStream=null;
-            const message = err instanceof SandboxError ? err.message : 'Execuția a eșuat. Verifică fișierul.';
-            socket.emit('run-output',{type:'stderr',text:message+'\n'});
-            socket.emit('run-finished',{exitCode:null,reason:err instanceof SandboxError?err.code:'FAILED'});
+            if(terminalSessions.bindSocket)throw new SandboxError('SESSION_EXPIRED');
+            terminalSessions.detach(handle,socket);
+            handle=await terminalSessions.attach(socket.data.user.userId,data.terminalId,0,socket,data.projectPath);
+            if(!socket.connected)terminalSessions.detach(handle,socket);
+        } catch(error) {
+            socket.emit('terminal-output','\r\n[EduCode] '+(error instanceof SandboxError?error.message:'Terminal indisponibil.')+'\r\n');
         }
     });
-    function cancelRun(reason) {
-        if (!currentRun || currentRun.cancelled) return;
-        currentRun.cancelled=true;
-        currentRun.abort?.(reason);
-    }
-    socket.on('stop-run',()=>cancelRun('STOP'));
-
-    socket.on('run-input', (input) => {
-        if(typeof input!=='string'||input.length>65536)return;
-        if (activeRunStream?.writableLength>1024*1024) return activeRunStream.destroy();
-        if (activeRunStream?.writable) activeRunStream.write(input + '\n');
-    });
-
-    socket.on('disconnect', () => {
-        terminalSessions.detach(terminalHandle, socket);
-
-        cancelRun('DISCONNECTED');
-        activeRunStream?.destroy();
+    socket.on('disconnect',()=>{if(handle)terminalSessions.detach(handle,socket);});
+    socket.on('run-code-interactive',async()=>{
+        const error=new SandboxError();
+        socket.emit('run-output',{type:'stderr',text:error.message+' Reîncarcă pagina.\n'});
+        socket.emit('run-finished',{exitCode:null,reason:error.code});
     });
 });
 
-security.events.on('revoke',userId=>{for(const socket of io.sockets.sockets.values())if(socket.data.user?.userId===userId)socket.disconnect(true);for(const key of terminalSessions.sessions.keys())if(key.startsWith(userId+':'))terminalSessions.close(key);});
+security.events.on('revoke',userId=>{
+    for(const socket of io.sockets.sockets.values())if(socket.data.user?.userId===userId)socket.disconnect(true);
+    terminalSessions.revoke?.(userId);
+});
 security.events.on('session-revoke',id=>{for(const socket of io.sockets.sockets.values())if(socket.data.user?.sessionId===id)socket.disconnect(true);});
 protection.pages(app);
 const PORT=process.env.PORT||3000;

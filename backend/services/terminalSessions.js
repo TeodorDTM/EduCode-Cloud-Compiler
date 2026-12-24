@@ -1,10 +1,15 @@
-// Detached shells survive page navigation; snapshots live in sessionStorage.
-// Numbered output lets a restored snapshot replay only output it has not parsed.
+// Production delegates to the manager. The stream adapter below is for isolated
+// consumers injecting their own start function, without a manager transport.
 const { SandboxError } = require('./containerRuntime');
 const { StringDecoder } = require('node:string_decoder');
 const { WORKSPACE_ROOT, validateProjectDirectory } = require('./projectDirectories');
 class TerminalSessions {
-    constructor(start, verify = start.reattach) { this.start = start; this.verify = verify; this.sessions = new Map(); }
+    constructor(start, verify = start.reattach) {
+        if(start.interactive)return start.interactive;
+        this.start = start;
+        this.verify = verify;
+        this.sessions = new Map();
+    }
     async attach(userId, id, after, socket, projectPath = WORKSPACE_ROOT) {
         if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)) throw new Error('Invalid terminal session');
         projectPath = validateProjectDirectory(projectPath);

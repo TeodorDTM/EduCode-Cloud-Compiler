@@ -45,6 +45,7 @@ async function getContainerStream(userId, projectName, projectPath) {
     return stream;
 }
 getContainerStream.reattach = runtime.reattach;
+getContainerStream.interactive = require('./interactive');
 
 // ═══════════════════════════════════════════════════════════════
 //  PROJECT
