@@ -10,7 +10,7 @@
             const message = document.createElement('p'); message.id = 'edu-dialog-message'; message.textContent = options.message || '';
             dialog.setAttribute('aria-labelledby', heading.id); dialog.setAttribute('aria-describedby',message.id);
             const actions = document.createElement('div'); actions.className = 'edu-dialog-actions';
-            const cancel = document.createElement('button'); cancel.type='button'; cancel.textContent='Cancel';
+            const cancel = document.createElement('button'); cancel.type='button'; cancel.textContent=options.cancelLabel||'Cancel';
             const accept = document.createElement('button'); accept.type='button'; accept.textContent=options.confirmLabel || 'Confirm'; accept.className=options.danger ? 'danger' : 'primary';
             if (!options.notice) actions.append(cancel);
             actions.append(accept); dialog.append(heading,message,actions); document.body.append(dialog);

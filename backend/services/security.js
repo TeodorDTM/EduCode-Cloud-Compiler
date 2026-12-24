@@ -59,12 +59,19 @@ function createSecurity(db,env=process.env){
    AND (? IS NULL OR EXISTS(SELECT 1 FROM sessions WHERE id=? AND user_id=u.id AND expires>? AND last_seen>?))`,
    [userId,sessionId??null,sessionId??null,now,now-idleMs]);
  }
+ function loginMessage(error){
+  if(error?.code==='RECOVERY' && Number.isSafeInteger(error.due)){
+   const when=new Date(error.due).toLocaleString('ro-RO',{timeZone:'Europe/Bucharest'});
+   return 'Ștergerea a fost cerută. Contactează administratorul școlii înainte de '+when+' (ora României) pentru anulare.';
+  }
+  if(error?.message==='Contul nu este verificat. Solicită un cod nou pentru activare.')return error.message;
+  return 'Email sau parolă incorectă ori cont indisponibil.';
+ }
  async function login(user,open){
   if(!await active(user.id)){
    const pending=await get('SELECT due FROM account_deletions WHERE user_id=?',[user.id]);
-   throw Error(pending && pending.due>Date.now()?
-    'Ștergerea a fost cerută. Contactează administratorul școlii înainte de '+new Date(pending.due).toISOString()+' pentru anulare.':
-    'Cont indisponibil.');
+   if(pending && pending.due>Date.now())throw Object.assign(Error(),{code:'RECOVERY',due:pending.due});
+   throw Error('Cont indisponibil.');
   }
   const container=await require('./operationScope').authorized({active},{userId:user.id},()=>open(user.id,user.container_id));
   const result=await run(`UPDATE users SET container_id=? WHERE id=? AND NOT EXISTS
@@ -126,6 +133,6 @@ function createSecurity(db,env=process.env){
   if(!result.changes)throw Error('Cod incorect sau expirat.');
  }
  const cleanup=setInterval(()=>{Promise.all([run('DELETE FROM sessions WHERE expires<? OR last_seen<?',[Date.now(),Date.now()-idleMs]),run('DELETE FROM security_limits WHERE expires<?',[Date.now()]),run('DELETE FROM auth_challenges WHERE expires<?',[Date.now()]),run('DELETE FROM security_events WHERE created<?',[Date.now()-30*86400000])]).catch(()=>{});},300000);cleanup.unref();
- return{ready,active,login,clear,summary,run,get,all,events,origin,production,secure,cookieName,issue,resolve,logout,revoke,audit,limit,validOrigin,challenge,consume,publicUser,close:()=>clearInterval(cleanup)};
+ return{ready,active,loginMessage,login,clear,summary,run,get,all,events,origin,production,secure,cookieName,issue,resolve,logout,revoke,audit,limit,validOrigin,challenge,consume,publicUser,close:()=>clearInterval(cleanup)};
 }
 module.exports={createSecurity,email,text,password,hashPassword,checkPassword};

@@ -2,7 +2,9 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),vm=requir
 function fixture(reply,status=200,confirmed=true) {
  const nodes=new Map(),calls=[],removed=[];
  const element=id=>{if(!nodes.has(id))nodes.set(id,{textContent:'',disabled:false,hidden:true,focus(){},addEventListener(event,fn){this[event]=fn;}});return nodes.get(id);};
- const context=vm.createContext({PasswordPolicy:require("../frontend/js/password-policy"),document:{getElementById:element},window:{addEventListener(){},__EDUCODE_USER__:{userId:1}},
+ element('delete-password').value='fixture-password';
+ element('delete-window').textContent='7 zile';
+ const context=vm.createContext({EduPrivacy:{prepare:async()=>true,exit:async(announce,url)=>{removed.push('educode_session');calls.push({redirect:url});}},PasswordPolicy:require("../frontend/js/password-policy"),document:{getElementById:element},window:{addEventListener(){},__EDUCODE_USER__:{userId:1}},
   EduDialog:{confirm:async()=>confirmed},getAuthHeaders:()=>({'Content-Type':'application/json','X-EduCode-Request':'1'}),
   fetch:async(url,options)=>{calls.push({url,options});return{status,json:async()=>reply};},
   localStorage:{removeItem:key=>removed.push(key)},sessionStorage:{clear(){},setItem(){}},
@@ -12,8 +14,8 @@ function fixture(reply,status=200,confirmed=true) {
 }
 test('delete sends JSON, clears the cached profile and redirects without a second logout request',async()=>{
  const f=fixture({success:true});await f.click();
- assert.equal(f.calls[0].url,'/api/account/1');assert.equal(f.calls[0].options.method,'DELETE');assert.equal(f.calls[0].options.body,'{}');
- assert.equal(f.calls.length,2);assert.equal(f.calls[1].redirect,'/auth?action=login');assert.ok(f.removed.includes('educode_session'));
+ assert.equal(f.calls[0].url,'/api/account');assert.equal(f.calls[0].options.method,'DELETE');assert.deepEqual(JSON.parse(f.calls[0].options.body),{confirm:'ȘTERGE',password:'fixture-password'});assert.equal(f.element('delete-password').value,'');
+ assert.equal(f.calls.length,2);assert.equal(f.calls[1].redirect,'/auth?deletion=pending');assert.ok(f.removed.includes('educode_session'));
 });
 test('expired deletion confirmation displays a sign-in route and resets the button',async()=>{
  const f=fixture({success:false,code:'REAUTH_REQUIRED',error:'Sign in again.'},403);await f.click();

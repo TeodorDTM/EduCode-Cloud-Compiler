@@ -47,7 +47,7 @@ async function fetchProjects() {
     const grid = document.getElementById('projects-grid');
     grid.innerHTML = '<div class="loading-projects">Loading projects...</div>';
     try {
-        const res = await fetch(`/api/projects/${session.userId}`, {headers:getAuthHeaders()});
+        const res = await fetch('/api/projects', {headers:getAuthHeaders()});
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error('load');
         allProjects = data.projects || []; projectsLoaded = true; filterProjects();
@@ -166,7 +166,7 @@ function renderProjects(projects) {
         const dateStr = date ? date.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}) : 'Date unavailable';
         const params = new URLSearchParams({lang:project.lang,name:project.title});
         if (project.path && mainFiles[project.lang]) params.set('file', `${project.path}/${mainFiles[project.lang]}`);
-        const url = `workspace?${params}`;
+        const url = '/workspace';
 
         card.innerHTML = `
             <a class="project-open" href="${esc(url)}" aria-label="Open ${esc(project.title)}">
@@ -183,6 +183,7 @@ function renderProjects(projects) {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
             </button>`;
 
+        card.querySelector('.project-open').addEventListener('click',event=>{event.preventDefault();openWorkspace(params);});
         // ── Custom delete confirmation ───────────────
         card.querySelector('.card-delete-btn').addEventListener('click', async e => {
             e.stopPropagation();
@@ -435,7 +436,7 @@ function initModal() {
             const data = await res.json();
             if (res.ok && data.success) {
                 const file = data.filePath || `${data.project?.path || projectPath}/${mainFiles[lang]}`;
-                window.location.href = `workspace?${new URLSearchParams({lang,name,file})}`;
+                openWorkspace(new URLSearchParams({lang,name,file}));
                 navigated = true;
             } else { errEl.textContent = data.error || 'Eroare la creare.'; }
         } catch { errEl.textContent = 'Eroare de conexiune.'; }

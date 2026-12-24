@@ -15,6 +15,8 @@
     if (new URLSearchParams(location.search).get('preview') === '1') return;
 
     async function post(path, body) {
+        if(['/api/login','/api/verify','/api/oauth/complete'].includes(path) && window.EduPrivacy && !await window.EduPrivacy.prepare())
+            throw Error('Salvează modificările înainte să schimbi contul.');
         let response;
         try {
             response = await fetch(path, {
@@ -32,16 +34,15 @@
         return data;
     }
 
-    function finishLogin(data) {
+    async function finishLogin(data) {
         if (!data.userId) throw new Error('The server did not return a valid session.');
-        saveSession({
+        let destination='/home';
+        try {if(sessionStorage.getItem('educode_return_to_profile')==='1')destination='/profile';} catch {}
+        await saveSession({
             userId: data.userId,
-            name: data.name, prenume: data.prenume, email: data.email,
-            telefon: data.telefon || '', scoala: data.scoala || '',
+            name:data.name, initials:data.initials,
             containerId: data.containerId
         });
-        let destination='/home';
-        try {if(sessionStorage.getItem('educode_return_to_profile')==='1'){sessionStorage.removeItem('educode_return_to_profile');destination='/profile';}} catch {}
         window.location.href = destination;
     }
 
@@ -117,13 +118,13 @@
 
     submit('form-login', 'btn-login', 'login-error', async () => {
         if (oauthLink) {
-            finishLogin(await post('/api/oauth/complete', { password: $('login-password').value }));
+            await finishLogin(await post('/api/oauth/complete', { password: $('login-password').value }));
             return;
         }
         const email = value('login-email');
         try {
             const data = await post('/api/login', { email, parola: $('login-password').value });
-            finishLogin(data);
+            await finishLogin(data);
         } catch (error) {
             if (error.message.includes('nu este verificat')) {
                 verificationEmail = email;
@@ -138,7 +139,7 @@
 
     submit('form-verify', 'btn-verify', 'verify-error', async () => {
         if (!verificationEmail) throw new Error('Return to sign in and enter your account details first.');
-        finishLogin(await post('/api/verify', { email: verificationEmail, code: codeValue('verify-code') }));
+        await finishLogin(await post('/api/verify', { email: verificationEmail, code: codeValue('verify-code') }));
     });
 
     $('resend-verify-btn').addEventListener('click', () => run('resend-verify-btn', 'verify-error', async () => {
@@ -197,10 +198,15 @@
     document.querySelectorAll('[data-goto-screen]').forEach(button => button.addEventListener('click', () => {
         if (busy) return;
         oauthLink = false;
+        $('login-email').required = true;
         $('login-email').readOnly = false;
     }));
 
     const params = new URLSearchParams(location.search);
+    if(params.get('deletion')==='pending'){
+        ui.setSuccess('login-error','Am înregistrat cererea. Pentru anulare, contactează administratorul școlii înainte de termenul din e-mail.');
+        window.history.replaceState(null,'','auth');
+    }
     if (params.has('oauth_error')) {
         ui.showScreen('screen-login');
         const messages = {
@@ -218,11 +224,12 @@
             const data = await post('/api/oauth/complete', {});
             if (data.requiresPassword) {
                 oauthLink = true;
-                $('login-email').value = data.email;
+                $('login-email').value = data.email || '';
+                $('login-email').required = false;
                 $('login-email').readOnly = true;
                 $('login-password').value = '';
                 ui.setSuccess('login-error', 'An account already uses this email. Enter its existing password to connect this provider. If needed, use Forgot password first.');
-            } else finishLogin(data);
+            } else await finishLogin(data);
         });
     }
 })();

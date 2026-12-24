@@ -124,11 +124,15 @@
 
             <!-- DANGER ZONE -->
             <div class="glass-section profile-card danger-card">
-                <div class="card-header"><h2 style="color:#ef4444;">Danger Zone</h2></div>
-                <p class="danger-desc">Deleting your account will permanently remove all your projects and data. This action cannot be undone.</p>
-                <button class="btn-danger" id="btn-delete-account">Delete My Account</button>
+                <div class="card-header"><h2 lang="ro">Ștergerea contului</h2></div>
+                <p class="danger-desc" lang="ro" id="delete-help">Accesul se oprește imediat. Ai <strong id="delete-window">…</strong> să ceri anularea la administratorul școlii. Apoi contul și fișierele se șterg definitiv. Copiile de siguranță rămân până la expirare.</p>
+                <div class="field-group">
+                    <label for="delete-password">Confirmă parola contului</label>
+                    <input type="password" id="delete-password" autocomplete="off" class="profile-input" aria-describedby="delete-help" maxlength="1024">
+                </div>
+                <button class="btn-danger" id="btn-delete-account" disabled>Cer ștergerea contului</button>
                 <p id="delete-error" class="profile-error" role="alert"></p>
-                <a id="delete-reauth" class="info-link" href="/auth?action=login" hidden>Sign in again and return to Profile</a>
+                <a id="delete-reauth" class="info-link" href="/auth?action=login" hidden>Autentifică-te din nou și revino la Profil</a>
             </div>
 
         </div>

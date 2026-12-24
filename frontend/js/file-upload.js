@@ -38,14 +38,14 @@
     function save(id,storage,items){
         try {
             const key=storageKey(id);
-            if(items.length)(storage||root.sessionStorage).setItem(key,JSON.stringify(items.slice(-2)));
-            else (storage||root.sessionStorage).removeItem(key);
+            if(items.length)(storage||root.EduPrivacy?.storage||root.sessionStorage).setItem(key,JSON.stringify(items.slice(-2)));
+            else (storage||root.EduPrivacy?.storage||root.sessionStorage).removeItem(key);
             return true;
         }catch{return false;}
     }
     function pending(id,storage){
         try{
-            const raw=(storage||root.sessionStorage).getItem(storageKey(id));
+            const raw=(storage||root.EduPrivacy?.storage||root.sessionStorage).getItem(storageKey(id));
             if(!raw)return [];
             const items=JSON.parse(raw.length<=512?raw:'[]').filter(x=>typeof x?.uploadId==='string' &&
                 /^[a-f0-9]{64}$/.test(x.uploadId) && x.expires>Date.now() && x.expires<=Date.now()+3600000+60000)

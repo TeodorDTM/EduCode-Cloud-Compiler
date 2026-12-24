@@ -27,13 +27,13 @@
     const storageKey = `educode_project_terminals_v1_${user.userId}`;
     let saved = {};
     try {
-        const value = JSON.parse(sessionStorage.getItem(storageKey));
+        const value = JSON.parse(EduPrivacy.storage.getItem(storageKey));
         if (value && typeof value === 'object' && !Array.isArray(value)) saved = value;
     } catch { /* Start with fresh shells. */ }
     function persist() {
         for (const [path, group] of groups) saved[path] = {active:group.active, next:group.next,
             shells:[...group.shells.values()].map(shell => ({id:shell.id, number:shell.number, sessionId:shell.sessionId}))};
-        try { sessionStorage.setItem(storageKey,JSON.stringify(saved)); } catch { /* Live sessions still work. */ }
+        try { EduPrivacy.storage.setItem(storageKey,JSON.stringify(saved)); } catch { /* Live sessions still work. */ }
     }
     function fitActive(focus = false) {
         const shell = activeGroup?.shells.get(activeGroup.active);
@@ -74,7 +74,7 @@
         const term = new Terminal({cursorBlink:true,theme:{background:'#0d0f14',foreground:'#e2e8f0',cursor:'#38bdf8',selection:'rgba(56,189,248,0.2)'},
             fontFamily:"'JetBrains Mono', 'Consolas', monospace",fontSize:14,lineHeight:1.25,scrollback:5000});
         const fit = new FitAddon.FitAddon(); term.loadAddon(fit);
-        const socket = io({autoConnect:false});
+        const socket = EduPrivacy.socket({autoConnect:false});
         const shell = {id,number,panel,surface,tab,term,fit,socket,sessionId:restored?.sessionId};
         group.shells.set(id,shell);
         shell.live=EduLive.shell({socket,term,panel,path:group.path,id:shell.sessionId,
@@ -132,6 +132,10 @@
         if(shell?.live.running && shell.socket.connected && ['\t','\u001b','\u0003','\u001b[A','\u001b[B'].includes(event.detail)) {
             shell.live.input(event.detail);shell.term.focus();
         }
+    });
+    window.addEventListener('synq-purge',()=>{
+        for(const group of groups.values())for(const shell of group.shells.values())shell.term.dispose();
+        groups.clear(); saved={};
     });
     window.addEventListener('pagehide',() => {persist();for(const group of groups.values()) for(const shell of group.shells.values()) shell.socket.disconnect();});
     window.addEventListener('pageshow',event => {if(event.persisted) for(const group of groups.values()) for(const shell of group.shells.values()) shell.socket.connect();});

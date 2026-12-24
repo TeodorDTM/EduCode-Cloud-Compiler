@@ -5,22 +5,29 @@ window.addEventListener('DOMContentLoaded', async () => {
     session = requireAuth();
     if (!session) return;
     await loadProfile();
+    try {
+        const response=await fetch('/api/account/window',{headers:getAuthHeaders()});
+        const {days}=await response.json();
+        if(!Number.isInteger(days)||days<1||days>30)throw Error();
+        document.getElementById('delete-window').textContent=days===1?'o zi':days+' zile';
+        document.getElementById('btn-delete-account').disabled=false;
+    } catch {document.getElementById('delete-error').textContent='Termenul nu este disponibil. Reîncarcă pagina.';}
 });
 
 // ─── LOAD PROFILE ─────────────────────────────────
 async function loadProfile() {
     try {
-        const res  = await fetch(`/api/profile/${session.userId}`, { headers: getAuthHeaders() });
+        const res  = await fetch('/api/profile', { headers: getAuthHeaders() });
         const data = await res.json();
         if (data.success) {
             const latest = getSession();
             if (!latest || String(latest.userId) !== String(session.userId)) return;
             profileData = data.user;
-            saveSession({...latest, name:profileData.nume, prenume:profileData.prenume});
+            saveSession({...latest,name:profileData.nume,initials:profileData.nume[0]+(profileData.prenume[0]||'')});
             renderProfile(profileData);
         }
-        else console.error('Could not load profile:', data.error);
-    } catch(e) { console.error('Network error:', e); }
+        else showToast('Profil indisponibil.');
+    } catch(e) { showToast('Profil indisponibil.'); }
 }
 
 function renderProfile(u) {
@@ -87,14 +94,14 @@ document.getElementById('btn-save-info').addEventListener('click', async () => {
     btn.textContent = 'Saving...'; btn.disabled = true; errEl.textContent = '';
 
     try {
-        const res  = await fetch(`/api/profile/${session.userId}`, {
+        const res  = await fetch('/api/profile', {
             method: 'PUT', headers: getAuthHeaders(),
             body: JSON.stringify({ nume: fname, prenume: lname, telefon: phone, scoala: school })
         });
         const data = await res.json();
         if (data.success) {
             const s = getSession();
-            s.name = fname; s.prenume = lname; s.telefon = phone; s.scoala = school;
+            s.name = fname; s.initials = fname[0]+lname[0];
             saveSession(s);
             profileData = { ...profileData, nume: fname, prenume: lname, telefon: phone, scoala: school };
             renderProfile(profileData);
@@ -123,6 +130,7 @@ document.getElementById('btn-change-pass').addEventListener('click', async () =>
 
     if (btn.disabled) return;
     btn.disabled=true;
+    if(!await EduPrivacy.prepare()){btn.disabled=false;return;}
     if (!await EduDialog.confirm({title:'Change password?',message:'Your other sessions will end. Sign in again using the new password.',confirmLabel:'Change password'})) {btn.disabled=false;btn.focus();return;}
     btn.textContent = 'Updating...';
     try {
@@ -133,7 +141,7 @@ document.getElementById('btn-change-pass').addEventListener('click', async () =>
         const data = await res.json();
         if (data.success) {
             sucEl.textContent = 'Password changed. Sign in again on your devices.';
-            setTimeout(()=>location.replace('/auth?action=login'),1200);
+            void EduPrivacy.exit();
             ['old-password','new-password','confirm-password'].forEach(id => document.getElementById(id).value = '');
         } else { errEl.textContent = data.error || 'Failed to change password.'; }
     } catch { errEl.textContent = 'Network error.'; }
@@ -148,21 +156,28 @@ document.getElementById('btn-delete-account').addEventListener('click', async ()
     error.textContent='';reauth.hidden=true;
     if (btn.disabled) return;
     btn.disabled=true;
-    if (!await EduDialog.confirm({title:'Delete your account?',message:'This permanently deletes your projects, files, container and account data. This cannot be undone.',confirmLabel:'Delete account',danger:true})) { btn.disabled=false; btn.focus(); return; }
-    btn.disabled=true;btn.textContent='Deleting account…';
+    const password=document.getElementById('delete-password');
+    const days=document.getElementById('delete-window').textContent;
+    if(!password.value){error.textContent='Introdu parola contului.';password.focus();btn.disabled=false;return;}
+    if(!await EduPrivacy.prepare() || !await EduDialog.confirm({title:'Ceri ștergerea contului?',
+        message:'Vei fi deconectat acum. Ai '+days+' să ceri anularea la administratorul școlii. Apoi proiectele și fișierele tale vor fi șterse definitiv.',
+        confirmLabel:'Da, cer ștergerea',cancelLabel:'Înapoi',danger:true})){
+        password.value='';btn.disabled=false;btn.focus();return;
+    }
+    btn.textContent='Se trimite cererea…';
     try {
-        const res  = await fetch(`/api/account/${session.userId}`, { method:'DELETE', headers: getAuthHeaders(), body:'{}' });
-        const data = await res.json();
-        if (data.success) {
-            localStorage.removeItem('educode_session');window.__EDUCODE_USER__=null;
-            localStorage.removeItem('educode_editor_settings');localStorage.removeItem('educode_ws_active');
-            sessionStorage.clear();location.replace('/auth?action=login');
+        const body=JSON.stringify({password:password.value,confirm:'ȘTERGE'});
+        password.value='';
+        const res=await fetch('/api/account',{method:'DELETE',headers:getAuthHeaders(),body});
+        const data=await res.json();
+        if(data.success){
+            await EduPrivacy.exit(true,'/auth?deletion=pending');
         } else {
-            error.textContent=data.error || 'Could not delete account. Please retry.';
+            error.textContent=data.error || 'Cerere neconfirmată.';
             if(data.code==='REAUTH_REQUIRED'||res.status===401)reauth.hidden=false;
         }
-    } catch { error.textContent='Connection interrupted. Reload the page to check whether deletion completed before retrying.'; }
-    finally {btn.disabled=false;btn.textContent='Delete My Account';}
+    } catch { error.textContent='Conexiune întreruptă. Verifică starea contului înainte să reîncerci.'; }
+    finally {btn.disabled=false;btn.textContent='Cer ștergerea contului';}
 });
 document.getElementById('delete-reauth').addEventListener('click',()=>{
     sessionStorage.setItem('educode_return_to_profile','1');

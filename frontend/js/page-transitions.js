@@ -63,7 +63,8 @@
     window.addEventListener('pageshow', arrive);
     window.addEventListener('pagehide', () => {
         clearArrival();
-        try { sessionStorage.setItem(markerKey, JSON.stringify({ url: location.href, time: Date.now() })); }
+        if(window.EduPrivacy?.leaving)return;
+        try { sessionStorage.setItem(markerKey, JSON.stringify({ url: location.origin+location.pathname, time: Date.now() })); }
         catch { /* No animation when session storage is unavailable. */ }
     });
 })();

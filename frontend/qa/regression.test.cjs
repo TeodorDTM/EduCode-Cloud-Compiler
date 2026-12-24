@@ -7,10 +7,12 @@ const root = path.join(__dirname, "..");
 const read = file => readFileSync(path.join(root,file),"utf8");
 // Original script hashes and matched HTML fragments from 82f5a8b, also in shallow clones.
 const before = require("../../tests/fixtures/frontend-82f5a8b.json");
+// Task 16 deliberately changes the login and logout contract. Continue to pin both scripts.
+const scripts = {...before.scripts,...require("../../tests/fixtures/frontend-1617.json")};
 
 test("Authentication integration, control attributes and provider buttons stay intact",()=>{
   for(const name of ["script_auth","session","password-policy","contact-policy","auth-contact"]) {
-    assert.equal(createHash("sha256").update(read("js/"+name+".js")).digest("hex"),before.scripts[name],name);
+    assert.equal(createHash("sha256").update(read("js/"+name+".js")).digest("hex"),scripts[name],name);
   }
   const controls = html => html.replaceAll("\r","").match(/<(?:form|input|button|select)\b[^>]*>|\bid="[^"]+"/g);
   assert.deepEqual(controls(read("auth.html")),before.controls);

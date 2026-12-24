@@ -23,11 +23,18 @@ const THEME = {
 //  Saves visible terminal content to sessionStorage
 //  so it survives page navigation and refresh.
 // ══════════════════════════════════════════════════
+window.addEventListener('synq-purge',()=>{
+    for(const tab of tabs.values()){
+        clearTimeout(tab.snapshot);
+        tab.term.dispose();
+    }
+    tabs.clear();
+});
 function saveBuffer(id) {
     const tab = tabs.get(id);
     if (!tab || tab.restoring || !tab.term.buffer) return;
     try {
-        sessionStorage.setItem(BUFFER_KEY + id, JSON.stringify({version:3,sessionId:tab.sessionId,expires:Date.now()+43200000,
+        EduPrivacy.storage.setItem(BUFFER_KEY + id, JSON.stringify({version:3,sessionId:tab.sessionId,expires:Date.now()+43200000,
             ansi:tab.serializeAddon.serialize({scrollback:600}), cols:tab.term.cols, rows:tab.term.rows,
             seq:tab.seq
         }));
@@ -37,7 +44,7 @@ function saveBuffer(id) {
 function restoreBuffer(tab) {
     return new Promise(resolve => {
         try {
-            const raw = sessionStorage.getItem(BUFFER_KEY + tab.id);
+            const raw = EduPrivacy.storage.getItem(BUFFER_KEY + tab.id);
             if (!raw) { resolve(); return; }
             let saved;
             try { saved = JSON.parse(raw); } catch { saved = null; }
@@ -47,7 +54,7 @@ function restoreBuffer(tab) {
                 tab.term.resize(saved.cols, saved.rows);
                 tab.term.write(saved.ansi, () => { tab.seq = saved.seq; resolve(); });
             } else {
-                sessionStorage.removeItem(BUFFER_KEY + tab.id); resolve();
+                EduPrivacy.storage.removeItem(BUFFER_KEY + tab.id); resolve();
             }
         } catch { resolve(); }
     });
@@ -67,7 +74,7 @@ document.addEventListener('visibilitychange', () => {
 // ══════════════════════════════════════════════════
 function saveTabState() {
     try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+        EduPrivacy.storage.setItem(STORAGE_KEY, JSON.stringify({
             tabs: [...tabs.values()].map(t => ({ id: t.id, label: t.label, sessionId:t.sessionId })),
             activeId, nextId
         }));
@@ -75,7 +82,7 @@ function saveTabState() {
 }
 
 function loadTabState() {
-    try { const r = sessionStorage.getItem(STORAGE_KEY); return r ? JSON.parse(r) : null; }
+    try { const r = EduPrivacy.storage.getItem(STORAGE_KEY); return r ? JSON.parse(r) : null; }
     catch { return null; }
 }
 
@@ -154,7 +161,7 @@ function createTab(forcedLabel, forcedId, savedSessionId) {
 
     const serializeAddon = new SerializeAddon.SerializeAddon();
     term.loadAddon(serializeAddon);
-    const socket = io({autoConnect:false});
+    const socket = EduPrivacy.socket({autoConnect:false});
     const tab = { id, term, fitAddon, serializeAddon, socket, panelEl, tabEl, label,
         sessionId:savedSessionId, seq:0, restoring:true };
     tabs.set(id, tab);
@@ -169,7 +176,7 @@ function createTab(forcedLabel, forcedId, savedSessionId) {
         tab.live=EduLive.shell({socket,term,panel:panelEl,path:'/home/student/workspace',
             id:tab.sessionId,after:tab.seq,save:value=>{
                 tab.sessionId=value;tab.seq=0;
-                try {sessionStorage.removeItem(BUFFER_KEY+id);} catch {}
+                try {EduPrivacy.storage.removeItem(BUFFER_KEY+id);} catch {}
                 saveTabState();
             },parsed:seq=>{
                 tab.seq=seq;
@@ -230,7 +237,7 @@ async function closeTab(id) {
     try { tab.term.dispose();      } catch {}
     tab.panelEl.remove();
     tab.tabEl.remove();
-    sessionStorage.removeItem(BUFFER_KEY + id);
+    EduPrivacy.storage.removeItem(BUFFER_KEY + id);
 
     if (activeId === id) {
         const remaining = [...tabs.keys()];

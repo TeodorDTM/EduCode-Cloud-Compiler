@@ -7,6 +7,7 @@ try {
     await p.evaluateOnNewDocument(()=>{
         window.require=Object.assign(()=>{},{config(){}});
         window.requireAuth=window.getSession=()=>({userId:1});
+        window.EduPrivacy={storage:sessionStorage,socket:options=>window.io(options)};
         window.workspace={ready:true,projects:[],save:async()=>true};
         const model={onDidChangeContent(){return {dispose(){}};},onWillDispose(){},getVersionId:()=>1,isDisposed:()=>false};
         const tab={model,fileName:'main.py',filePath:'/home/student/workspace/demo/main.py',language:'python',projectName:'demo'};

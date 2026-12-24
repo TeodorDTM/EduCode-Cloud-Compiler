@@ -47,7 +47,7 @@ window.createProjectDestinationPicker = function (form) {
         list.replaceChildren(); list.setAttribute('aria-busy', 'true');
         status.textContent = 'Loading folders…';
         try {
-            const response = await fetch(`/api/projects/destinations?${new URLSearchParams({path})}`, {headers:getAuthHeaders(), signal:active.signal});
+            const response = await fetch('/api/projects/destinations', {method:'POST',body:JSON.stringify({path}),headers:getAuthHeaders(), signal:active.signal});
             const data = await response.json();
             if (!response.ok || !data.success || !Array.isArray(data.directories)) throw new Error(data.error || 'Could not load folders.');
             if (active.signal.aborted) return;

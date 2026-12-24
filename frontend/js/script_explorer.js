@@ -211,7 +211,7 @@ async function loadDirectory(){
     const request = ++directoryRequest;
     const ct=document.getElementById('file-content'); ct.innerHTML='<div class="exp-loading">Loading...</div>';
     try{
-        const res=await fetch(`/api/fs/list?userId=${session.userId}&path=${encodeURIComponent(currentPath)}`);
+        const res=await fetch('/api/fs/list',{method:'POST',headers:getAuthHeaders(),body:JSON.stringify({path:currentPath})});
         const data=await res.json();
         if (request !== directoryRequest) return;
         if(data.success){currentFiles=data.files||[];renderFiles();}
@@ -345,7 +345,7 @@ function hideDetails(){
 function openItem(f){
     if(f.isDir){navigate(`${currentPath}/${f.name}`);return;}
     const ext=f.name.split('.').pop().toLowerCase();
-    window.location.href=`workspace?file=${encodeURIComponent(currentPath+'/'+f.name)}`;
+    openWorkspace(new URLSearchParams({file:currentPath+'/'+f.name}));
 }
 
 // ═══════════════════════════════════════════════
@@ -750,7 +750,7 @@ function initKeyboard(){
 // ═══════════════════════════════════════════════
 //  UTILS
 // ═══════════════════════════════════════════════
-async function api(url,body){try{const r=await fetch(url,{method:'POST',headers:getAuthHeaders(),body:JSON.stringify(body)});return await r.json();}catch(e){console.error('[API]',url,e.message);return null;}}
+async function api(url,body){try{const r=await fetch(url,{method:'POST',headers:getAuthHeaders(),body:JSON.stringify(body)});return await r.json();}catch(e){return null;}}
 function fmtSize(b){if(!b)return'0 B';const k=1024,u=['B','KB','MB','GB'];const i=Math.floor(Math.log(b)/Math.log(k));return(b/Math.pow(k,i)).toFixed(1)+' '+u[i];}
 function fmtDate(ts){if(!ts)return'—';const d=new Date(ts*1000);return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}

@@ -10,12 +10,12 @@
     <script src="js/page-transitions.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script>
-    /* Pre-apply settings from localStorage SYNCHRONOUSLY before page paints.
+    /* Pre-apply settings from sessionStorage SYNCHRONOUSLY before page paints.
        This eliminates the flash of default/unsaved values. */
     (function() {
         const DEFAULTS = { editor_font_size:15, editor_theme:'vs-dark', tab_size:4, word_wrap:'on', autosave_interval:5000 };
         let s = DEFAULTS;
-        try { const raw = localStorage.getItem('educode_editor_settings'); if (raw) s = {...DEFAULTS,...JSON.parse(raw)}; } catch {}
+        try { const raw = sessionStorage.getItem('synq-view')===window.__EDUCODE_USER__?.view && sessionStorage.getItem('educode_editor_settings'); if (raw) s = {...DEFAULTS,...JSON.parse(raw)}; } catch {}
         window.__preSettings = s;
         // Apply active classes immediately via a style tag so user sees correct state on first paint
         const style = document.createElement('style');

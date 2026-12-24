@@ -34,7 +34,7 @@
         return result;
     }
     function initialize(monaco, editor, {openFile,projectRoot = file => file.slice(0,file.lastIndexOf('/')) || '/'} = {}) {
-        const socket = io({autoConnect:false});
+        const socket = EduPrivacy.socket({autoConnect:false});
         const entries = new Map(), disposables = [], acknowledgements = new Set();
         let sequence = 0, disposed = false;
         const status = document.getElementById('status-intelligence');

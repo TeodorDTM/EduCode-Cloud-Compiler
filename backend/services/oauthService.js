@@ -143,6 +143,7 @@ function createOAuthRouter({ db, createContainerForUser, env = process.env, requ
             res.json(data);
         } catch (error) {
             require('../../shared/audit').audit('oauth','deny');
+            if(error.code==='RECOVERY')return res.status(403).json({success:false,error:security.loginMessage(error)});
             if (error instanceof require('./containerRuntime').SandboxError)
                 return res.status(503).json({success:false,code:error.code,error:error.message});
             res.status(400).json({ success: false, error: 'Could not complete sign-in. Please retry; check that the workspace service is available.' });

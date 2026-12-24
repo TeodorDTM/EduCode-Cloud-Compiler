@@ -61,7 +61,7 @@ function pages(app){
    html=html.replace(/<script\b/g,`<script nonce="${nonce}"`);
    const profile=user?{...security.summary(user),idleAt:user.idleAt,expires:user.expires}:null;
    const bootstrap=JSON.stringify(profile).replace(/</g,'\\u003c');
-   html=html.replace('<head>',`<head><script nonce="${nonce}">window.__EDUCODE_USER__=${bootstrap};</script>`);
+   html=html.replace('<head>',`<head><script nonce="${nonce}">window.__EDUCODE_USER__=${bootstrap};document.currentScript.remove();</script>`);
    res.type('html').send(html);
   });
  }

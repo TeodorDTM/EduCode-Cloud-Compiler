@@ -2,10 +2,10 @@
 const session = requireAuth();
 
 const userId      = session ? session.userId : 1;
-const userEmail   = session ? (session.email || session.name || 'user') : 'user';
+const userEmail   = session ? (session.name || 'user') : 'user';
 
 const editorSettings = (function() {
-    try { return JSON.parse(localStorage.getItem('educode_editor_settings')) || {}; } catch { return {}; }
+    try { return JSON.parse(EduPrivacy.storage.getItem('educode_editor_settings')) || {}; } catch { return {}; }
 })();
 const AUTOSAVE_INTERVAL = editorSettings.autosave_interval || 5000;
 
@@ -148,7 +148,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (termUser) termUser.textContent = userEmail;
 
     // Program output uses its own socket; project shells are managed by workspace-terminals.js.
-    const socket = io();
+    const socket = EduPrivacy.socket();
 
     // ── Output panel ─────────────────────────────────────────────
     const outputContent = document.getElementById('output-content');
@@ -199,10 +199,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const runKey='synq_run_v1_'+userId;
     let peers;
     try { peers=new BroadcastChannel('synq-runs-'+userId); } catch { /* Single tab. */ }
+    window.addEventListener('synq-purge',()=>peers?.close());
     function remember(id){
         try {
-            if(id)sessionStorage.setItem(runKey,JSON.stringify({id,expires:Date.now()+600000}));
-            else sessionStorage.removeItem(runKey);
+            if(id)EduPrivacy.storage.setItem(runKey,JSON.stringify({id,expires:Date.now()+600000}));
+            else EduPrivacy.storage.removeItem(runKey);
         } catch { /* Reload recovery is optional. */ }
     }
     let offered=null, saving=false, diagnostics='', retry=false;
@@ -252,7 +253,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     try {
-        const raw=sessionStorage.getItem(runKey);
+        const raw=EduPrivacy.storage.getItem(runKey);
         const previous=raw && raw.length<=160 && JSON.parse(raw);
         if(EduLive.valid(previous?.id) && previous.expires>Date.now())live.open({id:previous.id});
         else remember(null);

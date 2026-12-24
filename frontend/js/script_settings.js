@@ -17,8 +17,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     session = requireAuth();
     if (!session) return;
 
-    // ── Apply from localStorage INSTANTLY (prevents flash of default values) ──
-    const localRaw = localStorage.getItem('educode_editor_settings');
+    // ── Apply from EduPrivacy.storage INSTANTLY (prevents flash of default values) ──
+    const localRaw = EduPrivacy.storage.getItem('educode_editor_settings');
     if (localRaw) {
         try { currentSettings = { ...DEFAULTS, ...JSON.parse(localRaw) }; } catch {}
     }
@@ -33,14 +33,14 @@ window.addEventListener('DOMContentLoaded', async () => {
 async function syncFromServer() {
     const revision = settingsRevision;
     try {
-        const res  = await fetch(`/api/settings/${session.userId}`, { headers: getAuthHeaders() });
+        const res  = await fetch('/api/settings', { headers: getAuthHeaders() });
         const data = await res.json();
         if (data.success && data.settings && revision === settingsRevision) {
             currentSettings = { ...DEFAULTS, ...data.settings };
-            localStorage.setItem('educode_editor_settings', JSON.stringify(currentSettings));
+            EduPrivacy.storage.setItem('educode_editor_settings', JSON.stringify(currentSettings));
             applyToUI(currentSettings);
         }
-    } catch(e) { console.warn('[Settings] Server sync failed:', e.message); }
+    } catch(e) { /* Keep details out of shared consoles. */ }
 }
 
 // ─── LOAD (handled in DOMContentLoaded + syncFromServer) ──
@@ -146,7 +146,7 @@ function initControls() {
 function saveSettings() {
     const revision = ++settingsRevision;
     const snapshot = JSON.stringify(currentSettings);
-    localStorage.setItem('educode_editor_settings', snapshot);
+    EduPrivacy.storage.setItem('educode_editor_settings', snapshot);
     clearTimeout(badgeTimer);
     document.getElementById('autosave-badge')?.classList.remove('visible');
     showStatus('Saving…', '');
@@ -156,7 +156,7 @@ function saveSettings() {
 
 async function doSave(snapshot, revision) {
     try {
-        const res = await fetch(`/api/settings/${session.userId}`, {
+        const res = await fetch('/api/settings', {
             method: 'PUT', headers: getAuthHeaders(),
             body: snapshot,
             keepalive: true
@@ -171,7 +171,7 @@ async function doSave(snapshot, revision) {
             badgeTimer = setTimeout(() => badge.classList.remove('visible'), 2000);
         }
     } catch(e) {
-        console.warn('[Settings] Server sync failed:', e.message);
+        /* Keep details out of shared consoles. */
         if (revision === settingsRevision) showStatus('Saved locally; server sync failed.', 'warning');
     }
 }

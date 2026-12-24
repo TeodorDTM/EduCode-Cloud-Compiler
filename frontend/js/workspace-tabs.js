@@ -4,7 +4,7 @@ function activeWorkspaceTab() { return workspace?.active; }
 function rememberView() {
     if (workspace?.active && window.editor?.getModel()) workspace.active.viewState = window.editor.saveViewState();
 }
-function persistWorkspace() { rememberView(); workspace?.persist(); }
+function persistWorkspace() { if(!EduPrivacy.leaving){rememberView();workspace?.persist();} }
 let draggedWorkspaceTab = null;
 function clearTabDropIndicators(bar) {
     for (const tab of bar.children) tab.classList.remove('drop-before', 'drop-after');
@@ -149,7 +149,7 @@ async function initWorkspace() {
         } finally {clearTimeout(timer);}
     }
     workspace = new EduWorkspace.WorkspaceState({
-        storage:sessionStorage, userId:session.userId,
+        storage:EduPrivacy.storage, userId:session.userId,
         read:async filePath => request('/api/fs/inspect', {filePath}),
         sample:path=>request('/api/fs/transfers/sample',{path}),
         probe:filePath=>request('/api/fs/version',{filePath}),
@@ -161,16 +161,20 @@ async function initWorkspace() {
         changed:() => renderWorkspaceTabs()
     });
     renderConflict=EduConflict.controls(workspace,document,window.editor,monaco);
+    await setupPrivateDrafts(workspace);
     await workspace.restore();
+    EduPrivacy.register(workspaceExit(workspace));
     try {
-        const request = EduWorkspace.openRequest(window.location.search);
+        const pending=EduPrivacy.storage.getItem('synq-open');
+        EduPrivacy.storage.removeItem('synq-open');
+        const request = EduWorkspace.openRequest(pending || window.location.search);
         if (request) workspace.activeId = (await workspace.open(request.filePath)).id;
         history.replaceState(null, '', 'workspace');
     } catch (e) { await EduDialog.alert('Could not open file: ' + e.message); }
     // Resolve the owning project before starting shells, including nested/custom paths.
     workspace.projects = [];
     try {
-        const response = await fetch(`/api/projects/${session.userId}`, {headers:getAuthHeaders()});
+        const response = await fetch('/api/projects', {headers:getAuthHeaders()});
         const data = await response.json();
         if (response.ok && data.success && Array.isArray(data.projects)) workspace.projects = data.projects;
         for (const project of workspace.projects) {
@@ -179,7 +183,14 @@ async function initWorkspace() {
             const params = new URLSearchParams({name:project.title, lang:project.lang});
             const main = {python:'main.py', cpp:'main.cpp', c:'main.c'}[project.lang];
             if (project.path && main) params.set('file', `${project.path}/${main}`);
-            link.href = `workspace?${params}`;
+            link.href='/workspace';
+            link.addEventListener('click',e=>{
+                e.preventDefault();
+                if(!workspace.ready)return;
+                const request=EduWorkspace.openRequest(params);
+                void workspace.open(request.filePath).then(tab=>activateWorkspaceTab(tab.id))
+                    .catch(()=>EduDialog.alert('Fișier indisponibil.'));
+            });
             if (project.path) link.title = project.path;
             document.getElementById('ws-project-list').appendChild(link);
         }
@@ -206,6 +217,7 @@ async function initWorkspace() {
     window.addEventListener('focus',refresh);
     window.addEventListener('pagehide', persistWorkspace);
     window.addEventListener('beforeunload', e => {
+        if(EduPrivacy.leaving)return;
         persistWorkspace();
         if ([...workspace.tabs.values()].some(t => t.dirty || t.saving || t.conflict)) { e.preventDefault(); e.returnValue = ''; }
     });

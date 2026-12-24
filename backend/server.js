@@ -46,7 +46,7 @@ const deletions=deletion.worker(security,{
 });
 const ready=security.ready;
 let stopWorker;
-server.on('listening',()=>{stopWorker=deletions.start();});
+server.on('listening',()=>{stopWorker=deletions.schedule();});
 server.on('close',()=>stopWorker?.());
 const protection = require('./middleware/httpSecurity');
 app.disable('x-powered-by');
@@ -93,27 +93,27 @@ async function finishLogin(req,res,user){
 }
 app.post('/api/register',async(req,res)=>{
  try{const result=await registerUser(req.body);if(result.verificationCode)void sendVerificationEmail(result.email,result.verificationCode).catch(()=>undefined);res.json({success:true});}
- catch(error){res.status(400).json({success:false,error:(!error.code && !/Docker|connect|SQLITE|ECONN|Cannot read|is not a function/.test(error.message||'') ? error.message : null)||'Could not create account.'});}
+ catch(error){res.status(400).json({success:false,error:'Verifică datele de înregistrare.'});}
 });
 app.post('/api/resend-verification',async(req,res)=>{
  try{const code=await resendVerification(req.body.email);if(code)void sendVerificationEmail(req.body.email.trim().toLowerCase(),code).catch(()=>undefined);res.json({success:true});}
- catch(error){res.status(400).json({success:false,error:error.message||'Could not send code.'});}
+ catch(error){res.status(400).json({success:false,error:'Nu am putut trimite codul.'});}
 });
 app.post('/api/verify',async(req,res)=>{
  try{await finishLogin(req,res,await verifyUser(req.body.email,req.body.code));}
- catch(error){if(!sandboxFailure(res,error))res.status(400).json({success:false,error:error.message||'Could not verify account.'});}
+ catch(error){if(!sandboxFailure(res,error))res.status(400).json({success:false,error:'Cod incorect sau expirat.'});}
 });
 app.post('/api/login',async(req,res)=>{
  try{await finishLogin(req,res,await loginUser(req.body.email,req.body.parola));}
- catch(error){if(!sandboxFailure(res,error))res.status(401).json({success:false,error:error.message||'Sign-in failed.'});}
+ catch(error){if(!sandboxFailure(res,error))res.status(401).json({success:false,error:security.loginMessage(error)});}
 });
 app.post('/api/forgot-password',async(req,res)=>{
  try{const result=await forgotPassword(req.body.email);if(result.resetCode)void sendPasswordResetEmail(result.email,result.resetCode).catch(()=>undefined);res.json({success:true});}
- catch(error){res.status(400).json({success:false,error:error.message||'Could not process request.'});}
+ catch(error){res.status(400).json({success:false,error:'Cerere indisponibilă.'});}
 });
 app.post('/api/reset-password',async(req,res)=>{
  try{await resetPassword(req.body.email,req.body.code,req.body.newPassword);res.json({success:true});}
- catch(error){res.status(400).json({success:false,error:error.message||'Could not reset password.'});}
+ catch(error){res.status(400).json({success:false,error:'Verifică parola și codul de resetare.'});}
 });
 app.get('/api/session',authMiddleware,(req,res)=>res.json({success:true,user:security.summary(req.user),idleAt:req.user.idleAt,expires:req.user.expires}));
 app.post('/api/activity',async(req,res)=>{
@@ -127,27 +127,31 @@ app.post('/api/logout-all',authMiddleware,async(req,res)=>{await security.logout
 // ═══════════════════════════════════════════════════════════════
 //  PROFIL
 // ═══════════════════════════════════════════════════════════════
-app.get('/api/profile/:userId', authMiddleware, (req, res) => {
+app.get(['/api/profile','/api/profile/:userId'], authMiddleware, (req, res) => {
     db.get(`SELECT id, nume, prenume, email, telefon, scoala, created_at FROM users WHERE id = ?`,
-        [req.params.userId], (err, user) => {
+        [req.user.userId], (err, user) => {
             if (err)   return res.status(500).json({ success: false, error: 'Operation failed.' });
             if (!user) return res.status(404).json({ success: false, error: 'Utilizator negăsit.' });
             res.json({ success: true, user });
         });
 });
 
-app.put('/api/profile/:userId', authMiddleware, async (req, res) => {
+app.put(['/api/profile','/api/profile/:userId'], authMiddleware, async (req, res) => {
     const { nume, prenume, telefon, scoala } = req.body;
-    try { await updateProfile(req.params.userId, { nume, prenume, telefon, scoala }); res.json({ success: true }); }
-    catch (err) { res.status(err.code ? 500 : 400).json({ success: false, error: err.code ? 'Could not save profile. Try again.' : err.message }); }
+    try { await updateProfile(req.user.userId, { nume, prenume, telefon, scoala }); res.json({ success: true }); }
+    catch (err) { res.status(err.code ? 500 : 400).json({ success: false, error: 'Profilul nu a putut fi salvat. Verifică datele.' }); }
 });
 
 app.post('/api/change-password', authMiddleware, async (req, res) => {
     const { userId, oldPassword, newPassword } = req.body;
     try { await changePassword(req.user.userId,oldPassword,newPassword);security.clear(res);res.json({success:true}); }
-    catch (err) { res.status(400).json({ success: false, error: String(err) }); }
+    catch (err) { res.status(400).json({ success: false, error: 'Verifică parola curentă și cerințele pentru noua parolă.' }); }
 });
 
+app.post('/api/account/draft-key',authMiddleware,(req,res)=>{
+    const key=require('node:crypto').createHmac('sha256',req.user.sessionId).update('draft-snapshot-v1').digest('base64');
+    res.json({key});
+});
 app.get('/api/account/window',(req,res)=>res.json({days:deletions.days}));
 app.delete(['/api/account','/api/account/:userId'],authMiddleware,async(req,res)=>{
     const {userId,sessionCreated}=req.user;
@@ -171,23 +175,23 @@ app.delete(['/api/account','/api/account/:userId'],authMiddleware,async(req,res)
 // ═══════════════════════════════════════════════════════════════
 //  SETĂRI
 // ═══════════════════════════════════════════════════════════════
-app.get('/api/settings/:userId', authMiddleware, (req, res) => {
-    db.get(`SELECT * FROM user_settings WHERE user_id = ?`, [req.params.userId], (err, s) => {
+app.get(['/api/settings','/api/settings/:userId'], authMiddleware, (req, res) => {
+    db.get(`SELECT * FROM user_settings WHERE user_id = ?`, [req.user.userId], (err, s) => {
         if (err) return res.status(500).json({ success: false, error: 'Operation failed.' });
         res.json({ success: true, settings: s || {
-            user_id: req.params.userId, editor_font_size: 15, editor_theme: 'vs-dark',
+            user_id: req.user.userId, editor_font_size: 15, editor_theme: 'vs-dark',
             tab_size: 4, word_wrap: 'on', autosave_interval: 5000
         }});
     });
 });
 
-app.put('/api/settings/:userId', authMiddleware, (req, res) => {
+app.put(['/api/settings','/api/settings/:userId'], authMiddleware, (req, res) => {
     const { editor_font_size, editor_theme, tab_size, word_wrap, autosave_interval } = req.body;
     if(!Number.isInteger(editor_font_size)||editor_font_size<10||editor_font_size>30||!require('../frontend/js/editor-themes').ids.includes(editor_theme)||![2,4,8].includes(tab_size)||!['on','off','wordWrapColumn'].includes(word_wrap)||![2000,5000,10000,30000].includes(autosave_interval))return res.status(400).json({success:false,error:'Invalid editor settings.'});
     db.run(`INSERT OR REPLACE INTO user_settings
             (user_id, editor_font_size, editor_theme, tab_size, word_wrap, autosave_interval)
             VALUES (?,?,?,?,?,?)`,
-        [req.params.userId, editor_font_size, editor_theme, tab_size, word_wrap, autosave_interval],
+        [req.user.userId, editor_font_size, editor_theme, tab_size, word_wrap, autosave_interval],
         function(err) {
             if (err) return res.status(500).json({ success: false, error: 'Operation failed.' });
             res.json({ success: true });
@@ -205,7 +209,7 @@ app.post('/api/projects', authMiddleware, async (req, res) => {
         validateProjectName(name);
         destination = validateProjectDirectory(req.body.destination ?? WORKSPACE_ROOT);
         mainFile(name, lang, `${destination}/${name}`);
-    } catch (error) { return res.status(400).json({ success: false, error: error.message }); }
+    } catch (error) { return res.status(400).json({ success: false, error: 'Verifică numele și destinația.' }); }
     try {
         const created = await setupProjectInContainer(userId, name, lang, destination);
         db.run(`INSERT INTO projects (user_id, title, lang, path) VALUES (?,?,?,?)`,
@@ -215,32 +219,34 @@ app.post('/api/projects', authMiddleware, async (req, res) => {
             });
     } catch (err) { if (sandboxFailure(res,err)) return;
         const status = err.code === 'EXISTS' ? 409 : err.code === 'DESTINATION' ? 400 : 500;
-        res.status(status).json({ success: false, error: status === 500 ? 'Could not create the project. Please try again.' : err.message });
+        res.status(status).json({ success: false, error: 'Verifică destinația și numele proiectului.' });
     }
 });
 
-app.get('/api/projects/destinations', authMiddleware, async (req, res) => {
+const listDestinations=async (req, res) => {
     let destination;
-    try { destination = validateProjectDirectory(req.query.path ?? WORKSPACE_ROOT); }
-    catch (error) { return res.status(400).json({ success: false, error: error.message }); }
+    try { destination = validateProjectDirectory((req.method==='POST'?req.body.path:req.query.path) ?? WORKSPACE_ROOT); }
+    catch (error) { return res.status(400).json({ success: false, error: 'Verifică numele și destinația.' }); }
     try {
         res.set('Cache-Control', 'no-store');
         res.json(await listProjectDestinations(req.user.userId, destination));
     } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({ success: false, error: 'This folder is unavailable or the student account does not have permission to open it.' }); }
-});
+};
+app.get('/api/projects/destinations',authMiddleware,listDestinations);
+app.post('/api/projects/destinations',authMiddleware,listDestinations);
 
 app.post('/api/projects/destinations/folders', authMiddleware, async (req, res) => {
     let destination, name;
     try {
         destination = validateProjectDirectory(req.body.path);
         name = validateFolderName(req.body.name);
-    } catch (error) { return res.status(400).json({ success: false, error: error.message }); }
+    } catch (error) { return res.status(400).json({ success: false, error: 'Verifică numele și destinația.' }); }
     try { res.json(await createProjectFolder(req.user.userId, destination, name)); }
-    catch (error) { if (sandboxFailure(res,error)) return; res.status(error.code === 'EXISTS' ? 409 : 400).json({ success: false, error: error.message }); }
+    catch (error) { if (sandboxFailure(res,error)) return; res.status(error.code === 'EXISTS' ? 409 : 400).json({ success: false, error: 'Verifică numele și destinația.' }); }
 });
 
-app.get('/api/projects/:userId', authMiddleware, (req, res) => {
-    if (String(req.params.userId) !== String(req.user.userId))
+app.get(['/api/projects','/api/projects/:userId'], authMiddleware, (req, res) => {
+    if (req.params.userId!==undefined && String(req.params.userId) !== String(req.user.userId))
         return res.status(403).json({ success: false, error: 'Access denied.' });
     db.all('SELECT * FROM projects WHERE user_id = ? ORDER BY created_at DESC',
         [req.user.userId], (err, rows) => {
@@ -307,19 +313,21 @@ app.post('/api/diagnostics', authMiddleware, (req,res) => sourceDiagnostics(req,
 // ═══════════════════════════════════════════════════════════════
 //  FILE SYSTEM
 // ═══════════════════════════════════════════════════════════════
-app.get('/api/fs/list', async (req, res) => {
+const listEntries=async (req, res) => {
     try {
-        const files = await listFilesInContainer(req.user.userId, req.query.path);
+        const files = await listFilesInContainer(req.user.userId, (req.method==='POST'?req.body.path:req.query.path));
         res.json({ success: true, files });
     } catch (err) { if (sandboxFailure(res,err)) return; res.status(500).json({ success: false, error: 'Operation failed.' }); }
-});
+};
+app.get('/api/fs/list',authMiddleware,listEntries);
+app.post('/api/fs/list',authMiddleware,listEntries);
 
 // Full editor files: identity comes from the verified token, never the body.
 app.post('/api/fs/read', authMiddleware, async (req, res) => {
     try {
         const {content,version} = await readWorkspaceFile(req.user.userId, req.body.filePath,'snapshot');
         res.json({success:true, content,version});
-    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:'Fișier indisponibil.'}); }
 });
 app.post('/api/fs/version', authMiddleware, async (req,res)=>{
     try {res.json(await readWorkspaceFile(req.user.userId,req.body.filePath,'version'));}
@@ -327,20 +335,20 @@ app.post('/api/fs/version', authMiddleware, async (req,res)=>{
 });
 app.post('/api/fs/inspect', authMiddleware, async (req, res) => {
     try { res.json(await readWorkspaceFile(req.user.userId, req.body.filePath, 'inspect')); }
-    catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
+    catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:'Fișier indisponibil.'}); }
 });
 app.post('/api/fs/content', authMiddleware, async (req, res) => {
     try {
         const content = await readWorkspaceFile(req.user.userId, req.body.filePath, 'binary');
         res.set(transfers.safeHeaders);
         res.send(Buffer.from(content, 'base64'));
-    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:'Fișier indisponibil.'}); }
 });
 app.post('/api/fs/write', authMiddleware, async (req, res) => {
     try {
         if (!req.body.baseVersion) throw new SandboxError('BASE_REQUIRED');
         res.json(await writeWorkspaceFile(req.user.userId, req.body.filePath, req.body.content, req.body.baseVersion));
-    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:err.message}); }
+    } catch (err) { if (sandboxFailure(res,err)) return; res.status(400).json({success:false, error:'Fișier indisponibil.'}); }
 });
 
 app.post('/api/fs/preview', async (req, res) => {

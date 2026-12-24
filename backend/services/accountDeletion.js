@@ -131,12 +131,12 @@ function worker(s,{manager,notify,clock=Date.now,after=()=>{},days=Number(proces
         busy=true;
         try{await tick();}catch{audit('deletion','deny');}finally{busy=false;}
     }
-    function start(){
+    function schedule(){
         void wake();
         const timer=setInterval(wake,15000);
         timer.unref();
         return ()=>clearInterval(timer);
     }
-    return {days,request,status,restore,retry,health,tick,start,wake};
+    return {days,request,status,restore,retry,health,tick,schedule,wake};
 }
 module.exports={worker,install,states};

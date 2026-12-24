@@ -6,7 +6,7 @@ function setup(){
  const elements=new Map(),storage=new Map(),requests=[];
  const element=()=>({value:15,min:12,max:24,style:{setProperty(){}},classList:{add(){},remove(){},toggle(){}},querySelectorAll(){return []},remove(){this.removed=true}});
  for(const id of ['font-size','font-size-display','theme-group','tab-group','wrap-group','autosave-group','settings-preload-style','autosave-badge','save-status'])elements.set(id,element());
- const context=vm.createContext({window:{addEventListener(){}},document:{getElementById:id=>elements.get(id),querySelectorAll:()=>[]},localStorage:{setItem:(k,v)=>storage.set(k,v)},getAuthHeaders:()=>({}),console:{warn(){}},setTimeout:()=>1,clearTimeout(){},fetch:(url,options)=>new Promise(resolve=>requests.push({options,resolve}))});
+ const context=vm.createContext({window:{addEventListener(){}},document:{getElementById:id=>elements.get(id),querySelectorAll:()=>[]},EduPrivacy:{storage:{setItem:(k,v)=>storage.set(k,v)}},getAuthHeaders:()=>({}),console:{warn(){}},setTimeout:()=>1,clearTimeout(){},fetch:(url,options)=>new Promise(resolve=>requests.push({options,resolve}))});
  vm.runInContext(fs.readFileSync('frontend/js/script_settings.js','utf8'),context);
  vm.runInContext('session={userId:1}',context);
  return {context,elements,storage,requests,run:code=>vm.runInContext(code,context)};
