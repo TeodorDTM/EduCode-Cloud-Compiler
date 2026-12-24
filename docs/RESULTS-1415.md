@@ -71,7 +71,9 @@ findmnt --mountpoint /srv/educode -o TARGET,FSTYPE
 | Repetarea verificării terminalului pe Kubuntu | result: passed · operatorul a confirmat PASS atât direct, cât și cu sudo.ws |
 | Redeschiderea volumului existent cu sudo.ws, 24 decembrie 2026 la 13:15:05 UTC | result: passed · open a raportat ok. Verificarea separată cu findmnt a confirmat XFS montat la /srv/educode |
 | Verificarea stocării, 24 decembrie 2026 la 13:15:55 UTC | result: passed · health a confirmat encrypted true, mapping active și aes-xts-plain64. Acoperirea ultimei copii rămâne necunoscută (backup_status unknown) |
-| Repetarea verificării instalării după redeschidere | result: failed · operatorul a raportat din nou cod diferit. Comparația locală a confirmat 11 fișiere absente și 32 diferite. [Actualizarea de la pasul 4](RESULTS-1011.md#reluarea-pe-instalarea-existentă-03-și-07) rămâne de aplicat |
+| Repetarea verificării instalării după redeschidere, înainte de actualizare | result: failed · operatorul a raportat din nou cod diferit. Comparația locală a confirmat 11 fișiere absente și 32 diferite |
+| [Actualizarea de la pasul 4](RESULTS-1011.md#reluarea-pe-instalarea-existentă-03-și-07) pe Kubuntu | result: passed · operatorul a confirmat compilarea extensiei, verificările publication și reconnect cu --check-install și controlul instalat al stocării. Comparația separată a confirmat conținut identic pentru toate cele 58 de fișiere verificate |
+| Repornirea serviciilor, manager-access, manager-flow și health după actualizare | result: not run |
 | Client întrerupt 2 s, recuperare și Stop | result: not run |
 | Client întrerupt 18,5 s, DISCONNECTED și eliminare | result: not run |
 | Restart proces web dedicat în timpul unui Run și al unei sesiuni PTY | result: not run |
