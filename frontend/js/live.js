@@ -30,7 +30,7 @@
         return {run:active||state==='stopping'||state==='reconnecting',stop:!active};
     }
     function channel(socket,{kind,status,output,created,build,later=setTimeout,clear=clearTimeout}){
-        let id,spec,turn=0,packet,after,begin,active=false,running=false,stopping=false;
+        let id,spec,turn=0,packet,after,begin,active=false,running=false,stopping=false,closing;
         let retry,deadline,ackTimer,silence,attempt=0,sequence,pending=[],chars,built,unreachable;
         const show=state=>status({state});
         function cancel(){
@@ -43,11 +43,15 @@
             pending=[];
             spec=null;
             status(message);
+            closing?.();
         }
         function guard(){
             if(!deadline)deadline=later(()=>{
                 deadline=null;
-                if(active){unreachable=true;show('unavailable');}
+                if(active){
+                    unreachable=true;show('unavailable');
+                    if(!retry && socket.connected)retry=later(connect,2000);
+                }
             },12000);
         }
         function reconnect(reason){
@@ -175,8 +179,27 @@
                 if(running && socket.connected && cols>=2 && cols<=500 && rows>=1 && rows<=250)
                     socket.emit('live-resize',{turn,id,cols,rows});
             },
+            async closeShell(){
+                if(!active)return true;
+                if(closing || !await EduDialog.confirm({title:'Închizi terminalul?',danger:true,
+                    message:'Pentru a opri toate procesele, mediul personal va reporni. Celelalte terminale și execuțiile active se pot întrerupe.',
+                    confirmLabel:'Închide și repornește'}))return false;
+                if(!active)return true;
+                if(!socket.connected || !running || closing){
+                    await EduDialog.alert('Așteaptă reconectarea înainte de a închide terminalul.');
+                    return false;
+                }
+                running=false;
+                const ended=await new Promise(resolve=>{
+                    const timer=later(()=>resolve(false),25000);
+                    closing=()=>{clear(timer);resolve(true);};
+                    socket.emit('live-close',{turn,id});
+                });
+                closing=null;
+                if(!ended)this.retry();
+                return ended;
+            },
             close(){
-                if(kind==='terminal' && active && id && socket.connected)socket.emit('live-close',{turn,id});
                 active=running=false;
                 pending=[];spec=null;cancel();
             }
@@ -198,7 +221,7 @@
                 button.hidden=!fresh && state!=='unavailable';
                 button.textContent=fresh?'Terminal nou':'Reîncearcă';
                 const healthy=state==='running' && !warning;
-                text.textContent=warning?'Sesiunea expiră în '+warning+' s.':describe(message,true);
+                text.textContent=warning?'Sesiunea expiră în '+warning+' s. Mediul personal va reporni.':describe(message,true);
                 bar.classList.toggle('connected',healthy);
                 if(healthy && warning===undefined)link.resize(term);
             },

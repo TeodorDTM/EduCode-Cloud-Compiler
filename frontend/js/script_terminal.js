@@ -216,14 +216,15 @@ function switchTab(id) {
     saveTabState();
 }
 
-function closeTab(id) {
+async function closeTab(id) {
     if (!tabs.has(id)) return;
     if (tabs.size === 1) {
         tabs.get(id).term.writeln('\r\n\x1b[33m[EduCode] Cannot close the last terminal tab.\x1b[0m');
         return;
     }
     const tab = tabs.get(id);
-    tab.live?.close();clearTimeout(tab.snapshot);
+    if(!tab.live || !await tab.live.closeShell() || !tabs.has(id))return;
+    tab.live.close();clearTimeout(tab.snapshot);
     tabs.delete(id);
     try { tab.socket.disconnect(); } catch {}
     try { tab.term.dispose();      } catch {}

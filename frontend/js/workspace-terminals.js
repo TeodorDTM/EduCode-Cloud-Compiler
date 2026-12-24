@@ -89,8 +89,9 @@
                 showShell(group,next); group.shells.get(next).tab.focus();
             }
         });
-        close.addEventListener('click',event => {
+        close.addEventListener('click',async event => {
             event.stopPropagation();
+            if(!await shell.live.closeShell() || !group.shells.has(id))return;
             shell.live.close();
             group.shells.delete(id); socket.disconnect(); term.dispose(); panel.remove(); tab.remove();
             if (!group.shells.size) createShell(group);
